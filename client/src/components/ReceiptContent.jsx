@@ -169,7 +169,7 @@ export function ReceiptContent({ sale, settings = {}, isPrint = false, paperWidt
         {/* Payment Breakdown */}
         <div className="flex justify-between pt-1">
           <span className="text-gray-600">Payment:</span>
-          <span className="font-medium">{payment_method?.replace('_', ' ') || 'CASH'}</span>
+          <span className="font-medium">{payment_method === 'CREDIT' ? 'Credit Sale' : payment_method?.replace('_', ' ') || 'CASH'}</span>
         </div>
         {paymentObj && (
           <>

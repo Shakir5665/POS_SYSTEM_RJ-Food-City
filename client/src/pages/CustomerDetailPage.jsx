@@ -124,8 +124,6 @@ function DebtRepaymentModal({ isOpen, onClose, customer, onSuccess }) {
             className="w-full rounded-xl border border-slate-200/90 bg-white/90 px-3.5 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-600"
           >
             <option value="CASH">Cash</option>
-            <option value="MOBILE_MONEY">Mobile Money</option>
-            <option value="CARD">Bank Card</option>
           </select>
         </div>
 
@@ -133,7 +131,7 @@ function DebtRepaymentModal({ isOpen, onClose, customer, onSuccess }) {
           label="Transaction Reference / Note"
           value={reference}
           onChange={(e) => setReference(e.target.value)}
-          placeholder="e.g. Receipt #, MoMo Ref"
+          placeholder="e.g. receipt number"
         />
 
         <div>
@@ -181,7 +179,7 @@ export default function CustomerDetailPage() {
     try {
       const [custRes, salesRes, payRes] = await Promise.all([
         customersService.get(id),
-        customersService.sales(id, { page: salesPage, per_page: 10 }),
+        customersService.purchases(id, { page: salesPage, per_page: 10 }),
         customersService.payments(id, { page: paymentsPage, per_page: 10 }),
       ])
       setCustomer(custRes.data?.data ?? custRes.data)
@@ -204,7 +202,7 @@ export default function CustomerDetailPage() {
       try {
         const [custRes, salesRes, payRes] = await Promise.all([
           customersService.get(id),
-          customersService.sales(id, { page: salesPage, per_page: 10 }),
+          customersService.purchases(id, { page: salesPage, per_page: 10 }),
           customersService.payments(id, { page: paymentsPage, per_page: 10 }),
         ])
         if (!ignore) {

@@ -1020,7 +1020,7 @@ export default function SalesPage() {
                         >
                           <div>
                             <p className="font-semibold">
-                              {PAYMENT_METHOD_LABELS[p.payment_method] || p.payment_method}
+                              {PAYMENT_METHOD_LABELS[p.method || p.payment_method] || p.method || p.payment_method}
                               {p.reference && <span className="font-mono text-slate-500 font-normal ml-1">({p.reference})</span>}
                             </p>
                             <p className="text-slate-400">{new Date(p.created_at).toLocaleTimeString()}</p>

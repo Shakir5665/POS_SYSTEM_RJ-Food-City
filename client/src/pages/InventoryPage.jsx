@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import { DashboardLayout } from '../layouts/DashboardLayout'
@@ -73,9 +73,12 @@ export default function InventoryPage() {
   const [isNewAdjOpen, setIsNewAdjOpen] = useState(false)
   const [isConfirmOpen, setIsConfirmOpen] = useState(false)
   const [allProductsList, setAllProductsList] = useState([])
-  const [adjReason, setAdjReason] = useState('Physical Count')
-  const [adjNotes, setAdjNotes] = useState('')
   const [adjItems, setAdjItems] = useState([])
+  const [productSearches, setProductSearches] = useState({})
+  const [openProductSearch, setOpenProductSearch] = useState(null)
+  const [activeProductSuggestion, setActiveProductSuggestion] = useState(0)
+  const productSearchRefs = useRef({})
+  const quantityChangeRefs = useRef({})
   const [creatingAdjustment, setCreatingAdjustment] = useState(false)
 
   // Adjustment Details Modal
@@ -182,8 +185,6 @@ export default function InventoryPage() {
         const res = await productsService.list({ per_page: 200, is_active: true })
         setAllProductsList(res.data?.data || [])
       }
-      setAdjReason('Physical Count')
-      setAdjNotes('')
       setAdjItems([])
       setIsNewAdjOpen(true)
     } catch {
@@ -192,6 +193,7 @@ export default function InventoryPage() {
   }
 
   function handleAddItem() {
+    const newIndex = adjItems.length
     setAdjItems((prev) => [
       ...prev,
       {
@@ -202,10 +204,24 @@ export default function InventoryPage() {
         notes: '',
       },
     ])
+    setProductSearches((prev) => ({ ...prev, [newIndex]: '' }))
+    setOpenProductSearch(newIndex)
+    setActiveProductSuggestion(0)
+    requestAnimationFrame(() => productSearchRefs.current[newIndex]?.focus())
   }
 
   function handleRemoveItem(index) {
     setAdjItems((prev) => prev.filter((_, idx) => idx !== index))
+    setProductSearches((prev) => {
+      const next = {}
+      Object.entries(prev).forEach(([key, value]) => {
+        const oldIndex = Number(key)
+        if (oldIndex < index) next[oldIndex] = value
+        else if (oldIndex > index) next[oldIndex - 1] = value
+      })
+      return next
+    })
+    setOpenProductSearch((current) => current === index ? null : current > index ? current - 1 : current)
   }
 
   function handleItemProductChange(index, productId) {
@@ -220,6 +236,26 @@ export default function InventoryPage() {
       }
       return next
     })
+    setProductSearches((prev) => ({ ...prev, [index]: '' }))
+    setOpenProductSearch(null)
+    if (prod) requestAnimationFrame(() => quantityChangeRefs.current[index]?.focus())
+  }
+
+  function getProductSuggestions(index) {
+    const query = (productSearches[index] || '').trim().toLocaleLowerCase()
+    if (!query) return []
+    const tokens = query.split(/\s+/).filter(Boolean)
+    return allProductsList.map((product) => {
+      const fields = [product.name, product.sku, product.barcode, product.category?.name].filter(Boolean).map((value) => String(value).toLocaleLowerCase())
+      if (!tokens.every((token) => fields.join(' ').includes(token))) return null
+      const score = fields.reduce((total, field, fieldIndex) => {
+        const position = field.indexOf(query)
+        if (position === 0) return total + (fieldIndex === 0 ? 100 : 80)
+        if (position > 0) return total + (fieldIndex === 0 ? 60 : 50) - position
+        return total + tokens.reduce((sum, token) => sum + (field.startsWith(token) ? 12 : 0), 0)
+      }, 0)
+      return { product, score }
+    }).filter(Boolean).sort((a, b) => b.score - a.score || a.product.name.localeCompare(b.product.name)).slice(0, 5).map(({ product }) => product)
   }
 
   function handleItemChange(index, field, value) {
@@ -231,10 +267,6 @@ export default function InventoryPage() {
   }
 
   function validateNewAdjustment() {
-    if (!adjReason.trim()) {
-      toast.error('Adjustment reason is required')
-      return false
-    }
     if (adjItems.length === 0) {
       toast.error('Please add at least one product to adjust')
       return false
@@ -278,8 +310,7 @@ export default function InventoryPage() {
       const idempotencyKey = `ADJ-${Date.now()}-${Math.random().toString(36).substring(2, 8).toUpperCase()}`
 
       const payload = {
-        reason: adjReason,
-        notes: adjNotes || undefined,
+        reason: 'Manual Stock Adjustment',
         idempotency_key: idempotencyKey,
         items: adjItems.map((it) => ({
           product_id: it.product_id,
@@ -426,7 +457,7 @@ export default function InventoryPage() {
       key: 'id',
       label: 'Actions',
       render: (_, row) => (
-        <Button size="sm" variant="secondary" onClick={() => openAdjustModal(row)}>
+        <Button size="sm" variant="secondary" onClick={(event) => { event.stopPropagation(); openAdjustModal(row) }}>
           Adjust Stock
         </Button>
       ),
@@ -561,6 +592,7 @@ export default function InventoryPage() {
               columns={columns}
               data={products}
               isLoading={isLoading}
+              onRowClick={openAdjustModal}
               emptyMessage={
                 activeTab === 'low'
                   ? 'No low-stock products. All products are well stocked!'
@@ -816,55 +848,46 @@ export default function InventoryPage() {
         <Modal
           isOpen={isNewAdjOpen}
           onClose={() => setIsNewAdjOpen(false)}
-          title="Create Transactional Stock Adjustment"
-          size="xl"
+          title="New Stock Adjustment"
+          size="full"
         >
-          <div className="space-y-4">
-            <div className="space-y-4">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5">Reason for Adjustment *</label>
-                <select
-                  value={adjReason}
-                  onChange={(e) => setAdjReason(e.target.value)}
-                  className="w-full border border-slate-200/90 rounded-xl px-3.5 py-2 text-sm bg-white/90 focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-600"
-                >
-                  <option value="Physical Count">Physical Count / Inventory Audit</option>
-                  <option value="Damage / Waste">Damaged / Expired Goods</option>
-                  <option value="Internal Use">Internal Consumption / Sample</option>
-                  <option value="Correction">Data Correction / Reclassification</option>
-                  <option value="Other">Other Operational Reason</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5">Notes / Audit Remarks</label>
-                <textarea
-                  rows={2}
-                  placeholder="Explain the background for this adjustment cycle..."
-                  value={adjNotes}
-                  onChange={(e) => setAdjNotes(e.target.value)}
-                  className="w-full border border-slate-200/90 rounded-xl px-3.5 py-2 text-sm bg-white/90 focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-600"
-                />
-              </div>
-            </div>
-
+          <div className="space-y-5">
             {/* Items list */}
-            <div className="border-t border-slate-100 pt-3">
-              <div className="flex justify-between items-center mb-3">
-                <h4 className="text-xs font-bold text-slate-700 uppercase tracking-wider">
-                  Adjusted Items ({adjItems.length})
-                </h4>
-                <Button size="sm" variant="secondary" onClick={handleAddItem}>
-                  + Add Product
+            <div>
+              <div className="mb-4 flex flex-col gap-3 border-b border-slate-100 pb-4 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <div className="flex items-center gap-2.5">
+                    <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-50 text-indigo-700 ring-1 ring-indigo-100">
+                      <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden="true">
+                        <path strokeLinecap="round" strokeLinejoin="round" d="M4 7h16M4 12h16M4 17h10" />
+                      </svg>
+                    </span>
+                    <div>
+                      <h4 className="text-sm font-bold text-slate-900">Items to adjust <span className="ml-1 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600">{adjItems.length}</span></h4>
+                      <p className="mt-0.5 text-xs text-slate-500">Choose products and enter how stock should change.</p>
+                    </div>
+                  </div>
+                </div>
+                <Button size="md" variant="primary" onClick={handleAddItem} className="min-h-11 w-full px-5 text-sm font-bold shadow-md shadow-primary-900/15 sm:w-auto">
+                  <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden="true">
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M12 5v14m7-7H5" />
+                  </svg>
+                  Add Product
                 </Button>
               </div>
 
               {adjItems.length === 0 ? (
-                <div className="bg-slate-50/70 border border-dashed border-slate-200 p-8 rounded-2xl text-center text-slate-400 text-xs font-medium">
-                  No items added yet. Click &quot;+ Add Product&quot; to select items for adjustment.
+                <div className="rounded-2xl border border-dashed border-slate-300 bg-gradient-to-b from-slate-50 to-white px-5 py-10 text-center">
+                  <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-white text-slate-400 shadow-sm ring-1 ring-slate-200">
+                    <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.7} aria-hidden="true">
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M20 7.5v9a2 2 0 01-1 1.73l-6 3.46a2 2 0 01-2 0l-6-3.46A2 2 0 014 16.5v-9a2 2 0 011-1.73l6-3.46a2 2 0 012 0l6 3.46a2 2 0 011 1.73zM4.3 6.9L12 11.4l7.7-4.5M12 20.8v-9.4" />
+                    </svg>
+                  </span>
+                  <p className="mt-3 text-sm font-semibold text-slate-800">No products added yet</p>
+                  <p className="mx-auto mt-1 max-w-sm text-xs leading-5 text-slate-500">Add a product to record a stock increase or decrease. You can include several products in one adjustment.</p>
                 </div>
               ) : (
-                <div className="space-y-3 max-h-72 overflow-y-auto pr-1">
+                <div className="space-y-3.5">
                   {adjItems.map((item, idx) => {
                     const currentStock = item.product ? Number(item.product.quantity || 0) : 0
                     const change = parseFloat(item.quantity_change) || 0
@@ -872,63 +895,104 @@ export default function InventoryPage() {
                     const isNegative = change < 0 && newStock < 0
 
                     return (
-                      <div
-                        key={idx}
-                        className="bg-slate-50/80 p-3.5 rounded-xl border border-slate-200/80 flex flex-col sm:flex-row gap-3 items-start sm:items-center"
-                      >
-                        <div className="flex-1 w-full">
-                          <label className="block text-[11px] font-semibold text-slate-500 mb-1">
-                            Product #{idx + 1}
+                      <div key={idx} className="grid grid-cols-2 gap-3 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm shadow-slate-900/[0.03] transition-colors hover:border-slate-300 md:grid-cols-12 md:gap-4 md:p-4">
+                        <div className="col-span-2 flex items-center justify-between border-b border-slate-100 pb-2 md:col-span-12">
+                          <div className="flex items-center gap-2">
+                            <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-indigo-50 text-[11px] font-bold text-indigo-700">{idx + 1}</span>
+                            <span className="text-xs font-semibold text-slate-700">Adjustment item</span>
+                          </div>
+                          <button type="button" onClick={() => handleRemoveItem(idx)} className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-600 transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700 focus:outline-none focus:ring-2 focus:ring-rose-500/20" title="Remove item" aria-label={`Remove product line ${idx + 1}`}>
+                            <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8} aria-hidden="true">
+                              <path strokeLinecap="round" strokeLinejoin="round" d="M6 7h12m-10 0V5h4v2m3 0-.7 12H9.7L9 7m3 3v6m3-6v6" />
+                            </svg>
+                            Remove
+                          </button>
+                        </div>
+                        <div className="relative col-span-2 md:col-span-6">
+                          <label className="mb-1.5 flex items-center gap-2 text-xs font-semibold text-slate-700">
+                            Product
                           </label>
-                          <select
-                            value={item.product_id}
-                            onChange={(e) => handleItemProductChange(idx, e.target.value)}
-                            className="w-full border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs bg-white focus:ring-primary-500"
-                          >
-                            <option value="">Select product...</option>
-                            {allProductsList.map((p) => (
-                              <option key={p.id} value={p.id}>
-                                {p.name} ({p.sku}) — Available: {p.quantity} {p.base_unit}
-                              </option>
-                            ))}
-                          </select>
+                          {item.product ? (
+                            <div className="flex min-h-11 items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-2">
+                              <span className="min-w-0">
+                                <span className="block truncate text-xs font-semibold text-slate-900">{item.product.name}</span>
+                                <span className="block truncate text-[10px] text-slate-500">Current stock: {formatQuantityWithUnit(item.product.quantity, item.product.base_unit)}</span>
+                                <span className="block truncate font-mono text-[10px] text-slate-500">SKU: {item.product.sku || item.product.barcode || '—'}</span>
+                              </span>
+                              <button type="button" onClick={() => { handleItemProductChange(idx, ''); setOpenProductSearch(idx); requestAnimationFrame(() => productSearchRefs.current[idx]?.focus()) }} className="shrink-0 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-primary-700 transition hover:bg-white hover:text-primary-900">Change</button>
+                            </div>
+                          ) : (
+                          <>
+                          <input
+                            ref={(node) => { productSearchRefs.current[idx] = node }}
+                            type="search" autoComplete="off" role="combobox"
+                            aria-expanded={openProductSearch === idx && getProductSuggestions(idx).length > 0}
+                            aria-controls={`adjust-product-options-${idx}`}
+                            aria-activedescendant={openProductSearch === idx ? `adjust-product-option-${idx}-${activeProductSuggestion}` : undefined}
+                            placeholder="Search by product name, SKU, or barcode..."
+                            value={productSearches[idx] || ''}
+                            onFocus={() => setOpenProductSearch(idx)}
+                            onChange={(e) => { setProductSearches((prev) => ({ ...prev, [idx]: e.target.value })); setOpenProductSearch(idx); setActiveProductSuggestion(0) }}
+                            onKeyDown={(e) => {
+                              const suggestions = getProductSuggestions(idx)
+                              if (e.key === 'ArrowDown' && suggestions.length) { e.preventDefault(); setActiveProductSuggestion((n) => (n + 1) % suggestions.length) }
+                              else if (e.key === 'ArrowUp' && suggestions.length) { e.preventDefault(); setActiveProductSuggestion((n) => (n - 1 + suggestions.length) % suggestions.length) }
+                              else if (e.key === 'Enter' && suggestions.length) { e.preventDefault(); handleItemProductChange(idx, suggestions[activeProductSuggestion]?.id || suggestions[0].id) }
+                              else if (e.key === 'Escape') setOpenProductSearch(null)
+                            }}
+                            className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none transition placeholder:text-slate-400 focus:border-primary-500 focus:ring-4 focus:ring-primary-500/10"
+                          />
+                          {openProductSearch === idx && getProductSuggestions(idx).length > 0 && (
+                            <ul id={`adjust-product-options-${idx}`} role="listbox" className="relative z-10 mt-1 w-full rounded-xl border border-slate-200 bg-white p-1 shadow-lg">
+                              {getProductSuggestions(idx).map((product, suggestionIndex) => (
+                                <li key={product.id} id={`adjust-product-option-${idx}-${suggestionIndex}`} role="option" aria-selected={suggestionIndex === activeProductSuggestion}>
+                                  <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => handleItemProductChange(idx, product.id)} className={`w-full rounded-lg px-2.5 py-2 text-left ${suggestionIndex === activeProductSuggestion ? 'bg-primary-50' : 'hover:bg-slate-50'}`}>
+                            <span className="flex justify-between gap-2"><span className="truncate font-semibold text-slate-800">{product.name}</span><span className="shrink-0 text-xs text-slate-500">{formatQuantityWithUnit(product.quantity, product.base_unit)}</span></span>
+                                    <span className="mt-0.5 block truncate font-mono text-[10px] text-slate-500">SKU: {product.sku || '—'}{product.barcode ? ` · Barcode: ${product.barcode}` : ''}</span>
+                                  </button>
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                          {openProductSearch === idx && (productSearches[idx] || '').trim() && getProductSuggestions(idx).length === 0 && <p className="mt-1 text-xs text-slate-500">No matching products found.</p>}
+                          </>
+                          )}
                         </div>
 
-                        <div className="w-full sm:w-36">
-                          <label className="block text-[11px] font-semibold text-slate-500 mb-1">
-                            Change ({item.unit})
-                          </label>
+                        <div className="md:col-span-3">
+                          <label className="mb-1.5 block text-xs font-semibold text-slate-700">Quantity Change <span className="font-normal text-slate-500">({item.unit})</span></label>
                           <input
+                            ref={(node) => { quantityChangeRefs.current[idx] = node }}
                             type="number"
                             step="any"
-                            placeholder="+5 or -3"
+                            placeholder="e.g. +5 or -3"
                             value={item.quantity_change}
                             onChange={(e) => handleItemChange(idx, 'quantity_change', e.target.value)}
-                            className={`w-full border rounded-lg px-2.5 py-1.5 text-xs ${
-                              isNegative ? 'border-rose-400 text-rose-700 bg-rose-50' : 'border-slate-200'
+                            className={`w-full rounded-xl border px-3 py-2.5 text-sm outline-none transition placeholder:text-slate-400 focus:ring-4 ${
+                              isNegative ? 'border-rose-300 bg-rose-50 text-rose-700 focus:border-rose-400 focus:ring-rose-500/10' : 'border-slate-300 bg-white focus:border-primary-500 focus:ring-primary-500/10'
                             }`}
                           />
+                          {isNegative && item.product && (
+                            <p role="alert" className="mt-1.5 flex items-center gap-1.5 text-[11px] font-medium text-rose-700">
+                              <svg className="h-3.5 w-3.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden="true">
+                                <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v3m0 4h.01M10.3 3.9L1.8 18.6A1.6 1.6 0 003.2 21h17.6a1.6 1.6 0 001.4-2.4L13.7 3.9a1.9 1.9 0 00-3.4 0z" />
+                              </svg>
+                              This change would leave stock below zero.
+                            </p>
+                          )}
                         </div>
 
-                        <div className="w-full sm:w-36">
-                          <label className="block text-[11px] font-semibold text-slate-500 mb-1">Resulting Stock</label>
+                        <div className="md:col-span-3">
+                          <label className="mb-1.5 block text-xs font-semibold text-slate-700">New Stock</label>
                           <div
-                            className={`px-2.5 py-1.5 text-xs rounded-lg font-bold ${
-                              isNegative ? 'text-rose-600 bg-rose-100' : 'text-slate-900 bg-slate-200/50'
+                            className={`flex min-h-[42px] items-center rounded-xl border px-3 py-2 text-sm font-bold ${
+                              isNegative ? 'border-rose-200 bg-rose-50 text-rose-700' : item.product ? 'border-indigo-100 bg-indigo-50/70 text-indigo-900' : 'border-slate-200 bg-slate-50 text-slate-400'
                             }`}
                           >
-                            {item.product ? `${newStock} ${item.unit}` : '—'}
+                            {item.product ? formatQuantityWithUnit(newStock, item.unit) : 'Select a product'}
                           </div>
                         </div>
 
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveItem(idx)}
-                          className="text-rose-500 hover:text-rose-700 p-1 self-end sm:self-center font-bold text-sm"
-                          title="Remove item"
-                        >
-                          ✕
-                        </button>
                       </div>
                     )
                   })}
@@ -936,11 +1000,11 @@ export default function InventoryPage() {
               )}
             </div>
 
-            <div className="flex justify-end gap-2.5 pt-3 border-t border-slate-100">
+            <div className={`-mx-6 mt-5 flex justify-end gap-2.5 border-t border-slate-200 bg-white/95 px-6 py-4 backdrop-blur-md ${openProductSearch === null ? 'sticky bottom-[-20px] z-20 -mb-5 shadow-[0_-12px_24px_-22px_rgba(15,23,42,0.5)]' : ''}`}>
               <Button variant="secondary" onClick={() => setIsNewAdjOpen(false)}>
                 Cancel
               </Button>
-              <Button onClick={proceedToConfirm}>Review &amp; Confirm</Button>
+              <Button onClick={proceedToConfirm}>Review Adjustment</Button>
             </div>
           </div>
         </Modal>
@@ -949,22 +1013,18 @@ export default function InventoryPage() {
         <Modal
           isOpen={isConfirmOpen}
           onClose={() => setIsConfirmOpen(false)}
-          title="Confirm Stock Adjustment Execution"
+          title="Review Stock Adjustment"
           size="md"
         >
           <div className="space-y-4">
             <div className="bg-amber-50/90 border border-amber-200/80 p-3.5 rounded-xl text-xs text-amber-900">
               <p className="font-bold">Review before applying changes</p>
               <p className="mt-1">
-                This transaction will atomically mutate global product stock balances and record permanent audit trails in the inventory log.
+                Check each current balance, quantity change, and new stock level before committing this adjustment.
               </p>
             </div>
 
             <div className="space-y-2 text-xs bg-slate-50 p-4 rounded-xl border border-slate-200/80">
-              <div className="flex justify-between">
-                <span className="text-slate-500">Reason:</span>
-                <span className="font-bold text-slate-900">{adjReason}</span>
-              </div>
               <div className="flex justify-between">
                 <span className="text-slate-500">Items to Adjust:</span>
                 <span className="font-bold text-slate-900">{adjItems.length} products</span>
@@ -976,9 +1036,9 @@ export default function InventoryPage() {
                 <thead className="bg-slate-100/80">
                   <tr>
                     <th className="px-3 py-2 text-left font-semibold text-slate-600">Product</th>
-                    <th className="px-3 py-2 text-right font-semibold text-slate-600">Before</th>
+                    <th className="px-3 py-2 text-right font-semibold text-slate-600">Current Stock</th>
                     <th className="px-3 py-2 text-right font-semibold text-slate-600">Change</th>
-                    <th className="px-3 py-2 text-right font-semibold text-slate-600">After</th>
+                    <th className="px-3 py-2 text-right font-semibold text-slate-600">New Stock</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 bg-white">
@@ -988,13 +1048,13 @@ export default function InventoryPage() {
                     return (
                       <tr key={idx}>
                         <td className="px-3 py-2 font-bold text-slate-800">{it.product?.name}</td>
-                        <td className="px-3 py-2 text-right text-slate-500">{cur}</td>
+                        <td className="px-3 py-2 text-right text-slate-500">{formatQuantityWithUnit(cur, it.unit)}</td>
                         <td className="px-3 py-2 text-right font-bold">
                           <span className={ch > 0 ? 'text-emerald-600' : 'text-rose-600'}>
-                            {ch > 0 ? `+${ch}` : ch}
+                            {ch > 0 ? '+' : ''}{formatQuantityWithUnit(ch, it.unit)}
                           </span>
                         </td>
-                        <td className="px-3 py-2 text-right font-bold text-slate-900">{cur + ch}</td>
+                        <td className="px-3 py-2 text-right font-bold text-slate-900">{formatQuantityWithUnit(cur + ch, it.unit)}</td>
                       </tr>
                     )
                   })}

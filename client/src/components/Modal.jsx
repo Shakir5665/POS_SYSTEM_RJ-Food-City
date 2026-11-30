@@ -88,7 +88,8 @@ export function Modal({ isOpen, onClose, title, children, size = 'md' }) {
 
   if (!isOpen) return null
 
-  const sizes = { sm: 'max-w-md', md: 'max-w-lg', lg: 'max-w-2xl', xl: 'max-w-4xl' }
+  const sizes = { sm: 'max-w-md', md: 'max-w-lg', lg: 'max-w-2xl', xl: 'max-w-4xl', full: 'w-[96vw] max-w-[1600px]' }
+  const isFullSize = size === 'full'
 
   return (
     <div className="fixed inset-0 z-50 overflow-y-auto">
@@ -101,9 +102,9 @@ export function Modal({ isOpen, onClose, title, children, size = 'md' }) {
         {/* Floating Glass Dialog */}
         <div
           ref={modalRef}
-          className={`relative bg-white/95 backdrop-blur-xl rounded-2xl border border-white/90 shadow-glass-xl w-full ${sizes[size]} z-10 transition-all duration-200 overflow-hidden`}
+          className={`relative bg-white/95 backdrop-blur-xl rounded-2xl border border-white/90 shadow-glass-xl w-full ${sizes[size]} ${isFullSize ? 'flex max-h-[92vh] flex-col' : ''} z-10 transition-all duration-200 overflow-hidden`}
         >
-          <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100/90 bg-white/50">
+          <div className="flex shrink-0 items-center justify-between px-6 py-4 border-b border-slate-100/90 bg-white/50">
             <h2 className="text-base font-bold text-slate-900 tracking-tight">{title}</h2>
             <button
               onClick={onClose}
@@ -115,7 +116,7 @@ export function Modal({ isOpen, onClose, title, children, size = 'md' }) {
               </svg>
             </button>
           </div>
-          <div className="px-6 py-5 max-h-[calc(100vh-10rem)] overflow-y-auto">{children}</div>
+          <div className={`px-6 py-5 ${isFullSize ? 'min-h-0 max-h-[calc(92vh-5rem)] overflow-y-auto' : 'max-h-[calc(100vh-10rem)] overflow-y-auto'}`}>{children}</div>
         </div>
       </div>
     </div>

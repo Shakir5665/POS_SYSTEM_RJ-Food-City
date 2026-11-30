@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import { DashboardLayout } from '../layouts/DashboardLayout'
@@ -68,6 +68,10 @@ export default function PurchasesPage() {
   // Line items for new purchase
   const [lineItems, setLineItems] = useState([])
   const [curProduct, setCurProduct] = useState('')
+  const [productSearch, setProductSearch] = useState('')
+  const [isProductSearchOpen, setIsProductSearchOpen] = useState(false)
+  const [activeProductSuggestion, setActiveProductSuggestion] = useState(0)
+  const productSearchRef = useRef(null)
   const [curQty, setCurQty] = useState('1')
   const [curCost, setCurCost] = useState('')
   const [curUnit, setCurUnit] = useState('pcs')
@@ -149,11 +153,12 @@ export default function PurchasesPage() {
       setSuppliersList(sups)
       setProductsList(prods)
       if (sups.length > 0) setSelectedSupplierId(sups[0].id)
-      if (prods.length > 0) {
-        setCurProduct(prods[0].id)
-        setCurCost(String(prods[0].cost_price || ''))
-        setCurUnit(prods[0].base_unit || 'pcs')
-      }
+      setCurProduct('')
+      setProductSearch('')
+      setCurCost('')
+      setCurUnit('pcs')
+      setCurQty('1')
+      setIsProductSearchOpen(false)
       setPurchaseDate(new Date().toISOString().split('T')[0])
       setLineItems([])
       setOrderStatus('ORDERED')
@@ -173,7 +178,34 @@ export default function PurchasesPage() {
       setCurCost(String(p.cost_price || ''))
       setCurUnit(p.base_unit || 'pcs')
     }
+    setProductSearch('')
+    setIsProductSearchOpen(false)
+    setActiveProductSuggestion(0)
   }
+
+  const getProductSuggestions = useCallback(() => {
+    const query = productSearch.trim().toLocaleLowerCase()
+    if (!query) return []
+    const tokens = query.split(/\s+/).filter(Boolean)
+    return productsList.map((product) => {
+      const fields = [product.name, product.sku, product.barcode, product.category?.name]
+        .filter(Boolean)
+        .map((value) => String(value).toLocaleLowerCase())
+      if (!tokens.every((token) => fields.join(' ').includes(token))) return null
+      const score = fields.reduce((total, field, index) => {
+        const position = field.indexOf(query)
+        if (position === 0) return total + (index === 0 ? 100 : 80)
+        if (position > 0) return total + (index === 0 ? 60 : 50) - position
+        return total + tokens.reduce((sum, token) => sum + (field.startsWith(token) ? 12 : 0), 0)
+      }, 0)
+      return { product, score }
+    }).filter(Boolean)
+      .sort((a, b) => b.score - a.score || a.product.name.localeCompare(b.product.name))
+      .slice(0, 5)
+      .map(({ product }) => product)
+  }, [productSearch, productsList])
+
+  const productSuggestions = useMemo(() => getProductSuggestions(), [getProductSuggestions])
 
   function addLineItem() {
     if (!curProduct) {
@@ -808,47 +840,94 @@ export default function PurchasesPage() {
 
           {/* Add Item Section */}
           <div className="p-3 bg-gray-50 rounded-xl border border-gray-200 space-y-3">
-            <p className="text-xs font-semibold text-gray-600 uppercase tracking-wider">Add Products to Order</p>
-            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
-              <div className="sm:col-span-5">
-                <label className="block text-xs font-medium text-gray-600 mb-1">Product</label>
-                <select
-                  value={curProduct}
-                  onChange={(e) => handleProductSelect(e.target.value)}
-                  className="w-full px-2.5 py-1.5 text-xs border border-gray-300 rounded-lg bg-white"
-                >
-                  {productsList.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name} ({p.sku})
-                    </option>
-                  ))}
-                </select>
+            <div>
+              <p className="text-xs font-semibold text-gray-700 uppercase tracking-wider">Add Products to Order</p>
+              <p className="mt-1 text-[11px] text-gray-500">Choose a product, enter the quantity and unit cost, then add it to this order.</p>
+            </div>
+            <div className="grid grid-cols-2 md:grid-cols-12 gap-3 items-end">
+              <div className="col-span-2 md:col-span-4">
+                <label className="block text-xs font-medium text-gray-600 mb-1.5">Product</label>
+                {curProduct ? (
+                  <div className="flex min-h-10 items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2">
+                    <span className="min-w-0">
+                      <span className="block truncate text-xs font-semibold text-gray-900">{productsList.find((p) => p.id === curProduct)?.name}</span>
+                      <span className="block truncate font-mono text-[10px] text-gray-500">SKU: {productsList.find((p) => p.id === curProduct)?.sku || productsList.find((p) => p.id === curProduct)?.barcode || '—'}</span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => { setCurProduct(''); setProductSearch(''); setIsProductSearchOpen(true); requestAnimationFrame(() => productSearchRef.current?.focus()) }}
+                      className="shrink-0 text-xs font-semibold text-primary-700 hover:text-primary-900"
+                    >Change</button>
+                  </div>
+                ) : (
+                  <div className="relative">
+                    <input
+                      ref={productSearchRef}
+                      type="search"
+                      role="combobox"
+                      aria-expanded={isProductSearchOpen && productSuggestions.length > 0}
+                      aria-controls="purchase-product-suggestions"
+                      aria-activedescendant={isProductSearchOpen ? `purchase-product-option-${activeProductSuggestion}` : undefined}
+                      autoComplete="off"
+                      value={productSearch}
+                      onFocus={() => setIsProductSearchOpen(true)}
+                      onChange={(e) => { setProductSearch(e.target.value); setIsProductSearchOpen(true); setActiveProductSuggestion(0) }}
+                      onKeyDown={(e) => {
+                        const suggestions = productSuggestions
+                        if (e.key === 'ArrowDown' && suggestions.length) { e.preventDefault(); setActiveProductSuggestion((n) => (n + 1) % suggestions.length) }
+                        else if (e.key === 'ArrowUp' && suggestions.length) { e.preventDefault(); setActiveProductSuggestion((n) => (n - 1 + suggestions.length) % suggestions.length) }
+                        else if (e.key === 'Enter' && suggestions.length) { e.preventDefault(); handleProductSelect(suggestions[activeProductSuggestion]?.id || suggestions[0].id) }
+                        else if (e.key === 'Escape') setIsProductSearchOpen(false)
+                      }}
+                      placeholder="Search by product name, SKU, or barcode..."
+                      className="w-full rounded-lg border border-gray-300 bg-white px-2.5 py-2 text-xs outline-none transition focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20"
+                    />
+                    {isProductSearchOpen && productSuggestions.length > 0 && (
+                      <ul id="purchase-product-suggestions" role="listbox" className="absolute left-0 top-full z-30 mt-1 max-h-64 w-full overflow-y-auto rounded-lg border border-gray-200 bg-white p-1 shadow-xl">
+                        {productSuggestions.map((product, index) => (
+                          <li key={product.id} id={`purchase-product-option-${index}`} role="option" aria-selected={index === activeProductSuggestion}>
+                            <button
+                              type="button"
+                              onMouseDown={(e) => e.preventDefault()}
+                              onClick={() => handleProductSelect(product.id)}
+                              className={`w-full rounded-md px-2.5 py-2 text-left ${index === activeProductSuggestion ? 'bg-blue-50' : 'hover:bg-gray-50'}`}
+                            >
+                              <span className="flex justify-between gap-2"><span className="truncate text-xs font-semibold text-gray-900">{product.name}</span><span className="shrink-0 text-[10px] text-gray-500">{product.quantity != null ? `${product.quantity} ${product.base_unit || ''}` : ''}</span></span>
+                              <span className="mt-0.5 block truncate font-mono text-[10px] text-gray-500">SKU: {product.sku || '—'}{product.barcode ? ` · Barcode: ${product.barcode}` : ''}</span>
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    {isProductSearchOpen && productSearch.trim() && productSuggestions.length === 0 && <p className="mt-1 text-[11px] text-gray-500">No matching products found.</p>}
+                  </div>
+                )}
               </div>
 
-              <div className="sm:col-span-2">
-                <label className="block text-xs font-medium text-gray-600 mb-1">Qty</label>
+              <div className="md:col-span-2">
+                <label className="block text-xs font-medium text-gray-600 mb-1.5">Quantity</label>
                 <input
                   type="number"
                   step="any"
                   min="0.001"
                   value={curQty}
                   onChange={(e) => setCurQty(e.target.value)}
-                  className="w-full px-2.5 py-1.5 text-xs border border-gray-300 rounded-lg"
+                  className="w-full px-2.5 py-2 text-xs border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500/20"
                 />
               </div>
 
-              <div className="sm:col-span-2">
-                <label className="block text-xs font-medium text-gray-600 mb-1">Unit</label>
+              <div className="md:col-span-2">
+                <label className="block text-xs font-medium text-gray-600 mb-1.5">Unit</label>
                 <input
                   type="text"
                   value={curUnit}
                   onChange={(e) => setCurUnit(e.target.value)}
-                  className="w-full px-2.5 py-1.5 text-xs border border-gray-300 rounded-lg"
+                  className="w-full px-2.5 py-2 text-xs border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500/20"
                 />
               </div>
 
-              <div className="sm:col-span-2">
-                <label className="block text-xs font-medium text-gray-600 mb-1">Cost Price</label>
+              <div className="md:col-span-2">
+                <label className="block text-xs font-medium text-gray-600 mb-1.5">Unit Cost</label>
                 <input
                   type="number"
                   step="0.01"
@@ -856,13 +935,13 @@ export default function PurchasesPage() {
                   value={curCost}
                   onChange={(e) => setCurCost(e.target.value)}
                   placeholder="0.00"
-                  className="w-full px-2.5 py-1.5 text-xs border border-gray-300 rounded-lg"
+                  className="w-full px-2.5 py-2 text-xs border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500/20"
                 />
               </div>
 
-              <div className="sm:col-span-1">
-                <Button type="button" size="sm" variant="secondary" onClick={addLineItem} className="w-full py-1.5">
-                  +
+              <div className="col-span-2 md:col-span-2">
+                <Button type="button" size="md" variant="primary" onClick={addLineItem} className="w-full min-h-9 whitespace-nowrap">
+                  Add
                 </Button>
               </div>
             </div>

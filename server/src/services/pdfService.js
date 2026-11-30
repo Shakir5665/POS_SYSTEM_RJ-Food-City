@@ -180,7 +180,7 @@ async function generateInvoicePdf(saleId, format = 'a4') {
     doc.fontSize(9).font(fontBold).fillColor('#1F2937').text('TRANSACTION DETAILS:', rightColX, colY)
     doc.font(fontRegular).fontSize(8).fillColor('#4B5563')
     doc.text(`Cashier: ${sale.user?.full_name || sale.user?.username || '—'}`, rightColX)
-    doc.text(`Payment Method: ${sale.payment_method}`, rightColX)
+    doc.text(`Payment Method: ${sale.payment_method === 'CREDIT' ? 'Credit Sale' : sale.payment_method}`, rightColX)
 
     doc.moveDown(1.2)
     doc.strokeColor('#E5E7EB').lineWidth(0.5).moveTo(margin, doc.y).lineTo(pageWidth - margin, doc.y).stroke()

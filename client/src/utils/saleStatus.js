@@ -20,4 +20,5 @@ export const PAYMENT_METHOD_LABELS = {
   CASH: 'Cash',
   CARD: 'Card',
   MOBILE_MONEY: 'Mobile money',
+  CREDIT: 'Credit Sale',
 }

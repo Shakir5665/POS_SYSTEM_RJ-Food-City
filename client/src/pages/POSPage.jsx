@@ -1730,7 +1730,7 @@ export default function POSPage() {
     setShowPaymentModal(true)
   }
 
-  async function handlePaymentConfirm({ amount_paid }) {
+  async function handlePaymentConfirm({ amount_paid, payment_method = 'CASH' }) {
     setIsSubmitting(true)
     try {
       const payload = {
@@ -1745,7 +1745,7 @@ export default function POSPage() {
           discount: parseFloat(i.discount) || 0,
         })),
         customer_id: customer?.id || null,
-        payment_method: 'CASH',
+        payment_method,
         amount_paid,
       }
       const res = await salesService.create(payload)
