@@ -156,15 +156,89 @@ npm run dev   # starts on http://localhost:5173
 
 ---
 
+## Deploy to Render (Production)
+
+This repository includes a Render Blueprint in [`render.yaml`](render.yaml). It defines the NexTill web service and its PostgreSQL database. The build command creates the client and server builds, generates Prisma Client, and applies committed database migrations. The server's `/api/health` endpoint is also configured as Render's health check.
+
+> **Production plan:** The Blueprint currently sets both resources to the Free plan. Before deploying real store data, change the `plan: free` values in `render.yaml` to paid plans available to your Render workspace. Render Free web services can sleep when idle, and Free Postgres databases expire after 30 days and have no backups. See [Render's free instance limits](https://render.com/docs/free).
+
+### 1. Prepare the repository
+
+1. Push this project to a GitHub or GitLab repository connected to Render.
+2. Commit and push the current production code and `render.yaml` to the branch you intend to deploy, usually `main`.
+3. If you changed the `plan` values, commit and push that change before continuing.
+
+### 2. Create the Render Blueprint
+
+1. Sign in to the [Render Dashboard](https://dashboard.render.com/).
+2. Select **New** → **Blueprint**.
+3. Connect the repository that contains this project and select the deployment branch.
+4. Confirm the Blueprint path is `render.yaml` at the repository root.
+5. Review the resources. Confirm the database and web service use the paid plans you selected, then choose **Deploy Blueprint**.
+
+Render provisions the database and web service from the Blueprint. Its `DATABASE_URL` is connected to the database's internal URL automatically; don't paste a database password into the repository or `render.yaml`. Blueprint setup follows Render's [Blueprint deployment guide](https://render.com/docs/infrastructure-as-code).
+
+### 3. Wait for the first deployment
+
+Open the `nextill` web service in Render and follow its **Events** and **Logs**. The configured build command runs `npm run render:build`, which installs dependencies, builds the frontend, generates Prisma Client, and runs `prisma migrate deploy`. Wait for the deploy to finish successfully before creating the owner account.
+
+If the deploy fails, resolve the first build or migration error in the logs before retrying. Don't run `npm run db:seed` against the production database: the seed script deletes application data and its default accounts are for sample/demo setup.
+
+### 4. Provision the production system owner
+
+Create the first owner using the dedicated bootstrap script and a strong, unique password. The script requires `NEXTILL_OWNER_USERNAME` and `NEXTILL_OWNER_PASSWORD`; it refuses to replace an existing owner.
+
+1. In Render, open the Postgres resource, select **Connect**, and copy its **External Database URL**. Use the external URL only for this one-time command from your computer. Keep it secret and don't commit it.
+2. In `server/.env`, set `DATABASE_URL` to that URL. If you already have a local `.env` for a different database, back it up first and restore it after bootstrap. The external URL may need `?sslmode=require` for TLS.
+3. From the repository root, run the following in PowerShell. Enter a new username and password when prompted:
+
+   ```powershell
+   Set-Location server
+   $env:NEXTILL_OWNER_USERNAME = Read-Host "Owner username"
+   $securePassword = Read-Host "Strong owner password" -AsSecureString
+   $env:NEXTILL_OWNER_PASSWORD = [System.Net.NetworkCredential]::new("", $securePassword).Password
+   npm run superadmin:bootstrap
+   Remove-Item Env:NEXTILL_OWNER_USERNAME, Env:NEXTILL_OWNER_PASSWORD
+   Remove-Variable securePassword
+   ```
+
+4. Confirm the command reports `System owner initialized.` Remove or securely store the temporary `server/.env` database URL after the command if it isn't needed for local work.
+
+The bootstrap script hashes the password, creates the `SUPERADMIN`, and assigns the system owner. Do not use the sample `super / sp123@` login for a production deployment.
+
+### 5. Configure the store and staff
+
+1. Open the public service URL shown in Render and sign in with the owner username and password you just created.
+2. Set the store name, address, phone, currency, tax, and receipt footer in Settings.
+3. Add an `ADMIN` account, then have an administrator add manager and cashier accounts. Use unique passwords for every account.
+4. Add the real product catalog and opening stock through the application or your approved import process.
+
+### 6. Check the live deployment
+
+- Open `https://YOUR-SERVICE.onrender.com/api/health` and confirm it returns HTTP 200 with `"status":"ok"`.
+- Open `https://YOUR-SERVICE.onrender.com/api/health/ready` and confirm it returns HTTP 200 with `"database":"connected"`.
+- Open the service URL without the path and confirm the app loads and you can sign in.
+
+### 7. Optional: monitor and keep the web service warm
+
+In UptimeRobot, create an **HTTP(s)** monitor for `https://YOUR-SERVICE.onrender.com/api/health`. UptimeRobot's Free plan checks every five minutes. This can keep an otherwise idle Free web service from sleeping, but it does not prevent all restarts or provide production availability guarantees. A paid Render web service avoids the Free plan's idle spin-down. See [UptimeRobot monitoring intervals](https://help.uptimerobot.com/en/articles/11360876-what-is-a-monitoring-interval-uptimerobot) and [Render web service limits](https://render.com/docs/free).
+
+### Later deployments
+
+Push changes to the connected branch to trigger a deployment. Review Render's build and migration logs after each deploy. Create a database backup before changes that may affect production data, and use new Prisma migrations for schema changes.
+
+---
+
 ## Default Login Credentials (Seed Data)
 
 | Role | Username | Password |
 |---|---|---|
+| Superadmin (sample only) | `super` | `sp123@` |
 | Admin | `admin` | `admin123` |
 | Manager | `manager` | `manager123` |
 | Cashier | `cashier` | `cashier123` |
 
-These are sample development accounts. The system owner account is provisioned separately and its credentials are not included in seed data. See [System Administration](docs/SYSTEM_ADMINISTRATION.md).
+These are sample/development credentials only. The seed deletes existing application data and refuses to run in production by default. For production, provision the owner with `npm run superadmin:bootstrap` as described above, then create staff accounts in the app. See [System Administration](docs/SYSTEM_ADMINISTRATION.md).
 
 ---
 
