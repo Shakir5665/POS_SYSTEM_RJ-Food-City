@@ -23,41 +23,27 @@ async function main() {
   }
 
   console.log(`Seeding ${describeDatabase(process.env.DATABASE_URL)}`)
-  console.log('This deletes ALL existing data (users, products, customers, sales, settings) and inserts sample data.')
+  console.log('This deletes ALL existing application data and inserts default accounts and sample data.')
 
-  // Clean up existing data (in reverse FK order)
-  await prisma.ownerTransaction.deleteMany()
-  await prisma.expense.deleteMany()
-  await prisma.expenseCategory.deleteMany()
-  await prisma.businessAsset.deleteMany()
-  await prisma.supplierPaymentAllocation.deleteMany()
-  await prisma.supplierPayment.deleteMany()
-  await prisma.purchaseItem.deleteMany()
-  await prisma.purchase.deleteMany()
-  await prisma.supplier.deleteMany()
-  await prisma.customerPaymentAllocation.deleteMany()
-  await prisma.customerPayment.deleteMany()
-  await prisma.authLog.deleteMany()
-  await prisma.inventoryLog.deleteMany()
-  await prisma.payment.deleteMany()
-  await prisma.saleItem.deleteMany()
-  await prisma.sale.deleteMany()
-  await prisma.customer.deleteMany()
-  await prisma.product.deleteMany()
-  await prisma.category.deleteMany()
-  await prisma.user.deleteMany()
-  await prisma.settings.deleteMany()
-  await prisma.systemControl.update({
-    where: { id: 'global' },
-    data: { access_enabled: true, updated_by_user_id: null },
+  // Clear every application table, including models added after this seed was
+  // first written. Preserve Prisma migration history.
+  await prisma.$transaction(async (tx) => {
+    const tables = await tx.$queryRaw`
+      SELECT tablename FROM pg_tables
+      WHERE schemaname = current_schema() AND tablename <> '_prisma_migrations'
+    `
+    if (tables.length) {
+      const quotedTables = tables.map(({ tablename }) => `"${tablename.replaceAll('"', '""')}"`).join(', ')
+      await tx.$executeRawUnsafe(`TRUNCATE TABLE ${quotedTables} RESTART IDENTITY CASCADE`)
+    }
   })
 
   // Settings
   await prisma.settings.createMany({
     data: [
-      { key: 'store_name', value: 'NexTill Store' },
-      { key: 'store_address', value: '14 Liberation Road, Accra, Ghana' },
-      { key: 'store_phone', value: '030-200-0000' },
+      { key: 'store_name', value: 'Raja Food City' },
+      { key: 'store_address', value: 'Sri Lanka' },
+      { key: 'store_phone', value: '' },
       { key: 'tax_rate', value: '0' },
       { key: 'loyalty_points_rate', value: '10' },
       { key: 'currency_symbol', value: 'LKR' },
@@ -66,41 +52,81 @@ async function main() {
   })
   console.log('Settings created')
 
+  await prisma.expenseCategory.createMany({
+    data: [
+      { name: 'Rent', description: 'Rent and lease payments' },
+      { name: 'Utilities', description: 'Electricity, water, and internet' },
+      { name: 'Salaries', description: 'Staff wages and benefits' },
+      { name: 'Transport', description: 'Delivery and travel costs' },
+      { name: 'Supplies', description: 'Store and office supplies' },
+      { name: 'Maintenance', description: 'Repairs and maintenance' },
+      { name: 'Other', description: 'Other operating expenses' },
+    ],
+  })
+  console.log('Default expense categories created')
+
+  const warehouse = await prisma.warehouse.create({
+    data: { code: 'MAIN', name: 'Main Store', address: 'Sri Lanka', is_default: true },
+  })
+  await prisma.systemControl.create({ data: { id: 'global', access_enabled: true } })
+  console.log('Default warehouse and system control created')
+
   // Users
+  const superadminHash = await bcrypt.hash('sp123@', BCRYPT_COST)
   const adminHash = await bcrypt.hash('admin123', BCRYPT_COST)
   const managerHash = await bcrypt.hash('manager123', BCRYPT_COST)
   const cashierHash = await bcrypt.hash('cashier123', BCRYPT_COST)
 
-  const [admin, manager, cashier] = await Promise.all([
+  const [superadmin, admin, manager, cashier] = await Promise.all([
+    prisma.user.create({
+      data: {
+        username: 'super',
+        email: 'super@rajafoodcity.local',
+        password_hash: superadminHash,
+        full_name: 'System Owner',
+        role: 'SUPERADMIN',
+      },
+    }),
     prisma.user.create({
       data: {
         username: 'admin',
-        email: 'admin@ghanapos.com',
+        email: 'admin@rajafoodcity.local',
         password_hash: adminHash,
         full_name: 'Admin User',
         role: 'ADMIN',
+        warehouse_id: warehouse.id,
       },
     }),
     prisma.user.create({
       data: {
         username: 'manager',
-        email: 'manager@ghanapos.com',
+        email: 'manager@rajafoodcity.local',
         password_hash: managerHash,
         full_name: 'Kwame Asante',
         role: 'MANAGER',
+        warehouse_id: warehouse.id,
       },
     }),
     prisma.user.create({
       data: {
         username: 'cashier',
-        email: 'cashier@ghanapos.com',
+        email: 'cashier@rajafoodcity.local',
         password_hash: cashierHash,
         full_name: 'Ama Mensah',
         role: 'CASHIER',
+        warehouse_id: warehouse.id,
       },
     }),
   ])
+  await prisma.systemControl.update({
+    where: { id: 'global' },
+    data: { owner_user_id: superadmin.id, updated_by_user_id: superadmin.id },
+  })
+  await prisma.authLog.create({
+    data: { user_id: superadmin.id, event_type: 'SUPERADMIN_BOOTSTRAPPED', details: 'Default seed owner initialized' },
+  })
   console.log('Users created')
+  console.log('Default logins: super / sp123@, admin / admin123, manager / manager123, cashier / cashier123')
 
   // Sample initial owner capital (Opening Capital Injection)
   await prisma.ownerTransaction.create({
