@@ -43,14 +43,6 @@ const APPROVED_TABLES_CONFIG = {
     defaultMatchingKey: 'id',
     allowedMatchingKeys: ['id', 'name', 'phone'],
   },
-  Warehouse: {
-    description: 'Physical inventory locations and warehouses',
-    category: 'Master Data',
-    protectedColumns: [],
-    supportsUpsert: true,
-    defaultMatchingKey: 'id',
-    allowedMatchingKeys: ['id', 'code', 'name'],
-  },
   ExpenseCategory: {
     description: 'Operational expense classification categories',
     category: 'Finance Master',
@@ -526,10 +518,6 @@ function findMatchingColumn(tableMeta, headerName) {
       costprice: 'cost_price',
       buyprice: 'cost_price',
       purchaseprice: 'cost_price',
-    },
-    Warehouse: {
-      warehousecode: 'code',
-      warehousename: 'name',
     },
     Category: {
       categoryname: 'name',

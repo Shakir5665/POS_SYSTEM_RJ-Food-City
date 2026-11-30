@@ -13,7 +13,7 @@ Excel file column headers must always match the **physical database column names
 
 ## 2. Table Allowlists and Classifications
 
-### 2.1 Approved Importable Tables (19 Tables)
+### 2.1 Approved Importable Tables (18 Tables)
 
 | Category | Database Table | Physical PK | Default Matching Key | Allowed Matching Keys | Description |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -21,7 +21,6 @@ Excel file column headers must always match the **physical database column names
 | **Master Data** | `Product` | `id` (UUID) | `id` | `id`, `sku`, `barcode` | Product catalog & pricing (`quantity` protected) |
 | **Master Data** | `Customer` | `id` (UUID) | `id` | `id`, `phone`, `email` | Customer accounts & loyalty |
 | **Master Data** | `Supplier` | `id` (UUID) | `id` | `id`, `name`, `phone` | Procurement vendors |
-| **Master Data** | `Warehouse` | `id` (UUID) | `id` | `id`, `code`, `name` | Inventory stock locations |
 | **Finance Master** | `ExpenseCategory` | `id` (UUID) | `id` | `id`, `name` | Expense classifications |
 | **Finance Master** | `Expense` | `id` (UUID) | `id` | `id` | Operational expenses |
 | **Finance Master** | `BusinessAsset` | `id` (UUID) | `id` | `id`, `asset_code` | Fixed asset register |
@@ -98,7 +97,6 @@ Because each Excel workbook represents exactly one table, foreign key parent rec
 ```mermaid
 flowchart TD
     subgraph Master Data
-        A["Warehouse"]
         B["Category"]
         C["Customer"]
         D["Supplier"]
@@ -107,14 +105,12 @@ flowchart TD
 
     subgraph Inventory & Products
         B --> F["Product"]
-        A --> G["StockAdjustment"]
         F --> H["StockAdjustmentItem"]
         G --> H
     end
 
     subgraph Sales Flow
         C --> I["Sale"]
-        A --> I
         I --> J["SaleItem"]
         F --> J
         I --> K["SalesReturn"]
@@ -124,7 +120,6 @@ flowchart TD
 
     subgraph Purchases Flow
         D --> M["Purchase"]
-        A --> M
         M --> N["PurchaseItem"]
         F --> N
         M --> O["PurchaseReturn"]
@@ -134,10 +129,9 @@ flowchart TD
 ```
 
 ### Recommended Multi-File Ingestion Sequence:
-1. `Warehouse.xlsx`
-2. `Category.xlsx` $\rightarrow$ `Product.xlsx`
-3. `Customer.xlsx` $\rightarrow$ `Sale.xlsx` $\rightarrow$ `SaleItem.xlsx`
-4. `Supplier.xlsx` $\rightarrow$ `Purchase.xlsx` $\rightarrow$ `PurchaseItem.xlsx`
+1. `Category.xlsx` $\rightarrow$ `Product.xlsx`
+2. `Customer.xlsx` $\rightarrow$ `Sale.xlsx` $\rightarrow$ `SaleItem.xlsx`
+3. `Supplier.xlsx` $\rightarrow$ `Purchase.xlsx` $\rightarrow$ `PurchaseItem.xlsx`
 
 ---
 

@@ -244,10 +244,6 @@ export default function CreateSaleReturnPage() {
                   <p className="font-semibold text-slate-900">{eligibility.sale?.customer?.name || 'Walk-in'}</p>
                 </div>
                 <div>
-                  <span className="text-slate-500 block">Warehouse:</span>
-                  <p className="font-semibold text-slate-900">{eligibility.sale?.warehouse?.name || 'Main Warehouse'}</p>
-                </div>
-                <div>
                   <span className="text-slate-500 block">Sale Total:</span>
                   <p className="font-bold text-slate-900">{fmt(eligibility.sale?.total_amount)}</p>
                 </div>
@@ -419,7 +415,7 @@ export default function CreateSaleReturnPage() {
           </p>
 
           <p className="text-xs text-gray-500 bg-gray-50 p-2.5 rounded border">
-            Restocked items will atomically increment warehouse inventory. A unique credit note reference will be generated.
+            Items marked for restocking are added to inventory. The return receives a unique credit note reference.
           </p>
 
           <div className="flex justify-end gap-3 pt-3 border-t border-gray-100">

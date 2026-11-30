@@ -100,17 +100,6 @@ async function main() {
   await prisma.supplier.deleteMany();
   await prisma.category.deleteMany();
   await prisma.user.deleteMany();
-  await prisma.warehouse.deleteMany();
-
-  // Create default warehouse
-  const defaultWarehouse = await prisma.warehouse.create({
-    data: {
-      code: 'WH-001',
-      name: 'Main Warehouse',
-      is_default: true,
-      is_active: true,
-    },
-  });
 
   // Create migration user
   const migrationUser = await prisma.user.create({
@@ -324,7 +313,6 @@ async function main() {
       suppliers: 1,
       categories: 37,
       brands: 51,
-      warehouses: 1,
       units: 6,
       baseUnits: 6,
       expenses: 1,

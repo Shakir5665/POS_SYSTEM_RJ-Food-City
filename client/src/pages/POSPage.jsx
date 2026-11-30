@@ -5,7 +5,6 @@ import { useCart } from '../hooks/useCart'
 import { productsService } from '../services/products'
 import { salesService } from '../services/sales'
 import { customersService } from '../services/customers'
-import { warehouseService } from '../services/warehouses'
 import { formatCurrency } from '../utils/formatCurrency'
 import { toPesewas, fromPesewas, lineTotalPesewas } from '../utils/money'
 import { formatQuantityWithUnit, getAvailableStockForItem, getUnitFactor } from '../utils/uom'
@@ -1289,33 +1288,10 @@ export function CartItem({
 // ─── Main POSPage ──────────────────────────────────────────────────────────────
 export default function POSPage() {
   const { user, logout } = useAuth()
-  const { logo_url: logoUrl, store_name: storeName, pos_default_warehouse_id: configuredWarehouseId } = useSettings()
+  const { logo_url: logoUrl, store_name: storeName } = useSettings()
   const navigate = useNavigate()
   const [showLogoutModal, setShowLogoutModal] = useState(false)
   const [isLoggingOut, setIsLoggingOut] = useState(false)
-  const [activeBranchName, setActiveBranchName] = useState('')
-
-  useEffect(() => {
-    async function resolveBranch() {
-      try {
-        const whId = configuredWarehouseId || user?.warehouse_id
-        if (whId) {
-          const res = await warehouseService.get(whId)
-          if (res.data?.data?.name) {
-            setActiveBranchName(res.data.data.name)
-            return
-          }
-        }
-        const defRes = await warehouseService.getDefault()
-        if (defRes.data?.data?.name) {
-          setActiveBranchName(defRes.data.data.name)
-        }
-      } catch {
-        // non-fatal
-      }
-    }
-    resolveBranch()
-  }, [configuredWarehouseId, user?.warehouse_id])
 
   async function handleConfirmLogout() {
     setIsLoggingOut(true)
@@ -1771,7 +1747,6 @@ export default function POSPage() {
         customer_id: customer?.id || null,
         payment_method: 'CASH',
         amount_paid,
-        warehouse_id: configuredWarehouseId || undefined,
       }
       const res = await salesService.create(payload)
       const sale = res.data?.data
@@ -1820,14 +1795,6 @@ export default function POSPage() {
               <h1 className="max-w-[260px] truncate text-lg font-extrabold text-slate-900 leading-tight tracking-tight" title={storeName || 'Store'}>
                 {storeName || 'Store'}
               </h1>
-              {activeBranchName && (
-                <div className="flex items-center gap-1.5 mt-0.5">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                  <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-                    Branch: <span className="text-slate-800">{activeBranchName}</span>
-                  </span>
-                </div>
-              )}
             </div>
            
           </div>

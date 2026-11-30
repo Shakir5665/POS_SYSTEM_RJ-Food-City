@@ -17,6 +17,8 @@ const MOCK_CASHIER_USER = {
   created_at: '2026-01-01T00:00:00.000Z',
 }
 
+const MOCK_OWNER_USER = { ...MOCK_ADMIN_USER, id: 'usr-owner-001', username: 'owner', role: 'SUPERADMIN' }
+
 const MOCK_SETTINGS = {
   store_name: 'NexTill POS Flagship',
   currency_symbol: 'LKR',
@@ -25,14 +27,6 @@ const MOCK_SETTINGS = {
   receipt_footer: 'Thank you for your business',
 }
 
-const MOCK_WAREHOUSE = {
-  id: 'wh-main-001',
-  code: 'WH-001',
-  name: 'Main Warehouse',
-  address: '100 Central Road',
-  is_active: true,
-  is_default: true,
-}
 
 const MOCK_PRODUCTS = [
   {
@@ -161,38 +155,6 @@ function setupMockRoutes(page, user = MOCK_ADMIN_USER, options = { initialAuth: 
       })
     }
 
-    // Warehouses
-    if (path === '/api/warehouses/default') {
-      return route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          success: true,
-          data: MOCK_WAREHOUSE,
-        }),
-      })
-    }
-    if (path === '/api/warehouses' && method === 'GET') {
-      return route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          success: true,
-          data: [MOCK_WAREHOUSE],
-        }),
-      })
-    }
-    if (path === '/api/warehouses' && method === 'POST') {
-      const body = route.request().postDataJSON()
-      return route.fulfill({
-        status: 201,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          success: true,
-          data: { id: 'wh-new-002', ...body, is_default: false },
-        }),
-      })
-    }
 
     // Customers
     if (path === '/api/customers' && method === 'GET') {
@@ -248,7 +210,6 @@ function setupMockRoutes(page, user = MOCK_ADMIN_USER, options = { initialAuth: 
               status: 'COMPLETED',
               payment_status: 'COMPLETED',
               is_legacy_import: false,
-              warehouse: { id: 'wh-main-001', name: 'Main Warehouse' },
               customer: { name: 'Standard Walk-in Customer' },
               user: { full_name: 'Store Cashier' },
             },
@@ -317,7 +278,6 @@ function setupMockRoutes(page, user = MOCK_ADMIN_USER, options = { initialAuth: 
               reason: 'Customer changed mind',
               sale: { transaction_id: 'TXN-20261122-0001' },
               user: { full_name: 'System Administrator' },
-              warehouse: { name: 'Main Warehouse' },
             },
           ],
           meta: { total: 1, page: 1, limit: 20 },
@@ -358,7 +318,6 @@ function setupMockRoutes(page, user = MOCK_ADMIN_USER, options = { initialAuth: 
               payment_status: 'PAID',
               is_legacy_import: false,
               supplier: { name: 'Lanka Distributors Ltd' },
-              warehouse: { name: 'Main Warehouse' },
             },
           ],
           meta: { total: 1, page: 1, limit: 20 },
@@ -417,7 +376,6 @@ function setupMockRoutes(page, user = MOCK_ADMIN_USER, options = { initialAuth: 
               reason: 'Damaged packaging',
               purchase: { purchase_number: 'PO-20261122-0001' },
               supplier: { name: 'Lanka Distributors Ltd' },
-              warehouse: { name: 'Main Warehouse' },
             },
           ],
           meta: { total: 1, page: 1, limit: 20 },
@@ -455,7 +413,6 @@ function setupMockRoutes(page, user = MOCK_ADMIN_USER, options = { initialAuth: 
               reason: 'Physical cycle count',
               status: 'COMPLETED',
               created_at: '2026-11-22T06:00:00.000Z',
-              warehouse: { name: 'Main Warehouse' },
               user: { full_name: 'System Administrator' },
               items: [
                 {
@@ -692,26 +649,32 @@ test.describe('NexTill POS — Phase 6 Browser End-to-End Workflows', () => {
     await page.waitForURL(/\/dashboard/)
     expect(page.url()).toContain('/dashboard')
 
+    const retiredRequests = []
+    page.on('request', (req) => {
+      if (/\/api\/(?:warehouses|transfers)(?:\/|$)/.test(new URL(req.url()).pathname)) retiredRequests.push(req.url())
+    })
+
     // Test Navigation links using href selectors
-    await page.click('nav a[href="/sales"]')
-    await page.waitForURL(/\/sales/)
-    expect(page.url()).toContain('/sales')
+    const navigation = page.getByRole('navigation')
+    await navigation.getByRole('button', { name: 'Sales', exact: true }).click()
+    await navigation.getByRole('link', { name: 'Sales', exact: true }).click()
+    await page.waitForURL('**/app/sales')
 
     await page.click('nav a[href="/purchases"]')
     await page.waitForURL(/\/purchases/)
     expect(page.url()).toContain('/purchases')
 
-    await page.click('nav a[href="/warehouses"]')
-    await page.waitForURL(/\/warehouses/)
-    expect(page.url()).toContain('/warehouses')
+    await expect(page.locator('nav a[href="/warehouses"], nav a[href="/transfers"]')).toHaveCount(0)
 
     await page.click('nav a[href="/reports"]')
     await page.waitForURL(/\/reports/)
     expect(page.url()).toContain('/reports')
 
-    await page.click('nav a[href="/migration"]')
-    await page.waitForURL(/\/migration/)
-    expect(page.url()).toContain('/migration')
+    await navigation.getByRole('link', { name: 'Inventory', exact: true }).click()
+    await expect(page.getByRole('heading', { name: 'Inventory Management' })).toBeVisible()
+
+    await expect(page.locator('nav a[href="/migration"]')).toHaveCount(0)
+    expect(retiredRequests).toEqual([])
   })
 
   test('Scenario 3 & 4: POS product search, cart calculation, and sale creation', async ({ page }) => {
@@ -736,15 +699,16 @@ test.describe('NexTill POS — Phase 6 Browser End-to-End Workflows', () => {
   })
 
   test('Scenario 6: Sales Return customer return modal and eligible quantity cap', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 1000 })
     await setupMockRoutes(page, MOCK_ADMIN_USER, { initialAuth: true })
     await page.goto('/sales')
 
     await expect(page.locator('text=TXN-20261122-0001')).toBeVisible({ timeout: 10000 })
 
-    // Click Return button on eligible sale row (exact text "Return")
-    const returnBtn = page.locator('td button:text-is("Return")').first()
-    await expect(returnBtn).toBeVisible()
-    await returnBtn.click()
+    const saleActions = page.getByRole('button', { name: 'Actions for TXN-20261122-0001' })
+    await saleActions.scrollIntoViewIfNeeded()
+    await saleActions.click()
+    await page.getByTestId('action-process-return').click({ timeout: 5000 })
 
     // Check return modal appears
     await expect(page.locator('text=Process Customer Return')).toBeVisible()
@@ -771,23 +735,11 @@ test.describe('NexTill POS — Phase 6 Browser End-to-End Workflows', () => {
     await expect(page.locator('text=ADJ-20261122-0001')).toBeVisible({ timeout: 10000 })
 
     // Open New Adjustment Modal
-    await page.click('button:has-text("New Adjustment")')
-    await expect(page.locator('text=Create Multi-Item Stock Adjustment')).toBeVisible()
+    await page.getByRole('button', { name: 'Stock Balances' }).click()
+    await page.getByRole('button', { name: 'New Adjustment' }).click()
+    await expect(page.getByText('Create Transactional Stock Adjustment')).toBeVisible()
   })
 
-  test('Scenario 9: Warehouse management, validation, and authoritative stock notice', async ({ page }) => {
-    await setupMockRoutes(page, MOCK_ADMIN_USER, { initialAuth: true })
-    await page.goto('/warehouses')
-
-    await expect(page.locator('text=Warehouse Management')).toBeVisible({ timeout: 10000 })
-    await expect(page.locator('text=WH-001')).toBeVisible()
-    await expect(page.locator('text=Main Warehouse')).toBeVisible()
-    await expect(page.locator('text=Authoritative Inventory Balance Architecture')).toBeVisible()
-
-    // Open Add Warehouse modal
-    await page.click('button:has-text("Add Warehouse")')
-    await expect(page.locator('text=Warehouse Code *')).toBeVisible()
-  })
 
   test('Scenario 10 & 11: Reports summary KPIs and sanitized CSV export', async ({ page }) => {
     await setupMockRoutes(page, MOCK_ADMIN_USER, { initialAuth: true })
@@ -803,16 +755,17 @@ test.describe('NexTill POS — Phase 6 Browser End-to-End Workflows', () => {
     await expect(exportBtn).toBeVisible()
   })
 
-  test('Scenario 12: Migration dashboard and locked Excel dropzone', async ({ page }) => {
-    await setupMockRoutes(page, MOCK_ADMIN_USER, { initialAuth: true })
+  test('Scenario 12: Super Admin can access the Excel importer and migration audit tabs', async ({ page }) => {
+    await setupMockRoutes(page, MOCK_OWNER_USER, { initialAuth: true })
     await page.goto('/migration')
 
     await expect(page.locator('text=Legacy Migration Engine')).toBeVisible({ timeout: 10000 })
+    await page.getByRole('button', { name: /Migration Batches/ }).click()
     await expect(page.locator('text=BATCH-20261121-001')).toBeVisible()
     await page.click('button:has-text("Issues & Unresolved Mappings")')
     await expect(page.locator('text=Expense Category ID 5')).toBeVisible()
-    await page.click('button:has-text("Excel Import (Phase 4B Readiness)")')
-    await expect(page.locator('text=Phase 4B Migration Execution Locked')).toBeVisible()
+    await page.getByRole('button', { name: 'Universal Excel Import' }).click()
+    await expect(page.getByRole('heading', { name: /Upload Excel File/ })).toBeVisible()
   })
 
   test('Scenario 13: Role-based authorization restrictions for Cashier', async ({ page }) => {
@@ -828,10 +781,8 @@ test.describe('NexTill POS — Phase 6 Browser End-to-End Workflows', () => {
     await page.waitForURL(/\/pos/)
     expect(page.url()).toContain('/pos')
 
-    // Navigate to /warehouses as cashier -> ProtectedRoute should redirect away
-    await page.goto('/warehouses')
-    await page.waitForTimeout(1000)
-    const currentUrl = page.url()
-    expect(currentUrl).not.toContain('/warehouses')
+    // Cashiers cannot access stock adjustment management.
+    await page.goto('/inventory')
+    await page.waitForURL(/\/pos/)
   })
 })

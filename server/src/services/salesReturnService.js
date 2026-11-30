@@ -28,7 +28,6 @@ async function getSaleReturnEligibility(saleId) {
         },
       },
       customer: { select: { id: true, name: true, phone: true } },
-      warehouse: { select: { id: true, code: true, name: true } },
       sales_returns: {
         include: {
           items: true,
@@ -85,7 +84,6 @@ async function getSaleReturnEligibility(saleId) {
       payment_status: sale.payment_status,
       is_legacy_import: sale.is_legacy_import,
       customer: sale.customer,
-      warehouse: sale.warehouse,
     },
     items,
   }
@@ -130,7 +128,6 @@ async function createSalesReturn(data, user) {
         items: true,
         sale: { select: { id: true, transaction_id: true } },
         customer: { select: { id: true, name: true } },
-        warehouse: { select: { id: true, code: true, name: true } },
         user: { select: { id: true, username: true, full_name: true } },
       },
     })
@@ -147,7 +144,6 @@ async function createSalesReturn(data, user) {
         include: { product: true },
       },
       customer: true,
-      warehouse: true,
       sales_returns: {
         include: { items: true },
       },
@@ -277,7 +273,6 @@ async function createSalesReturn(data, user) {
             sale_id: sale.id,
             customer_id: sale.customer_id,
             user_id: user.id,
-            warehouse_id: sale.warehouse_id,
             return_date: return_date ? new Date(return_date) : new Date(),
             reason: reason.trim(),
             refund_status: 'COMPLETED',
@@ -305,7 +300,6 @@ async function createSalesReturn(data, user) {
             items: true,
             sale: { select: { id: true, transaction_id: true, sale_date: true, total_amount: true } },
             customer: { select: { id: true, name: true, phone: true } },
-            warehouse: { select: { id: true, code: true, name: true } },
             user: { select: { id: true, username: true, full_name: true } },
           },
         })
@@ -313,13 +307,10 @@ async function createSalesReturn(data, user) {
         // 2. Restock physical items into sellable inventory
         for (const item of preparedItems) {
           if (item.restock) {
-            const prod = await tx.product.findUnique({ where: { id: item.product_id } })
-            const prevQty = new Decimal(prod.quantity)
-            const newQty = prevQty.plus(item.base_quantity)
-
-            await tx.product.update({
+            const { quantity: newQty } = await tx.product.update({
               where: { id: item.product_id },
-              data: { quantity: newQty },
+              data: { quantity: { increment: item.base_quantity } },
+              select: { quantity: true },
             })
 
             await tx.inventoryLog.create({
@@ -328,10 +319,9 @@ async function createSalesReturn(data, user) {
                 change_type: 'RETURN',
                 unit: item.unit,
                 quantity_change: item.base_quantity,
-                previous_quantity: prevQty,
+                previous_quantity: newQty.minus(item.base_quantity),
                 new_quantity: newQty,
                 user_id: user.id,
-                warehouse_id: sale.warehouse_id || null,
                 notes: `Sales Return #${returnNumber} (Sale #${sale.transaction_id})`,
               },
             })
@@ -359,7 +349,6 @@ async function listSalesReturns({
   search,
   sale_id,
   customer_id,
-  warehouse_id,
   start_date,
   end_date,
 } = {}) {
@@ -369,14 +358,6 @@ async function listSalesReturns({
   const where = {}
   if (sale_id) where.sale_id = sale_id
   if (customer_id) where.customer_id = customer_id
-  if (warehouse_id) {
-    const wh = await prisma.warehouse.findUnique({ where: { id: warehouse_id } })
-    if (!wh) {
-      throw new NotFoundError(`Warehouse with ID ${warehouse_id} not found`)
-    }
-    where.warehouse_id = warehouse_id
-  }
-
   if (start_date || end_date) {
     const start = start_date ? new Date(start_date) : null
     const end = end_date ? new Date(end_date) : null
@@ -406,7 +387,6 @@ async function listSalesReturns({
       include: {
         sale: { select: { id: true, transaction_id: true, total_amount: true } },
         customer: { select: { id: true, name: true, phone: true } },
-        warehouse: { select: { id: true, code: true, name: true } },
         user: { select: { id: true, username: true, full_name: true } },
         items: true,
       },
@@ -433,11 +413,9 @@ async function getSalesReturnById(id) {
       sale: {
         include: {
           customer: true,
-          warehouse: true,
         },
       },
       customer: true,
-      warehouse: true,
       user: { select: { id: true, username: true, full_name: true, role: true } },
       items: {
         include: {
@@ -484,8 +462,8 @@ async function cancelSalesReturn(returnId, { reason }, user) {
     // For each item where restock === true, reverse the stock addition if possible
     for (const item of sr.items) {
       if (item.restock) {
-        const prod = await tx.product.findUnique({ where: { id: item.product_id } })
-        const currentStock = new Decimal(prod.quantity)
+        const [product] = await tx.$queryRaw`SELECT quantity FROM "Product" WHERE id = ${item.product_id} FOR UPDATE`
+        const currentStock = product.quantity
         const reverseQty = new Decimal(item.base_quantity)
 
         if (currentStock.lt(reverseQty)) {
@@ -509,7 +487,6 @@ async function cancelSalesReturn(returnId, { reason }, user) {
             previous_quantity: currentStock,
             new_quantity: newStock,
             user_id: user.id,
-            warehouse_id: sr.warehouse_id,
             notes: `Cancellation of Sales Return #${sr.return_number}: ${reason.trim()}`,
           },
         })
@@ -529,7 +506,6 @@ async function cancelSalesReturn(returnId, { reason }, user) {
       include: {
         sale: true,
         customer: true,
-        warehouse: true,
         user: true,
         items: true,
       },

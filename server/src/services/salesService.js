@@ -5,9 +5,8 @@ const { NotFoundError, ValidationError, AppError } = require('../utils/errors')
 const { toBaseUnitQuantity, toPricingUnitQuantity, calculateLineGross, calculateLineCost, validateQuantity, isValidUnitForCategory } = require('../utils/uom')
 const { verifyTransaction, createRefund } = require('./paystackService')
 const { getSettingValue } = require('./settingsService')
-const { getOrCreateWarehouseStock } = require('./branchStockService')
 
-async function createSale({ items, customer_id, payment_method, amount_paid, discount_amount = 0, notes, reference, warehouse_id, sale_date, is_legacy_import = false }, userId) {
+async function createSale({ items, customer_id, payment_method, amount_paid, discount_amount = 0, notes, reference, sale_date, is_legacy_import = false }, userId) {
   // Step 1: Validate all items exist and have sufficient stock
   const productIds = items.map((i) => i.product_id)
   const products = await prisma.product.findMany({
@@ -253,26 +252,6 @@ async function createSale({ items, customer_id, payment_method, amount_paid, dis
     if (loyaltyRate.gt(0)) pointsEarned = totalAmount.div(loyaltyRate).floor().toNumber()
   }
 
-  // Resolve default warehouse if warehouse_id not specified
-  let resolvedWarehouseId = warehouse_id
-  if (resolvedWarehouseId) {
-    const wh = await prisma.warehouse.findUnique({ where: { id: resolvedWarehouseId } })
-    if (!wh) {
-      throw new NotFoundError(`Warehouse with ID ${resolvedWarehouseId} not found`)
-    }
-    if (!wh.is_active) {
-      throw new ValidationError(`Cannot assign transaction to inactive warehouse "${wh.name}"`)
-    }
-  } else {
-    const defaultWarehouse = await prisma.warehouse.findFirst({
-      where: { is_default: true, is_active: true },
-      select: { id: true },
-    })
-    if (defaultWarehouse) {
-      resolvedWarehouseId = defaultWarehouse.id
-    }
-  }
-
   // Step 3–6: Execute in a single DB transaction, retried with a fresh
   // transaction ID if a concurrent sale claimed the same one
   const sale = await withUniqueTransactionId((transaction_id) => prisma.$transaction(async (tx) => {
@@ -282,7 +261,6 @@ async function createSale({ items, customer_id, payment_method, amount_paid, dis
         transaction_id,
         user_id: userId,
         customer_id: customer_id || null,
-        warehouse_id: resolvedWarehouseId || null,
         sale_date: sale_date ? new Date(sale_date) : null,
         is_legacy_import: Boolean(is_legacy_import),
         subtotal,
@@ -365,19 +343,9 @@ async function createSale({ items, customer_id, payment_method, amount_paid, dis
 
       const prevQty = newQty.plus(item.base_quantity)
 
-      // Also adjust branch stock if a warehouse is assigned to this sale
-      if (resolvedWarehouseId) {
-        const branchStock = await getOrCreateWarehouseStock(tx, resolvedWarehouseId, item.product_id, 0)
-        await tx.warehouseStock.update({
-          where: { id: branchStock.id },
-          data: { quantity: { decrement: item.base_quantity } },
-        })
-      }
-
       await tx.inventoryLog.create({
         data: {
           product_id: item.product_id,
-          warehouse_id: resolvedWarehouseId || null,
           change_type: 'SALE',
           unit: item.base_unit,
           quantity_change: item.base_quantity.negated(),
@@ -428,7 +396,6 @@ async function getSaleById(id) {
     include: {
       user: { select: { id: true, username: true, full_name: true } },
       customer: { select: { id: true, name: true, phone: true } },
-      warehouse: { select: { id: true, code: true, name: true } },
       sale_items: {
         include: {
           product: { select: { id: true, name: true, sku: true, unit_category: true, base_unit: true, pricing_unit: true } },
@@ -448,7 +415,7 @@ async function getSaleById(id) {
   return sale
 }
 
-async function listSales({ page = 1, per_page = 20, start_date, end_date, user_id, customer_id, search, warehouse_id, is_legacy_import } = {}) {
+async function listSales({ page = 1, per_page = 20, start_date, end_date, user_id, customer_id, search, is_legacy_import } = {}) {
   const skip = (page - 1) * per_page
   const take = Math.min(per_page, 100)
 
@@ -469,13 +436,6 @@ async function listSales({ page = 1, per_page = 20, start_date, end_date, user_i
         { sale_date: null, created_at: dateFilter },
       ],
     })
-  }
-  if (warehouse_id) {
-    const wh = await prisma.warehouse.findUnique({ where: { id: warehouse_id } })
-    if (!wh) {
-      throw new NotFoundError(`Warehouse with ID ${warehouse_id} not found`)
-    }
-    where.warehouse_id = warehouse_id
   }
   if (is_legacy_import !== undefined) {
     where.is_legacy_import = is_legacy_import === 'true' || is_legacy_import === true
@@ -501,7 +461,6 @@ async function listSales({ page = 1, per_page = 20, start_date, end_date, user_i
       include: {
         user: { select: { id: true, username: true, full_name: true } },
         customer: { select: { id: true, name: true } },
-        warehouse: { select: { id: true, code: true, name: true } },
         _count: { select: { sale_items: true } },
       },
       orderBy: { created_at: 'desc' },
@@ -1011,16 +970,18 @@ async function updateSale(saleId, data, userId) {
 
       if (netBaseDiff.gt(0)) {
         // Quantity increased: check stock and decrement
-        const currentProd = await tx.product.findUnique({ where: { id: product.id } })
-        if (new Decimal(currentProd.quantity).lt(netBaseDiff)) {
-          throw new ValidationError(`Insufficient stock for "${product.name}". Available: ${currentProd.quantity}, required: ${netBaseDiff}`)
-        }
-
-        const { quantity: newStock } = await tx.product.update({
-          where: { id: product.id },
+        const { count } = await tx.product.updateMany({
+          where: { id: product.id, quantity: { gte: netBaseDiff } },
           data: { quantity: { decrement: netBaseDiff } },
+        })
+        const currentProd = await tx.product.findUnique({
+          where: { id: product.id },
           select: { quantity: true },
         })
+        if (count === 0) {
+          throw new ValidationError(`Insufficient stock for "${product.name}". Available: ${currentProd?.quantity ?? 0}, required: ${netBaseDiff}`)
+        }
+        const newStock = currentProd.quantity
 
         await tx.inventoryLog.create({
           data: {
@@ -1031,7 +992,6 @@ async function updateSale(saleId, data, userId) {
             previous_quantity: newStock.plus(netBaseDiff),
             new_quantity: newStock,
             user_id: userId,
-            warehouse_id: sale.warehouse_id,
             notes: `Sale ${sale.transaction_id} edit: quantity increased`,
           },
         })
@@ -1053,7 +1013,6 @@ async function updateSale(saleId, data, userId) {
             previous_quantity: newStock.minus(restoreQty),
             new_quantity: newStock,
             user_id: userId,
-            warehouse_id: sale.warehouse_id,
             notes: `Sale ${sale.transaction_id} edit: quantity decreased`,
           },
         })
@@ -1117,7 +1076,6 @@ async function updateSale(saleId, data, userId) {
             previous_quantity: newStock.minus(restoreQty),
             new_quantity: newStock,
             user_id: userId,
-            warehouse_id: sale.warehouse_id,
             notes: `Sale ${sale.transaction_id} edit: item removed`,
           },
         })
@@ -1273,7 +1231,6 @@ async function updateSale(saleId, data, userId) {
         loyalty_points_earned: newPoints,
         notes: data.notes !== undefined ? data.notes : sale.notes,
         customer_id: finalCustomerId,
-        warehouse_id: data.warehouse_id !== undefined ? data.warehouse_id || null : sale.warehouse_id,
       },
     })
 
@@ -1346,7 +1303,6 @@ async function cancelSale(saleId, { reason }, userId) {
               previous_quantity: newStock.minus(eligibleRestore),
               new_quantity: newStock,
               user_id: userId,
-              warehouse_id: sale.warehouse_id,
               notes: `Cancellation of Sale ${sale.transaction_id}: ${reason.trim()}`,
             },
           })

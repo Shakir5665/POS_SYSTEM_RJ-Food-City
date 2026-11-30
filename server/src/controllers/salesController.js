@@ -21,7 +21,6 @@ async function createSale(req, res, next) {
       discount_amount = 0,
       notes,
       reference,
-      warehouse_id,
       sale_date,
     } = req.body
 
@@ -34,7 +33,6 @@ async function createSale(req, res, next) {
         discount_amount,
         notes,
         reference,
-        warehouse_id,
         sale_date: req.user && ['ADMIN', 'SUPERADMIN'].includes(req.user.role) && sale_date ? sale_date : null,
         is_legacy_import: false, // Server-enforced: live checkout is never a legacy import
       },
@@ -50,12 +48,12 @@ async function listSales(req, res, next) {
   try {
     const page = parseInt(req.query.page) || 1
     const per_page = parseInt(req.query.per_page) || 20
-    const { start_date, end_date, customer_id, search, warehouse_id, is_legacy_import } = req.query
+    const { start_date, end_date, customer_id, search, is_legacy_import } = req.query
 
     // Cashiers can only see their own sales
     const user_id = req.user.role === 'CASHIER' ? req.user.id : req.query.user_id
 
-    const result = await salesService.listSales({ page, per_page, start_date, end_date, user_id, customer_id, search, warehouse_id, is_legacy_import })
+    const result = await salesService.listSales({ page, per_page, start_date, end_date, user_id, customer_id, search, is_legacy_import })
     res.json({
       success: true,
       data: result.sales,

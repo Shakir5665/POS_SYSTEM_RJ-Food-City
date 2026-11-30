@@ -323,7 +323,7 @@ export default function SuppliersPage() {
               value={form.address}
               onChange={(e) => setForm((prev) => ({ ...prev, address: e.target.value }))}
               rows={2}
-              placeholder="Physical warehouse/office location"
+              placeholder="Supplier address"
               className="w-full rounded-xl border border-slate-200/90 bg-white/90 px-3.5 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-600 transition-all placeholder:text-slate-400"
             />
           </div>

@@ -3,26 +3,10 @@
 const prisma = require('../../../src/utils/prismaClient')
 
 describe('Phase 2 — Database Schema & Migration Infrastructure', () => {
-  let defaultWarehouse
   let migrationUser
   let testProduct
 
   beforeAll(async () => {
-    // 1. Ensure default warehouse exists
-    defaultWarehouse = await prisma.warehouse.findFirst({
-      where: { is_default: true },
-    })
-    if (!defaultWarehouse) {
-      defaultWarehouse = await prisma.warehouse.create({
-        data: {
-          code: 'WH-TEST-001',
-          name: 'Main Warehouse',
-          is_default: true,
-          is_active: true,
-        },
-      })
-    }
-
     // 2. Ensure migration system user exists
     migrationUser = await prisma.user.findUnique({
       where: { username: 'migration_import' },
@@ -93,7 +77,6 @@ describe('Phase 2 — Database Schema & Migration Infrastructure', () => {
     expect(prisma.legacyIdMap).toBeDefined()
     expect(prisma.migrationBatch).toBeDefined()
     expect(prisma.migrationIssue).toBeDefined()
-    expect(prisma.warehouse).toBeDefined()
     expect(prisma.stockAdjustment).toBeDefined()
     expect(prisma.stockAdjustmentItem).toBeDefined()
   })
@@ -168,54 +151,7 @@ describe('Phase 2 — Database Schema & Migration Infrastructure', () => {
     expect(issue.metadata.worksheet).toBe('purchases_purchase_items')
   })
 
-  test('Warehouse model maintains default warehouse designation and unique codes', async () => {
-    expect(defaultWarehouse).toBeDefined()
-    expect(defaultWarehouse.is_default).toBe(true)
 
-    // Trying to create a warehouse with the same code must fail
-    await expect(
-      prisma.warehouse.create({
-        data: {
-          code: defaultWarehouse.code,
-          name: 'Duplicate Code Warehouse',
-        },
-      })
-    ).rejects.toThrow()
-  })
-
-  test('Sale and Purchase accept optional warehouse_id relationship', async () => {
-    // 1. Sale with warehouse
-    const sale = await prisma.sale.create({
-      data: {
-        transaction_id: `TX-WH-${Date.now()}`,
-        user_id: migrationUser.id,
-        warehouse_id: defaultWarehouse.id,
-        subtotal: 100.0,
-        total_amount: 100.0,
-        amount_paid: 100.0,
-        payment_method: 'CASH',
-        notes: 'TEST_PHASE2_SALE',
-      },
-      include: { warehouse: true },
-    })
-    expect(sale.warehouse_id).toBe(defaultWarehouse.id)
-    expect(sale.warehouse.name).toBe(defaultWarehouse.name)
-
-    // 2. Sale without warehouse (optional)
-    const saleNoWh = await prisma.sale.create({
-      data: {
-        transaction_id: `TX-NOWH-${Date.now()}`,
-        user_id: migrationUser.id,
-        warehouse_id: null,
-        subtotal: 50.0,
-        total_amount: 50.0,
-        amount_paid: 50.0,
-        payment_method: 'CASH',
-        notes: 'TEST_PHASE2_SALE',
-      },
-    })
-    expect(saleNoWh.warehouse_id).toBeNull()
-  })
 
   test('Historical date preservation and legacy import flags on Sale, Purchase, Expense', async () => {
     const historicalDate = new Date('2024-11-20T10:30:00.000Z')
@@ -269,7 +205,6 @@ describe('Phase 2 — Database Schema & Migration Infrastructure', () => {
       data: {
         adjustment_number: `ADJ-TEST-${Date.now()}`,
         adjustment_date: new Date('2024-10-15T00:00:00.000Z'),
-        warehouse_id: defaultWarehouse.id,
         user_id: migrationUser.id,
         reason: 'Historical physical count discrepancy',
         notes: 'TEST_ADJUSTMENT',

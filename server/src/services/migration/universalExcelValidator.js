@@ -3,6 +3,7 @@
 const { v4: uuidv4 } = require('uuid');
 const prisma = require('../../utils/prismaClient');
 const { getTableMetadata, findMatchingColumn } = require('./universalSchemaService');
+const { assertSupportedWorksheet, getIgnoredLegacyColumns } = require('./legacyWorkbookCompatibility');
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -213,6 +214,7 @@ async function validateWorkbookData({
   mode = 'INSERT',
   matchingKey = null,
 }) {
+  assertSupportedWorksheet('', tableName, headers);
   const tableMeta = getTableMetadata(tableName);
   if (!tableMeta) {
     throw new Error(`Table "${tableName}" is not recognized or not available.`);
@@ -229,11 +231,13 @@ async function validateWorkbookData({
   // 1. Header Validation
   const matchingHeaders = [];
   const unknownHeaders = [];
+  const ignoredLegacyColumns = getIgnoredLegacyColumns(tableMeta.modelName, headers.map((header) => String(header || '').trim()));
   const headerToColDefMap = {};
 
   for (const h of headers) {
     const trimmed = String(h || '').trim();
     if (!trimmed) continue;
+    if (ignoredLegacyColumns.includes(trimmed)) continue;
     const matchedCol = findMatchingColumn(tableMeta, trimmed);
     if (matchedCol) {
       matchingHeaders.push(trimmed);
@@ -648,6 +652,7 @@ async function validateWorkbookData({
     })),
     missingRequiredColumns: missingRequiredHeaders,
     unknownColumns: unknownHeaders,
+    ignoredLegacyColumns,
     previewRecords,
     rowIssues: rowIssues.slice(0, 200), // First 200 issues for display
     totalIssueCount: rowIssues.length,

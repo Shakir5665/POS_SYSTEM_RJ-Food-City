@@ -20,7 +20,6 @@ model User {
   locked_until           DateTime?
   created_at             DateTime           @default(now())
   updated_at             DateTime           @updatedAt
-  warehouse_id           String?
   auth_logs              AuthLog[]
   system_control_owner   SystemControl?     @relation("SystemOwner")
   system_control_updates SystemControl[]    @relation("SystemControlUpdater")
@@ -33,10 +32,7 @@ model User {
   sales                  Sale[]
   sales_returns          SalesReturn[]
   stock_adjustments      StockAdjustment[]
-  transfers_created      StockTransfer[]    @relation("TransferCreator")
-  transfers_received     StockTransfer[]    @relation("TransferReceiver")
   supplier_payments      SupplierPayment[]
-  assigned_warehouse     Warehouse?         @relation("UserAssignedWarehouse", fields: [warehouse_id], references: [id], onDelete: SetNull)
 }
 
 model Category {
@@ -80,8 +76,6 @@ model Product {
   sale_items             SaleItem[]
   sales_return_items     SalesReturnItem[]
   stock_adjustment_items StockAdjustmentItem[]
-  transfer_items         StockTransferItem[]
-  warehouse_stocks       WarehouseStock[]
 
   @@index([barcode])
   @@index([sku])
@@ -110,7 +104,6 @@ model Sale {
   transaction_id               String                      @unique
   user_id                      String
   customer_id                  String?
-  warehouse_id                 String?
   subtotal                     Decimal                     @db.Decimal(10, 2)
   discount_amount              Decimal                     @default(0) @db.Decimal(10, 2)
   tax_amount                   Decimal                     @default(0) @db.Decimal(10, 2)
@@ -136,14 +129,12 @@ model Sale {
   paystack_payment             PaystackPayment?
   customer                     Customer?                   @relation(fields: [customer_id], references: [id])
   user                         User                        @relation(fields: [user_id], references: [id])
-  warehouse                    Warehouse?                  @relation(fields: [warehouse_id], references: [id])
   sale_items                   SaleItem[]
   sales_returns                SalesReturn[]
 
   @@index([transaction_id])
   @@index([created_at])
   @@index([sale_date])
-  @@index([warehouse_id])
 }
 
 model SaleItem {
@@ -239,15 +230,12 @@ model InventoryLog {
   previous_quantity Decimal             @db.Decimal(14, 3)
   new_quantity      Decimal             @db.Decimal(14, 3)
   user_id           String
-  warehouse_id      String?
   notes             String?
   created_at        DateTime            @default(now())
   updated_at        DateTime            @updatedAt
   product           Product             @relation(fields: [product_id], references: [id])
   user              User                @relation(fields: [user_id], references: [id])
-  warehouse         Warehouse?          @relation(fields: [warehouse_id], references: [id])
 
-  @@index([warehouse_id])
 }
 
 model AuthLog {
@@ -321,7 +309,6 @@ model Purchase {
   purchase_number  String                      @unique
   supplier_id      String
   user_id          String
-  warehouse_id     String?
   status           PurchaseStatus              @default(ORDERED)
   payment_status   PaymentStatus               @default(PENDING)
   subtotal         Decimal                     @default(0) @db.Decimal(10, 2)
@@ -337,7 +324,6 @@ model Purchase {
   updated_at       DateTime                    @updatedAt
   supplier         Supplier                    @relation(fields: [supplier_id], references: [id])
   user             User                        @relation(fields: [user_id], references: [id])
-  warehouse        Warehouse?                  @relation(fields: [warehouse_id], references: [id])
   items            PurchaseItem[]
   purchase_returns PurchaseReturn[]
   allocations      SupplierPaymentAllocation[]
@@ -346,7 +332,6 @@ model Purchase {
   @@index([supplier_id])
   @@index([created_at])
   @@index([purchase_date])
-  @@index([warehouse_id])
 }
 
 model PurchaseItem {
@@ -427,15 +412,12 @@ model Expense {
   cancelled_at        DateTime?
   cancelled_by        String?
   cancellation_reason String?
-  warehouse_id        String?
   category            ExpenseCategory @relation(fields: [category_id], references: [id])
   user                User            @relation(fields: [user_id], references: [id])
-  warehouse           Warehouse?      @relation(fields: [warehouse_id], references: [id])
 
   @@index([category_id])
   @@index([expense_date])
   @@index([created_at])
-  @@index([warehouse_id])
 }
 
 model BusinessAsset {
@@ -535,99 +517,10 @@ model MigrationIssue {
   @@index([issue_code])
 }
 
-model Warehouse {
-  id                 String            @id @default(uuid())
-  code               String            @unique
-  name               String            @unique
-  address            String?
-  is_active          Boolean           @default(true)
-  is_default         Boolean           @default(false)
-  created_at         DateTime          @default(now())
-  updated_at         DateTime          @updatedAt
-  email              String?
-  phone              String?
-  expenses           Expense[]
-  inventory_logs     InventoryLog[]
-  purchases          Purchase[]
-  purchase_returns   PurchaseReturn[]
-  sales              Sale[]
-  sales_returns      SalesReturn[]
-  stock_adjustments  StockAdjustment[]
-  incoming_transfers StockTransfer[]   @relation("DestinationWarehouseTransfers")
-  outgoing_transfers StockTransfer[]   @relation("SourceWarehouseTransfers")
-  assigned_users     User[]            @relation("UserAssignedWarehouse")
-  stocks             WarehouseStock[]
-
-  @@index([is_default])
-}
-
-model WarehouseStock {
-  id                  String    @id @default(uuid())
-  warehouse_id        String
-  product_id          String
-  quantity            Decimal   @default(0) @db.Decimal(14, 3)
-  low_stock_threshold Decimal?  @db.Decimal(14, 3)
-  created_at          DateTime  @default(now())
-  updated_at          DateTime  @updatedAt
-  product             Product   @relation(fields: [product_id], references: [id], onDelete: Cascade)
-  warehouse           Warehouse @relation(fields: [warehouse_id], references: [id], onDelete: Cascade)
-
-  @@unique([warehouse_id, product_id])
-  @@index([warehouse_id])
-  @@index([product_id])
-}
-
-model StockTransfer {
-  id                       String              @id @default(uuid())
-  transfer_number          String              @unique
-  source_warehouse_id      String
-  destination_warehouse_id String
-  status                   TransferStatus      @default(PENDING)
-  transfer_date            DateTime            @default(now())
-  dispatched_at            DateTime?
-  received_at              DateTime?
-  cancelled_at             DateTime?
-  notes                    String?
-  created_by_id            String
-  received_by_id           String?
-  created_at               DateTime            @default(now())
-  updated_at               DateTime            @updatedAt
-  created_by               User                @relation("TransferCreator", fields: [created_by_id], references: [id])
-  destination_warehouse    Warehouse           @relation("DestinationWarehouseTransfers", fields: [destination_warehouse_id], references: [id])
-  received_by              User?               @relation("TransferReceiver", fields: [received_by_id], references: [id])
-  source_warehouse         Warehouse           @relation("SourceWarehouseTransfers", fields: [source_warehouse_id], references: [id])
-  items                    StockTransferItem[]
-
-  @@index([source_warehouse_id])
-  @@index([destination_warehouse_id])
-  @@index([status])
-  @@index([transfer_date])
-}
-
-model StockTransferItem {
-  id                String        @id @default(uuid())
-  transfer_id       String
-  product_id        String
-  product_name      String        @default("")
-  product_sku       String        @default("")
-  unit              String        @default("pcs")
-  quantity          Decimal       @db.Decimal(14, 3)
-  base_quantity     Decimal       @default(1) @db.Decimal(14, 3)
-  received_quantity Decimal?      @db.Decimal(14, 3)
-  notes             String?
-  created_at        DateTime      @default(now())
-  product           Product       @relation(fields: [product_id], references: [id])
-  transfer          StockTransfer @relation(fields: [transfer_id], references: [id], onDelete: Cascade)
-
-  @@index([transfer_id])
-  @@index([product_id])
-}
-
 model StockAdjustment {
   id                String                @id @default(uuid())
   adjustment_number String?               @unique
   adjustment_date   DateTime
-  warehouse_id      String?
   user_id           String
   reason            String?
   notes             String?
@@ -635,11 +528,9 @@ model StockAdjustment {
   created_at        DateTime              @default(now())
   updated_at        DateTime              @updatedAt
   user              User                  @relation(fields: [user_id], references: [id])
-  warehouse         Warehouse?            @relation(fields: [warehouse_id], references: [id])
   items             StockAdjustmentItem[]
 
   @@index([adjustment_date])
-  @@index([warehouse_id])
 }
 
 model StockAdjustmentItem {
@@ -664,7 +555,6 @@ model SalesReturn {
   sale_id             String
   customer_id         String?
   user_id             String
-  warehouse_id        String?
   return_date         DateTime          @default(now())
   reason              String
   refund_status       String            @default("COMPLETED")
@@ -682,13 +572,11 @@ model SalesReturn {
   customer            Customer?         @relation(fields: [customer_id], references: [id])
   sale                Sale              @relation(fields: [sale_id], references: [id])
   user                User              @relation(fields: [user_id], references: [id])
-  warehouse           Warehouse?        @relation(fields: [warehouse_id], references: [id])
   items               SalesReturnItem[]
 
   @@index([sale_id])
   @@index([customer_id])
   @@index([return_date])
-  @@index([warehouse_id])
 }
 
 model SalesReturnItem {
@@ -721,7 +609,6 @@ model PurchaseReturn {
   purchase_id       String
   supplier_id       String
   user_id           String
-  warehouse_id      String?
   return_date       DateTime             @default(now())
   reason            String
   settlement_status String               @default("PENDING")
@@ -735,13 +622,11 @@ model PurchaseReturn {
   purchase          Purchase             @relation(fields: [purchase_id], references: [id])
   supplier          Supplier             @relation(fields: [supplier_id], references: [id])
   user              User                 @relation(fields: [user_id], references: [id])
-  warehouse         Warehouse?           @relation(fields: [warehouse_id], references: [id])
   items             PurchaseReturnItem[]
 
   @@index([purchase_id])
   @@index([supplier_id])
   @@index([return_date])
-  @@index([warehouse_id])
 }
 
 model PurchaseReturnItem {
@@ -828,16 +713,6 @@ enum InventoryChangeType {
   RESTOCK
   ADJUSTMENT
   RETURN
-  TRANSFER_OUT
-  TRANSFER_IN
-}
-
-enum TransferStatus {
-  DRAFT
-  PENDING
-  IN_TRANSIT
-  COMPLETED
-  CANCELLED
 }
 
 enum UnitCategory {

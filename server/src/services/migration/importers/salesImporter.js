@@ -22,12 +22,12 @@ const { toBaseUnitQuantity } = require('../../../utils/uom')
  * Import a single historical legacy sale.
  *
  * @param {Object} saleData - Source legacy sale record
- * @param {Object} context - Execution context { batchId, migrationUser, warehouse, dryRun, issues }
+ * @param {Object} context - Execution context { batchId, migrationUser, dryRun, issues }
  * @param {Object} tx - Active Prisma transaction client
  * @returns {Promise<Object>} Import result summary
  */
 async function importSale(saleData, context, tx) {
-  const { batchId, migrationUser, warehouse, dryRun, issues } = context
+  const { batchId, migrationUser, dryRun, issues } = context
   const legacySaleIdStr = String(saleData.legacy_id)
 
   // 1. Idempotency Check: Check if already imported
@@ -111,7 +111,6 @@ async function importSale(saleData, context, tx) {
     transaction_id: transactionId,
     sale_date: new Date(saleData.sale_date || Date.now()),
     user_id: migrationUser.id,
-    warehouse_id: warehouse.id,
     customer_id: customer?.id || null,
     subtotal: new Decimal(saleData.subtotal || saleData.grand_total || 0).toNumber(),
     total_amount: new Decimal(saleData.grand_total || 0).toNumber(),

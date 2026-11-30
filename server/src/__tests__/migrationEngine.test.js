@@ -52,17 +52,6 @@ describe('Phase 4A: Legacy Migration Engine and Dry-Run Validation', () => {
   beforeAll(async () => {
     await cleanMigrationRecords()
 
-    // Ensure default warehouse exists (DEC-001)
-    await prisma.warehouse.upsert({
-      where: { name: 'Main Warehouse' },
-      update: { is_default: true, is_active: true },
-      create: {
-        name: 'Main Warehouse',
-        code: 'WH-001',
-        is_default: true,
-        is_active: true,
-      },
-    })
 
     // Ensure default supplier exists (DEC-003)
     const existingSupplier = await prisma.supplier.findFirst({ where: { name: 'SS-MART' } })

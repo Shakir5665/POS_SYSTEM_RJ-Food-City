@@ -11,7 +11,6 @@ import { Badge } from '../components/Badge'
 import { PageHeader } from '../components/PageHeader'
 import { GlassCard } from '../components/GlassCard'
 import { returnsService } from '../services/returns'
-import { warehouseService } from '../services/warehouses'
 import { useSettings } from '../hooks/useSettings'
 import { formatCurrency } from '../utils/formatCurrency'
 
@@ -29,21 +28,12 @@ export default function SalesReturnsPage() {
   const [search, setSearch] = useState('')
   const [startDate, setStartDate] = useState('')
   const [endDate, setEndDate] = useState('')
-  const [selectedWarehouse, setSelectedWarehouse] = useState('')
-  const [warehouses, setWarehouses] = useState([])
 
   // Modal states
   const [selectedReturn, setSelectedReturn] = useState(null)
   const [deleteTarget, setDeleteTarget] = useState(null)
   const [cancelReason, setCancelReason] = useState('')
   const [isCancelling, setIsCancelling] = useState(false)
-
-  // Load warehouses
-  useEffect(() => {
-    warehouseService.list()
-      .then((res) => setWarehouses(res.data?.data || []))
-      .catch(() => {})
-  }, [])
 
   const fetchReturns = useCallback(async () => {
     setLoading(true)
@@ -54,7 +44,6 @@ export default function SalesReturnsPage() {
         start_date: startDate || undefined,
         end_date: endDate || undefined,
         search: search.trim() || undefined,
-        warehouse_id: selectedWarehouse || undefined,
       })
       setReturnsList(res.data?.data || [])
       setMeta(res.data?.meta || { page: 1, total_pages: 1, total: 0 })
@@ -63,7 +52,7 @@ export default function SalesReturnsPage() {
     } finally {
       setLoading(false)
     }
-  }, [page, startDate, endDate, search, selectedWarehouse])
+  }, [page, startDate, endDate, search])
 
   useEffect(() => {
     fetchReturns()
@@ -155,11 +144,6 @@ export default function SalesReturnsPage() {
       key: 'customer',
       label: 'Customer',
       render: (v) => <span className="text-sm font-medium text-gray-900">{v?.name || 'Walk-in'}</span>,
-    },
-    {
-      key: 'warehouse',
-      label: 'Warehouse',
-      render: (v) => <span className="text-xs text-gray-600">{v?.name || '—'}</span>,
     },
     {
       key: 'refund_amount',
@@ -264,21 +248,6 @@ export default function SalesReturnsPage() {
               setPage(1)
             }}
           />
-          <select
-            value={selectedWarehouse}
-            onChange={(e) => {
-              setSelectedWarehouse(e.target.value)
-              setPage(1)
-            }}
-            className="w-full px-3.5 py-2.5 text-sm border border-slate-200/80 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 bg-white/90 shadow-2xs font-medium text-slate-800"
-          >
-            <option value="">All Warehouses</option>
-            {warehouses.map((w) => (
-              <option key={w.id} value={w.id}>
-                {w.name}
-              </option>
-            ))}
-          </select>
         </GlassCard>
 
         {/* Table */}
@@ -405,7 +374,7 @@ export default function SalesReturnsPage() {
           <div className="p-3 bg-danger-50 border border-danger-200 rounded-lg text-sm text-danger-800">
             <p className="font-semibold">Important Inventory Warning</p>
             <p className="text-xs mt-1">
-              Cancelling Return <strong>#{deleteTarget?.return_number}</strong> will automatically <strong>reverse restocked inventory</strong> by deducting the previously restocked quantities from the warehouse stock.
+              Cancelling Return <strong>#{deleteTarget?.return_number}</strong> will automatically <strong>reverse restocked inventory</strong> by deducting the previously restocked quantities from inventory.
             </p>
           </div>
 

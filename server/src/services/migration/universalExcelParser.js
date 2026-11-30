@@ -5,6 +5,7 @@ const path = require('path');
 const crypto = require('crypto');
 const XLSX = require('xlsx');
 const { detectTable } = require('./tableDetector');
+const { assertSupportedWorksheet, getIgnoredLegacyColumns, isLegacyLocationColumn } = require('./legacyWorkbookCompatibility');
 
 const MAX_CELL_LIMIT = 3000000; // Safeguard against ZIP bomb / decompression bomb
 const MAX_ROW_LIMIT = 150000;
@@ -168,14 +169,16 @@ function parseSingleTableWorkbook(source, options = {}) {
   }
 
   // Header row (Row 0)
-  const rawHeaders = aoa[0] || [];
-  const headers = rawHeaders.map((h) => String(h || '').trim()).filter(Boolean);
+  const headerColumns = aoa[0].map((h, index) => ({ name: String(h || '').trim(), index }))
+    .filter(({ name }) => name);
+  const headers = headerColumns.map(({ name }) => name);
 
   if (headers.length === 0) {
     const error = new Error('Worksheet has an empty header row. Row 1 must contain exact database column names.');
     error.code = 'NO_HEADERS_FOUND';
     throw error;
   }
+  assertSupportedWorksheet(selectedSheetName, options.overrideTable, headers);
 
   // Extract data rows
   const rawRows = [];
@@ -184,26 +187,29 @@ function parseSingleTableWorkbook(source, options = {}) {
     if (!rowArray || rowArray.length === 0) continue;
 
     // Check if entire row is empty
-    const hasValues = rowArray.some((c) => c !== null && c !== undefined && String(c).trim() !== '');
+    const hasValues = rowArray.some((value) => value != null && String(value).trim() !== '');
     if (!hasValues) continue;
 
     const rowObj = {};
-    for (let c = 0; c < headers.length; c++) {
-      const colName = headers[c];
-      const val = rowArray[c];
-      rowObj[colName] = val !== undefined ? val : null;
+    for (const { name, index } of headerColumns) {
+      rowObj[name] = rowArray[index] ?? null;
     }
     rawRows.push(rowObj);
   }
 
   // Run automatic table detection
-  const detectionResult = detectTable({
-    headers,
+  const detectionOptions = {
     sheetName: selectedSheetName,
     filename: originalFilename,
     rowCount: rawRows.length,
     overrideTable: options.overrideTable,
-  });
+  };
+  const candidateHeaders = headers.filter((header) => !isLegacyLocationColumn(header));
+  let detectionResult = detectTable({ ...detectionOptions, headers: candidateHeaders });
+  const ignoredLegacyColumns = getIgnoredLegacyColumns(detectionResult.detectedTable, headers);
+  if (candidateHeaders.length !== headers.length && ignoredLegacyColumns.length === 0) {
+    detectionResult = detectTable({ ...detectionOptions, headers });
+  }
 
   return {
     filename: originalFilename,
@@ -213,6 +219,7 @@ function parseSingleTableWorkbook(source, options = {}) {
     sheetNames,
     hasMultipleSheets: sheetNames.length > 1,
     headers,
+    ignoredLegacyColumns,
     totalRows: rawRows.length,
     detection: detectionResult,
     previewRows: rawRows.slice(0, 50),

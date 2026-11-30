@@ -19,13 +19,11 @@
  * STRICT REQUIREMENT: The real legacy dataset is NOT executed.
  */
 
-const { Decimal } = require('../utils/money')
 const prisma = require('../utils/prismaClient')
 const {
   executeMigration,
   rollbackBatch,
 } = require('../services/migration/migrationEngine')
-const { SOURCE_SYSTEM } = require('../services/migration/entityResolvers')
 
 async function cleanMigrationRecords() {
   await prisma.migrationIssue.deleteMany()
@@ -54,7 +52,6 @@ function createSyntheticBatch1() {
         reference_code: 'SYNTH-SALE-88001',
         sale_date: '2026-10-01T10:00:00.000Z',
         customer_id: 1,
-        warehouse_id: 1,
         grand_total: 150.00,
         paid_amount: 150.00,
         due_amount: 0.00,
@@ -72,7 +69,6 @@ function createSyntheticBatch1() {
         reference_code: 'SYNTH-PO-77001',
         purchase_date: '2026-09-15T10:00:00.000Z',
         supplier_id: 3,
-        warehouse_id: 1,
         grand_total: 700.00,
         paid_amount: 700.00,
         due_amount: 0.00,
@@ -86,7 +82,6 @@ function createSyntheticBatch1() {
       {
         legacy_id: 66001,
         adjustment_date: '2026-09-20T08:00:00.000Z',
-        warehouse_id: 1,
         reason: 'PHYSICAL_COUNT',
         items: [
           { legacy_id: 66101, product_id: 9901, product_name: 'Coca-Cola 500ml', quantity_change: 2.0, method_type: 1, unit: 'pcs' }
@@ -118,16 +113,10 @@ describe('Phase 4A: Staging Execution Verification (Synthetic Fixtures Only)', (
   beforeAll(async () => {
     await cleanMigrationRecords()
 
-    // Ensure default warehouse exists (DEC-001)
-    await prisma.warehouse.upsert({
-      where: { name: 'Main Warehouse' },
-      update: { is_default: true, is_active: true },
-      create: {
-        name: 'Main Warehouse',
-        code: 'WH-001',
-        is_default: true,
-        is_active: true,
-      },
+    await prisma.product.upsert({
+      where: { sku: 'STAGING-TEST-9901' },
+      update: {},
+      create: { sku: 'STAGING-TEST-9901', name: 'Coca-Cola 500ml', price: 50, quantity: 100 },
     })
 
     // Ensure default supplier exists (DEC-003)
@@ -169,6 +158,7 @@ describe('Phase 4A: Staging Execution Verification (Synthetic Fixtures Only)', (
 
   afterAll(async () => {
     await cleanMigrationRecords()
+    await prisma.product.deleteMany({ where: { sku: 'STAGING-TEST-9901' } })
   })
 
   // ---------------------------------------------------------------------------
@@ -446,7 +436,6 @@ describe('Phase 4A: Staging Execution Verification (Synthetic Fixtures Only)', (
     // 1. Create unrelated pre-existing operational records
     const adminUser = await prisma.user.findFirst({ where: { role: 'ADMIN' } })
     const customer = await prisma.customer.findFirst()
-    const warehouse = await prisma.warehouse.findFirst({ where: { is_default: true } })
 
     const uniqueTxId = `LIVE-NORMAL-POS-${Date.now()}`
 
@@ -460,7 +449,6 @@ describe('Phase 4A: Staging Execution Verification (Synthetic Fixtures Only)', (
         payment_method: 'CASH',
         payment_status: 'COMPLETED',
         user_id: adminUser.id,
-        warehouse_id: warehouse.id,
         customer_id: customer?.id,
         is_legacy_import: false, // Normal operational record
       }

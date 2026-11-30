@@ -14,7 +14,6 @@ import { MetricCard } from '../components/MetricCard'
 import { purchasesService } from '../services/purchases'
 import { suppliersService } from '../services/suppliers'
 import { productsService } from '../services/products'
-import { warehouseService } from '../services/warehouses'
 import { returnsService } from '../services/returns'
 import { formatCurrency, formatCompactCurrency } from '../utils/formatCurrency'
 
@@ -36,9 +35,6 @@ export default function PurchasesPage() {
 
   // Common filters
   const [search, setSearch] = useState('')
-  const [selectedWarehouseFilter, setSelectedWarehouseFilter] = useState('')
-  const [warehouses, setWarehouses] = useState([])
-  const [defaultWarehouseId, setDefaultWarehouseId] = useState('')
 
   // Purchases list state
   const [purchases, setPurchases] = useState([])
@@ -62,7 +58,6 @@ export default function PurchasesPage() {
   const [suppliersList, setSuppliersList] = useState([])
   const [productsList, setProductsList] = useState([])
   const [selectedSupplierId, setSelectedSupplierId] = useState('')
-  const [selectedWarehouseId, setSelectedWarehouseId] = useState('')
   const [purchaseDate, setPurchaseDate] = useState(() => new Date().toISOString().split('T')[0])
   const [orderStatus, setOrderStatus] = useState('ORDERED') // ORDERED or RECEIVED
   const [orderNotes, setOrderNotes] = useState('')
@@ -91,25 +86,6 @@ export default function PurchasesPage() {
   const [isSubmittingReturn, setIsSubmittingReturn] = useState(false)
   const [showConfirmReturnModal, setShowConfirmReturnModal] = useState(false)
 
-  // Load warehouses
-  useEffect(() => {
-    async function loadWarehouses() {
-      try {
-        const res = await warehouseService.list()
-        const list = res.data?.data || []
-        setWarehouses(list)
-        const def = list.find((w) => w.is_default) || list[0]
-        if (def) {
-          setDefaultWarehouseId(def.id)
-          setSelectedWarehouseId(def.id)
-        }
-      } catch {
-        // Silently handle failure
-      }
-    }
-    loadWarehouses()
-  }, [])
-
   // Fetch purchase orders
   const fetchPurchases = useCallback(async () => {
     setLoading(true)
@@ -119,7 +95,6 @@ export default function PurchasesPage() {
         per_page: 20,
         search: search.trim() || undefined,
         status: orderStatusTab !== 'ALL' ? orderStatusTab : undefined,
-        warehouse_id: selectedWarehouseFilter || undefined,
       }
       const res = await purchasesService.list(params)
       setPurchases(res.data?.data || [])
@@ -129,7 +104,7 @@ export default function PurchasesPage() {
     } finally {
       setLoading(false)
     }
-  }, [page, search, orderStatusTab, selectedWarehouseFilter])
+  }, [page, search, orderStatusTab])
 
   // Fetch purchase returns
   const fetchPurchaseReturns = useCallback(async () => {
@@ -139,7 +114,6 @@ export default function PurchasesPage() {
         page: returnsPage,
         per_page: 20,
         search: search.trim() || undefined,
-        warehouse_id: selectedWarehouseFilter || undefined,
       }
       const res = await returnsService.listPurchaseReturns(params)
       setReturnsList(res.data?.data || [])
@@ -149,7 +123,7 @@ export default function PurchasesPage() {
     } finally {
       setReturnsLoading(false)
     }
-  }, [returnsPage, search, selectedWarehouseFilter])
+  }, [returnsPage, search])
 
   useEffect(() => {
     if (activeTab === 'ORDERS') {
@@ -162,7 +136,7 @@ export default function PurchasesPage() {
   useEffect(() => {
     setPage(1)
     setReturnsPage(1)
-  }, [search, orderStatusTab, selectedWarehouseFilter])
+  }, [search, orderStatusTab])
 
   async function openCreateModal() {
     try {
@@ -180,7 +154,6 @@ export default function PurchasesPage() {
         setCurCost(String(prods[0].cost_price || ''))
         setCurUnit(prods[0].base_unit || 'pcs')
       }
-      if (defaultWarehouseId) setSelectedWarehouseId(defaultWarehouseId)
       setPurchaseDate(new Date().toISOString().split('T')[0])
       setLineItems([])
       setOrderStatus('ORDERED')
@@ -264,7 +237,6 @@ export default function PurchasesPage() {
     try {
       await purchasesService.create({
         supplier_id: selectedSupplierId,
-        warehouse_id: selectedWarehouseId || undefined,
         purchase_date: purchaseDate || undefined,
         status: orderStatus,
         initial_payment: initialPaidAmount,
@@ -451,11 +423,6 @@ export default function PurchasesPage() {
       ),
     },
     {
-      key: 'warehouse',
-      label: 'Warehouse',
-      render: (val) => <span className="text-xs text-gray-700">{val?.name || 'Main Warehouse'}</span>,
-    },
-    {
       key: 'supplier',
       label: 'Supplier',
       render: (val) => (
@@ -557,11 +524,6 @@ export default function PurchasesPage() {
       key: 'supplier',
       label: 'Supplier',
       render: (v) => <span className="font-medium text-xs text-gray-900">{v?.name || '—'}</span>,
-    },
-    {
-      key: 'warehouse',
-      label: 'Warehouse',
-      render: (v) => <span className="text-xs text-gray-700">{v?.name || 'Main Warehouse'}</span>,
     },
     {
       key: 'total_amount',
@@ -712,18 +674,6 @@ export default function PurchasesPage() {
           )}
 
           <div className="flex flex-wrap items-center gap-3">
-            <select
-              value={selectedWarehouseFilter}
-              onChange={(e) => setSelectedWarehouseFilter(e.target.value)}
-              className="px-3.5 py-2 text-xs border border-slate-200/80 rounded-xl bg-white/90 focus:outline-none focus:ring-2 focus:ring-primary-500/20 font-medium text-slate-800 shadow-2xs"
-            >
-              <option value="">All Warehouses</option>
-              {warehouses.map((wh) => (
-                <option key={wh.id} value={wh.id}>
-                  {wh.name} ({wh.code})
-                </option>
-              ))}
-            </select>
 
             <div className="relative w-full sm:w-64">
               <input
@@ -814,21 +764,6 @@ export default function PurchasesPage() {
                 {suppliersList.map((sup) => (
                   <option key={sup.id} value={sup.id}>
                     {sup.name} {sup.phone ? `(${sup.phone})` : ''}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-gray-700 mb-1">Warehouse Attribution *</label>
-              <select
-                value={selectedWarehouseId}
-                onChange={(e) => setSelectedWarehouseId(e.target.value)}
-                className="w-full px-3 py-2 text-xs border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500 bg-white"
-              >
-                {warehouses.map((wh) => (
-                  <option key={wh.id} value={wh.id}>
-                    {wh.name} ({wh.code})
                   </option>
                 ))}
               </select>
@@ -1091,15 +1026,6 @@ export default function PurchasesPage() {
                   )}
                 </div>
               </div>
-              <div>
-                <p className="text-slate-400 font-semibold uppercase tracking-wider text-[10px]">Warehouse</p>
-                <p className="font-bold text-slate-900 mt-1">
-                  {selectedPurchase.warehouse?.name || 'Main Warehouse'}
-                </p>
-                {selectedPurchase.warehouse?.code && (
-                  <p className="text-[11px] text-slate-500 font-mono mt-0.5">({selectedPurchase.warehouse.code})</p>
-                )}
-              </div>
             </div>
 
             {selectedPurchase.notes && (
@@ -1226,10 +1152,6 @@ export default function PurchasesPage() {
                 <p className="font-semibold text-gray-900">
                   {new Date(returnPurchaseTarget.purchase_date || returnPurchaseTarget.created_at).toLocaleDateString()}
                 </p>
-              </div>
-              <div>
-                <span className="text-gray-500">Warehouse:</span>
-                <p className="font-semibold text-gray-900">{returnPurchaseTarget.warehouse?.name || 'Main Warehouse'}</p>
               </div>
               <div>
                 <span className="text-gray-500">PO Value:</span>
@@ -1418,10 +1340,6 @@ export default function PurchasesPage() {
               <div>
                 <span className="text-gray-500">Supplier:</span>
                 <p className="font-medium text-gray-900">{selectedReturnDetails.supplier?.name || '—'}</p>
-              </div>
-              <div>
-                <span className="text-gray-500">Warehouse:</span>
-                <p className="font-medium text-gray-900">{selectedReturnDetails.warehouse?.name || 'Main Warehouse'}</p>
               </div>
               <div>
                 <span className="text-gray-500">Settlement Status:</span>

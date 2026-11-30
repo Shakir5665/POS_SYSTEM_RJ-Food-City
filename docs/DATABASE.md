@@ -208,7 +208,7 @@ Inventory catalog item master.
 | `our_price` | `Decimal(10,2)` | Default: `0.00` | Discounted / special retail price |
 | `wholesale_price` | `Decimal(10,2)` | Default: `0.00` | Bulk / wholesale commercial price |
 | `cost_price` | `Decimal(10,2)` | Nullable | Current average purchasing/cost price |
-| `quantity` | `Decimal(14,3)` | Default: `0.000` | Current on-hand stock |
+| `quantity` | `Decimal(14,3)` | Default: `0.000` | Authoritative single-store stock in the product?s base unit |
 | `low_stock_threshold`| `Decimal(14,3)` | Default: `10.000` | Alert threshold for reordering |
 | `image_url` | `String` | Nullable | Asset path for product thumbnail |
 | `is_active` | `Boolean` | Default: `true` | Soft-deletion flag |
@@ -416,7 +416,7 @@ Vendor and creditor directory.
 | `name` | `String` | Indexed, Not Null | Vendor business name |
 | `phone` | `String` | Indexed, Nullable | Contact phone number |
 | `email` | `String` | Nullable | Contact email address |
-| `address` | `String` | Nullable | Warehouse or office physical address |
+| `address` | `String` | Nullable | Supplier address |
 | `contact_person` | `String` | Nullable | Sales representative / Account manager |
 | `notes` | `String` | Nullable | Terms of credit or remarks |
 | `is_active` | `Boolean` | Default: `true` | Soft-deactivation toggle |
@@ -543,7 +543,7 @@ Fixed capital assets tracking.
 | `acquisition_date`| `DateTime` | Default: `now()` | Date acquired |
 | `current_value` | `Decimal(10,2)` | Not Null | Current amortized book value |
 | `status` | `AssetStatus` | Indexed, Default: `ACTIVE` | `ACTIVE`, `IN_REPAIR`, `DISPOSED`, `DEPRECIATED` |
-| `location` | `String` | Nullable | Physical location in branch |
+| `location` | `String` | Nullable | Physical asset location |
 | `notes` | `String` | Nullable | Warranty or maintenance details |
 | `created_at` | `DateTime` | Default: `now()` | Record creation timestamp |
 | `updated_at` | `DateTime` | Auto-update | Timestamp of last modification |

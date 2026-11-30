@@ -5,7 +5,7 @@ const t0 = Date.now();
 
 // Generate 200,000 rows x 20 columns
 const headers = [
-  'transaction_id', 'user_id', 'customer_id', 'warehouse_id',
+  'transaction_id', 'user_id', 'customer_id', 'updated_at',
   'subtotal', 'discount_amount', 'tax_amount', 'total_amount',
   'amount_paid', 'balance_due', 'payment_method', 'payment_status',
   'notes', 'sale_date', 'is_legacy_import', 'loyalty_points_earned',
@@ -16,7 +16,7 @@ console.log('Generating AOA...');
 const rows = [headers];
 for (let i = 1; i <= 200000; i++) {
   rows.push([
-    `TX-${i}`, 'USR-1', 'CUST-1', 'WH-1',
+    `TX-${i}`, 'USR-1', 'CUST-1', '2026-01-01',
     100.50, 0, 10.05, 110.55,
     110.55, 0, 'CASH', 'COMPLETED',
     'POS sale', '2026-01-01', true, 5,

@@ -627,6 +627,11 @@ export default function MigrationPage() {
                   </div>
                 </div>
 
+                {(validationReport?.ignoredLegacyColumns ?? inspectedFile.ignoredLegacyColumns)?.length > 0 && (
+                  <p className="text-xs text-slate-600">
+                    Ignored legacy columns: {(validationReport?.ignoredLegacyColumns ?? inspectedFile.ignoredLegacyColumns).join(', ')}.
+                  </p>
+                )}
                 {/* Explanation or warnings */}
                 {inspectedFile.detection?.unknownColumns?.length > 0 && (
                   <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-xs text-red-800">

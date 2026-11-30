@@ -17,7 +17,7 @@ async function list(req, res, next) {
   try {
     const page = parseInt(req.query.page, 10) || 1
     const per_page = parseInt(req.query.per_page, 10) || 20
-    const { search, purchase_id, supplier_id, warehouse_id, start_date, end_date } = req.query
+    const { search, purchase_id, supplier_id, start_date, end_date } = req.query
 
     const result = await purchaseReturnService.listPurchaseReturns({
       page,
@@ -25,7 +25,6 @@ async function list(req, res, next) {
       search,
       purchase_id,
       supplier_id,
-      warehouse_id,
       start_date,
       end_date,
     })

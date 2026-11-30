@@ -4,7 +4,7 @@
  * Historical Expenses Importer for Legacy POS Migration
  *
  * Implements historical expense ingestion:
- * - Links to default warehouse and system migration user
+ * - Links to the system migration user
  * - Sets is_legacy_import: true
  * - Preserves historical expense_date
  * - Decoupled from cash drawer shifts or live balance deductions
@@ -17,12 +17,12 @@ const { SOURCE_SYSTEM, resolveExpenseCategory } = require('../entityResolvers')
  * Import a single historical legacy expense.
  *
  * @param {Object} expenseData - Source legacy expense record
- * @param {Object} context - Execution context { batchId, migrationUser, warehouse, dryRun, issues }
+ * @param {Object} context - Execution context { batchId, migrationUser, dryRun, issues }
  * @param {Object} tx - Active Prisma transaction client
  * @returns {Promise<Object>} Import result summary
  */
 async function importExpense(expenseData, context, tx) {
-  const { batchId, migrationUser, warehouse, dryRun, issues, approvedCategoryMappings } = context
+  const { batchId, migrationUser, dryRun, issues, approvedCategoryMappings } = context
   const legacyExpenseIdStr = String(expenseData.legacy_id)
 
   // 1. Idempotency Check

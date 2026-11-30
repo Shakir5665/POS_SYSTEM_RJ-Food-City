@@ -65,11 +65,8 @@ async function main() {
   })
   console.log('Default expense categories created')
 
-  const warehouse = await prisma.warehouse.create({
-    data: { code: 'MAIN', name: 'Main Store', address: 'Sri Lanka', is_default: true },
-  })
   await prisma.systemControl.create({ data: { id: 'global', access_enabled: true } })
-  console.log('Default warehouse and system control created')
+  console.log('System control created')
 
   // Users
   const superadminHash = await bcrypt.hash('sp123@', BCRYPT_COST)
@@ -94,7 +91,6 @@ async function main() {
         password_hash: adminHash,
         full_name: 'Admin User',
         role: 'ADMIN',
-        warehouse_id: warehouse.id,
       },
     }),
     prisma.user.create({
@@ -104,7 +100,6 @@ async function main() {
         password_hash: managerHash,
         full_name: 'Kwame Asante',
         role: 'MANAGER',
-        warehouse_id: warehouse.id,
       },
     }),
     prisma.user.create({
@@ -114,7 +109,6 @@ async function main() {
         password_hash: cashierHash,
         full_name: 'Ama Mensah',
         role: 'CASHIER',
-        warehouse_id: warehouse.id,
       },
     }),
   ])

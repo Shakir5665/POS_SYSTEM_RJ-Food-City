@@ -12,7 +12,6 @@ describe('Phase 5: Purchase Returns End-to-End Tests', () => {
   let adminUser
   let managerUser
   let cashierUser
-  let testWarehouse
   let testCategory
   let testProduct1
   let testProduct2
@@ -56,9 +55,6 @@ describe('Phase 5: Purchase Returns End-to-End Tests', () => {
     })
     await prisma.supplier.deleteMany({
       where: { name: 'Supplier Phase 5 PR' },
-    })
-    await prisma.warehouse.deleteMany({
-      where: { code: 'WH-P5-PR' },
     })
     await prisma.authLog.deleteMany({
       where: { user: { username: { in: ['p5_pr_admin', 'p5_pr_manager', 'p5_pr_cashier'] } } },
@@ -112,15 +108,7 @@ describe('Phase 5: Purchase Returns End-to-End Tests', () => {
     const cashierLogin = await request(app).post('/api/auth/login').send({ username: 'p5_pr_cashier', password: 'testpass123' })
     cashierToken = cashierLogin.body.data.accessToken
 
-    // 4. Warehouse & Master Data
-    testWarehouse = await prisma.warehouse.create({
-      data: {
-        code: 'WH-P5-PR',
-        name: 'Warehouse Phase 5 PR',
-        is_default: false,
-        is_active: true,
-      },
-    })
+    // 4. Master Data
 
     testCategory = await prisma.category.create({
       data: { name: 'Category Phase 5 PR' },
@@ -165,7 +153,6 @@ describe('Phase 5: Purchase Returns End-to-End Tests', () => {
       .set('Authorization', `Bearer ${managerToken}`)
       .send({
         supplier_id: testSupplier.id,
-        warehouse_id: testWarehouse.id,
         status: 'RECEIVED',
         notes: 'Phase 5 Test Received Purchase',
         items: [
@@ -197,7 +184,6 @@ describe('Phase 5: Purchase Returns End-to-End Tests', () => {
       .set('Authorization', `Bearer ${managerToken}`)
       .send({
         supplier_id: testSupplier.id,
-        warehouse_id: testWarehouse.id,
         status: 'ORDERED',
         notes: 'Phase 5 Test Ordered Purchase',
         items: [
@@ -216,7 +202,6 @@ describe('Phase 5: Purchase Returns End-to-End Tests', () => {
         purchase_number: 'PO-LEGACY-P5',
         supplier_id: testSupplier.id,
         user_id: adminUser.id,
-        warehouse_id: testWarehouse.id,
         subtotal: 500,
         total_amount: 500,
         amount_paid: 500,
@@ -310,7 +295,6 @@ describe('Phase 5: Purchase Returns End-to-End Tests', () => {
       })
       expect(log).not.toBeNull()
       expect(Number(log.quantity_change)).toBe(-4)
-      expect(log.warehouse_id).toBe(testWarehouse.id)
     })
 
     it('GET /api/purchases/:id/eligibility should reflect reduced remaining returnable quantity', async () => {

@@ -151,6 +151,27 @@ describe('GET /api/inventory/low-stock', () => {
 })
 
 describe('POST /api/inventory/restock', () => {
+  it('preserves both stock changes and their log sequence during concurrent restocks', async () => {
+    const before = await prisma.product.findUnique({ where: { id: testProduct.id } })
+    const restock = (quantity) => request(app)
+      .post('/api/inventory/restock')
+      .set('Authorization', `Bearer ${managerToken}`)
+      .send({ product_id: testProduct.id, quantity, notes: 'Concurrent restock' })
+
+    const responses = await Promise.all([restock(2), restock(3)])
+    expect(responses.map((res) => res.status)).toEqual([200, 200])
+    const logs = await prisma.inventoryLog.findMany({
+      where: { product_id: testProduct.id, notes: 'Concurrent restock' },
+      orderBy: { previous_quantity: 'asc' },
+    })
+    expect(logs).toHaveLength(2)
+    expect(logs[0].previous_quantity.toString()).toBe(before.quantity.toString())
+    expect(logs[1].previous_quantity.toString()).toBe(logs[0].new_quantity.toString())
+    expect(logs[1].new_quantity.toString()).toBe(before.quantity.plus(5).toString())
+    const after = await prisma.product.findUnique({ where: { id: testProduct.id } })
+    expect(after.quantity.toString()).toBe(logs[1].new_quantity.toString())
+  })
+
   it('increases stock and creates RESTOCK inventory log', async () => {
     const before = await prisma.product.findUnique({ where: { id: testProduct.id } })
 

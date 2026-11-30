@@ -9,7 +9,6 @@ describe('Phase 5: Reports Improvements & Migration Read APIs', () => {
   let adminToken
   let managerToken
   let cashierToken
-  let testWarehouse
 
   beforeAll(async () => {
     // Clean up
@@ -27,7 +26,7 @@ describe('Phase 5: Reports Improvements & Migration Read APIs', () => {
         email: 'p5_rep_admin@test.com',
         password_hash: hash,
         full_name: 'P5 Rep Admin',
-        role: 'ADMIN',
+        role: 'SUPERADMIN',
       },
     })
     await prisma.user.create({
@@ -58,7 +57,6 @@ describe('Phase 5: Reports Improvements & Migration Read APIs', () => {
     const cashierLogin = await request(app).post('/api/auth/login').send({ username: 'p5_rep_cashier', password: 'testpass123' })
     cashierToken = cashierLogin.body.data.accessToken
 
-    testWarehouse = await prisma.warehouse.findFirst({ where: { is_default: true } })
   })
 
   afterAll(async () => {
@@ -128,19 +126,10 @@ describe('Phase 5: Reports Improvements & Migration Read APIs', () => {
       expect(Array.isArray(data.by_settlement_status)).toBe(true)
     })
 
-    it('should respect warehouse_id filter on return reports', async () => {
-      if (testWarehouse) {
-        const res = await request(app)
-          .get(`/api/reports/sales-returns?warehouse_id=${testWarehouse.id}`)
-          .set('Authorization', `Bearer ${managerToken}`)
-
-        expect(res.status).toBe(200)
-      }
-    })
   })
 
   describe('2. Migration Management Read APIs', () => {
-    it('GET /api/migration/status should return status summary for ADMIN', async () => {
+    it('GET /api/migration/status should return status summary for SUPERADMIN', async () => {
       const res = await request(app)
         .get('/api/migration/status')
         .set('Authorization', `Bearer ${adminToken}`)
@@ -152,7 +141,7 @@ describe('Phase 5: Reports Improvements & Migration Read APIs', () => {
       expect(res.body.data.excel_import_status).toBeDefined()
     })
 
-    it('GET /api/migration/batches should return list of migration batches for ADMIN', async () => {
+    it('GET /api/migration/batches should return list of migration batches for SUPERADMIN', async () => {
       const res = await request(app)
         .get('/api/migration/batches')
         .set('Authorization', `Bearer ${adminToken}`)
@@ -162,7 +151,7 @@ describe('Phase 5: Reports Improvements & Migration Read APIs', () => {
       expect(Array.isArray(res.body.data)).toBe(true)
     })
 
-    it('GET /api/migration/issues should return migration issues for ADMIN', async () => {
+    it('GET /api/migration/issues should return migration issues for SUPERADMIN', async () => {
       const res = await request(app)
         .get('/api/migration/issues')
         .set('Authorization', `Bearer ${adminToken}`)

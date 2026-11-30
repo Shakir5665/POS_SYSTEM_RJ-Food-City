@@ -32,7 +32,6 @@ async function main() {
   const suppliers = getSheetData('Suppliers');
   const categories = getSheetData('Product_Categories');
   const brands = getSheetData('Brands');
-  const warehouses = getSheetData('Warehouses');
   const units = getSheetData('Units');
   const baseUnits = getSheetData('Base_Units');
   const expenses = getSheetData('Expenses');
@@ -68,7 +67,6 @@ async function main() {
   checkDuplicates(suppliers, 'Supplier ID', 'Suppliers');
   checkDuplicates(categories, 'Category ID', 'Product_Categories');
   checkDuplicates(brands, 'Brand ID', 'Brands');
-  checkDuplicates(warehouses, 'Warehouse ID', 'Warehouses');
   checkDuplicates(units, 'Unit ID', 'Units');
   checkDuplicates(baseUnits, 'Base Unit ID', 'Base_Units');
   checkDuplicates(expenses, 'Expense ID', 'Expenses');
@@ -247,7 +245,6 @@ async function main() {
       suppliers: suppliers.length,
       categories: categories.length,
       brands: brands.length,
-      warehouses: warehouses.length,
       units: units.length,
       baseUnits: baseUnits.length,
       expenses: expenses.length,

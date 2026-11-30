@@ -13,9 +13,6 @@ describe('Phase 3B: Transactional Stock Adjustment & Inventory Safety', () => {
   let adminUser
   let managerUser
   let cashierUser
-  let defaultWarehouse
-  let secondaryWarehouse
-  let inactiveWarehouse
   let testCategory
   let testProduct1
   let testProduct2
@@ -36,42 +33,11 @@ describe('Phase 3B: Transactional Stock Adjustment & Inventory Safety', () => {
     await prisma.inventoryLog.deleteMany({ where: { product: { sku: { in: ['SKU-3B-01', 'SKU-3B-02', 'SKU-3B-INACT'] } } } })
     await prisma.product.deleteMany({ where: { sku: { in: ['SKU-3B-01', 'SKU-3B-02', 'SKU-3B-INACT'] } } })
     await prisma.category.deleteMany({ where: { name: 'Category Phase 3B' } })
-    await prisma.warehouse.deleteMany({ where: { code: { in: ['WH-3B-SEC', 'WH-3B-INACT'] } } })
     await prisma.supplier.deleteMany({ where: { name: 'Supplier Phase 3B' } })
     await prisma.authLog.deleteMany({ where: { user: { username: { in: ['adj_admin_3b', 'adj_manager_3b', 'adj_cashier_3b'] } } } })
     await prisma.user.deleteMany({ where: { username: { in: ['adj_admin_3b', 'adj_manager_3b', 'adj_cashier_3b'] } } })
 
-    // 2. Ensure default warehouse
-    defaultWarehouse = await prisma.warehouse.findFirst({ where: { is_default: true } })
-    if (!defaultWarehouse) {
-      defaultWarehouse = await prisma.warehouse.create({
-        data: {
-          code: 'WH-MAIN-001',
-          name: 'Main Warehouse',
-          is_default: true,
-          is_active: true,
-        },
-      })
-    }
 
-    // 3. Create secondary and inactive warehouses
-    secondaryWarehouse = await prisma.warehouse.create({
-      data: {
-        code: 'WH-3B-SEC',
-        name: 'Secondary Warehouse 3B',
-        is_default: false,
-        is_active: true,
-      },
-    })
-
-    inactiveWarehouse = await prisma.warehouse.create({
-      data: {
-        code: 'WH-3B-INACT',
-        name: 'Inactive Warehouse 3B',
-        is_default: false,
-        is_active: false,
-      },
-    })
 
     // 4. Create users (Admin, Manager, Cashier)
     const hash = await bcrypt.hash('testpass123', 12)
@@ -185,7 +151,6 @@ describe('Phase 3B: Transactional Stock Adjustment & Inventory Safety', () => {
     await prisma.product.deleteMany({ where: { sku: { in: ['SKU-3B-01', 'SKU-3B-02', 'SKU-3B-INACT'] } } })
     if (testCategory) await prisma.category.deleteMany({ where: { id: testCategory.id } })
     if (testSupplier) await prisma.supplier.deleteMany({ where: { id: testSupplier.id } })
-    await prisma.warehouse.deleteMany({ where: { code: { in: ['WH-3B-SEC', 'WH-3B-INACT'] } } })
     await prisma.authLog.deleteMany({ where: { user: { username: { in: ['adj_admin_3b', 'adj_manager_3b', 'adj_cashier_3b'] } } } })
     await prisma.user.deleteMany({ where: { username: { in: ['adj_admin_3b', 'adj_manager_3b', 'adj_cashier_3b'] } } })
     await prisma.$disconnect()
@@ -199,7 +164,6 @@ describe('Phase 3B: Transactional Stock Adjustment & Inventory Safety', () => {
         .post('/api/inventory/adjustments')
         .set('Authorization', `Bearer ${adminToken}`)
         .send({
-          warehouse_id: defaultWarehouse.id,
           reason: 'FOUND_INVENTORY',
           notes: 'Audit surplus found on shelf',
           items: [
@@ -244,7 +208,6 @@ describe('Phase 3B: Transactional Stock Adjustment & Inventory Safety', () => {
         .post('/api/inventory/adjustments')
         .set('Authorization', `Bearer ${managerToken}`)
         .send({
-          warehouse_id: secondaryWarehouse.id,
           reason: 'DAMAGE_IN_TRANSIT',
           notes: 'Broken carton',
           items: [
@@ -375,38 +338,7 @@ describe('Phase 3B: Transactional Stock Adjustment & Inventory Safety', () => {
     })
   })
 
-  describe('7. Invalid Warehouse Validation', () => {
-    it('should reject non-existent warehouse UUID with 404 Not Found', async () => {
-      const res = await request(app)
-        .post('/api/inventory/adjustments')
-        .set('Authorization', `Bearer ${adminToken}`)
-        .send({
-          warehouse_id: '00000000-0000-0000-0000-000000000000',
-          reason: 'AUDIT',
-          items: [{ product_id: testProduct1.id, quantity_change: 1 }],
-        })
 
-      expect(res.status).toBe(404)
-      expect(res.body.success).toBe(false)
-    })
-  })
-
-  describe('8. Inactive Warehouse Validation', () => {
-    it('should reject adjustment assigned to an inactive warehouse with 422', async () => {
-      const res = await request(app)
-        .post('/api/inventory/adjustments')
-        .set('Authorization', `Bearer ${adminToken}`)
-        .send({
-          warehouse_id: inactiveWarehouse.id,
-          reason: 'AUDIT',
-          items: [{ product_id: testProduct1.id, quantity_change: 1 }],
-        })
-
-      expect(res.status).toBe(422)
-      expect(res.body.success).toBe(false)
-      expect(res.body.error.message).toMatch(/inactive/i)
-    })
-  })
 
   describe('9. Role-Based Access Control', () => {
     it('should reject unauthenticated request with 401 Unauthorized', async () => {
@@ -528,12 +460,37 @@ describe('Phase 3B: Transactional Stock Adjustment & Inventory Safety', () => {
   })
 
   describe('13. Audit Trails & Inventory Log Accuracy', () => {
+    it('applies the net change once and records a continuous audit for repeated product lines', async () => {
+      const before = await prisma.product.findUnique({ where: { id: testProduct1.id } })
+      const res = await request(app)
+        .post('/api/inventory/adjustments')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({
+          reason: 'Repeated product audit',
+          items: [
+            { product_id: testProduct1.id, quantity_change: 3, notes: 'first line' },
+            { product_id: testProduct1.id, quantity_change: -1, notes: 'second line' },
+          ],
+        })
+      expect(res.status).toBe(201)
+      const logs = await prisma.inventoryLog.findMany({
+        where: { product_id: testProduct1.id, notes: { contains: res.body.data.adjustment_number } },
+      })
+      expect(logs).toHaveLength(2)
+      const first = logs.find(({ notes }) => notes.endsWith('(first line)'))
+      const second = logs.find(({ notes }) => notes.endsWith('(second line)'))
+      expect(first.previous_quantity.toString()).toBe(before.quantity.toString())
+      expect(second.previous_quantity.toString()).toBe(first.new_quantity.toString())
+      expect(second.new_quantity.toString()).toBe(before.quantity.plus(2).toString())
+      const after = await prisma.product.findUnique({ where: { id: testProduct1.id } })
+      expect(after.quantity.toString()).toBe(second.new_quantity.toString())
+    })
+
     it('should persist StockAdjustment header, items, and precise InventoryLog', async () => {
       const res = await request(app)
         .post('/api/inventory/adjustments')
         .set('Authorization', `Bearer ${adminToken}`)
         .send({
-          warehouse_id: defaultWarehouse.id,
           reason: 'REGULAR_CYCLE_COUNT',
           notes: 'Quarterly count',
           items: [
@@ -551,7 +508,6 @@ describe('Phase 3B: Transactional Stock Adjustment & Inventory Safety', () => {
 
       expect(detailRes.status).toBe(200)
       expect(detailRes.body.data.reason).toBe('REGULAR_CYCLE_COUNT')
-      expect(detailRes.body.data.warehouse.id).toBe(defaultWarehouse.id)
       expect(detailRes.body.data.user.id).toBe(adminUser.id)
       expect(detailRes.body.data.items).toHaveLength(1)
       expect(detailRes.body.data.items[0].product.sku).toBe('SKU-3B-01')
@@ -567,7 +523,6 @@ describe('Phase 3B: Transactional Stock Adjustment & Inventory Safety', () => {
       const legacyAdjustment = await stockAdjustmentService.recordHistoricalAdjustment({
         adjustment_number: 'LEGACY-ADJ-9999',
         adjustment_date: historicalDate,
-        warehouse_id: secondaryWarehouse.id,
         reason: 'Legacy physical audit difference',
         notes: 'Imported from old system archive',
         user_id: adminUser.id,

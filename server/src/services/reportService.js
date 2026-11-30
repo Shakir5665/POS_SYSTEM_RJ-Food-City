@@ -1,6 +1,5 @@
 const { Prisma } = require('@prisma/client')
 const prisma = require('../utils/prismaClient')
-const { NotFoundError } = require('../utils/errors')
 
 const BUSINESS_TIME_ZONE_OFFSET_MINUTES = 330
 const BUSINESS_TIME_ZONE_OFFSET_MS = BUSINESS_TIME_ZONE_OFFSET_MINUTES * 60 * 1000
@@ -22,14 +21,6 @@ function makeBusinessDateBoundary({ year, month, day }, isEnd = false) {
   return new Date(Date.UTC(year, month - 1, day, hour, minute, second, millisecond) - BUSINESS_TIME_ZONE_OFFSET_MS)
 }
 
-async function ensureWarehouseExists(warehouseId) {
-  if (!warehouseId) return
-  const wh = await prisma.warehouse.findUnique({ where: { id: warehouseId } })
-  if (!wh) {
-    throw new NotFoundError(`Warehouse with ID ${warehouseId} not found`)
-  }
-}
-
 function parseDateBoundary(dateStr, isEnd = false) {
   if (!dateStr) return null
   const str = dateStr instanceof Date ? null : String(dateStr).trim()
@@ -48,8 +39,7 @@ function dateRange(start_date, end_date) {
   return { gte: start, lte: end }
 }
 
-async function getSalesSummary({ start_date, end_date, warehouse_id, is_legacy_import } = {}) {
-  await ensureWarehouseExists(warehouse_id)
+async function getSalesSummary({ start_date, end_date, is_legacy_import } = {}) {
   const range = dateRange(start_date, end_date)
   const where = {
     payment_status: { not: 'REFUNDED' },
@@ -58,7 +48,6 @@ async function getSalesSummary({ start_date, end_date, warehouse_id, is_legacy_i
       { sale_date: null, created_at: range },
     ],
   }
-  if (warehouse_id) where.warehouse_id = warehouse_id
   if (is_legacy_import !== undefined) {
     where.is_legacy_import = is_legacy_import === 'true' || is_legacy_import === true
   }
@@ -67,7 +56,6 @@ async function getSalesSummary({ start_date, end_date, warehouse_id, is_legacy_i
     return_date: range,
     refund_status: 'COMPLETED',
   }
-  if (warehouse_id) returnsWhere.warehouse_id = warehouse_id
   if (is_legacy_import !== undefined) {
     returnsWhere.is_legacy_import = is_legacy_import === 'true' || is_legacy_import === true
   }
@@ -115,8 +103,7 @@ async function getSalesSummary({ start_date, end_date, warehouse_id, is_legacy_i
   }
 }
 
-async function getPurchasesSummary({ start_date, end_date, warehouse_id, is_legacy_import } = {}) {
-  await ensureWarehouseExists(warehouse_id)
+async function getPurchasesSummary({ start_date, end_date, is_legacy_import } = {}) {
   const range = dateRange(start_date, end_date)
   const where = {
     status: { not: 'CANCELLED' },
@@ -125,7 +112,6 @@ async function getPurchasesSummary({ start_date, end_date, warehouse_id, is_lega
       { purchase_date: null, created_at: range },
     ],
   }
-  if (warehouse_id) where.warehouse_id = warehouse_id
   if (is_legacy_import !== undefined) {
     where.is_legacy_import = is_legacy_import === 'true' || is_legacy_import === true
   }
@@ -133,7 +119,6 @@ async function getPurchasesSummary({ start_date, end_date, warehouse_id, is_lega
   const returnsWhere = {
     return_date: range,
   }
-  if (warehouse_id) returnsWhere.warehouse_id = warehouse_id
   if (is_legacy_import !== undefined) {
     returnsWhere.is_legacy_import = is_legacy_import === 'true' || is_legacy_import === true
   }
@@ -171,14 +156,12 @@ async function getPurchasesSummary({ start_date, end_date, warehouse_id, is_lega
   }
 }
 
-async function getSalesReturnsReport({ start_date, end_date, warehouse_id, is_legacy_import } = {}) {
-  await ensureWarehouseExists(warehouse_id)
+async function getSalesReturnsReport({ start_date, end_date, is_legacy_import } = {}) {
   const range = dateRange(start_date, end_date)
   const where = {
     return_date: range,
     refund_status: 'COMPLETED',
   }
-  if (warehouse_id) where.warehouse_id = warehouse_id
   if (is_legacy_import !== undefined) {
     where.is_legacy_import = is_legacy_import === 'true' || is_legacy_import === true
   }
@@ -187,7 +170,6 @@ async function getSalesReturnsReport({ start_date, end_date, warehouse_id, is_le
     where,
     include: {
       items: true,
-      warehouse: { select: { id: true, code: true, name: true } },
       customer: { select: { id: true, name: true, phone: true } },
       sale: { select: { id: true, transaction_id: true } },
     },
@@ -236,13 +218,11 @@ async function getSalesReturnsReport({ start_date, end_date, warehouse_id, is_le
   }
 }
 
-async function getPurchaseReturnsReport({ start_date, end_date, warehouse_id, is_legacy_import } = {}) {
-  await ensureWarehouseExists(warehouse_id)
+async function getPurchaseReturnsReport({ start_date, end_date, is_legacy_import } = {}) {
   const range = dateRange(start_date, end_date)
   const where = {
     return_date: range,
   }
-  if (warehouse_id) where.warehouse_id = warehouse_id
   if (is_legacy_import !== undefined) {
     where.is_legacy_import = is_legacy_import === 'true' || is_legacy_import === true
   }
@@ -251,7 +231,6 @@ async function getPurchaseReturnsReport({ start_date, end_date, warehouse_id, is
     where,
     include: {
       items: true,
-      warehouse: { select: { id: true, code: true, name: true } },
       supplier: { select: { id: true, name: true } },
       purchase: { select: { id: true, purchase_number: true } },
       user: { select: { id: true, full_name: true } },
@@ -301,8 +280,7 @@ async function getPurchaseReturnsReport({ start_date, end_date, warehouse_id, is
   }
 }
 
-async function getSalesByDay({ start_date, end_date, warehouse_id, is_legacy_import } = {}) {
-  await ensureWarehouseExists(warehouse_id)
+async function getSalesByDay({ start_date, end_date, is_legacy_import } = {}) {
   const range = dateRange(start_date, end_date)
   const where = {
     payment_status: { not: 'REFUNDED' },
@@ -312,7 +290,6 @@ async function getSalesByDay({ start_date, end_date, warehouse_id, is_legacy_imp
       { sale_date: null, created_at: range },
     ],
   }
-  if (warehouse_id) where.warehouse_id = warehouse_id
   if (is_legacy_import !== undefined) {
     where.is_legacy_import = is_legacy_import === 'true' || is_legacy_import === true
   }
@@ -345,11 +322,9 @@ async function getSalesByDay({ start_date, end_date, warehouse_id, is_legacy_imp
   return Object.values(dayMap).sort((a, b) => a.label.localeCompare(b.label))
 }
 
-async function getTopProducts({ start_date, end_date, limit = 10, by = 'revenue', warehouse_id, is_legacy_import } = {}) {
-  await ensureWarehouseExists(warehouse_id)
+async function getTopProducts({ start_date, end_date, limit = 10, by = 'revenue', is_legacy_import } = {}) {
   const range = dateRange(start_date, end_date)
   const lim = parseInt(limit) || 10
-  const warehouseFilter = warehouse_id ? Prisma.sql`AND s.warehouse_id = ${warehouse_id}` : Prisma.empty
   const legacyFilter = is_legacy_import !== undefined
     ? Prisma.sql`AND s.is_legacy_import = ${is_legacy_import === 'true' || is_legacy_import === true}`
     : Prisma.empty
@@ -366,7 +341,6 @@ async function getTopProducts({ start_date, end_date, limit = 10, by = 'revenue'
       WHERE COALESCE(s.sale_date, s.created_at) >= ${range.gte}
         AND COALESCE(s.sale_date, s.created_at) <= ${range.lte}
         AND s.payment_status = 'COMPLETED'
-        ${warehouseFilter}
         ${legacyFilter}
       GROUP BY p.id, p.name, p.sku
       ORDER BY total_quantity DESC
@@ -383,7 +357,6 @@ async function getTopProducts({ start_date, end_date, limit = 10, by = 'revenue'
       WHERE COALESCE(s.sale_date, s.created_at) >= ${range.gte}
         AND COALESCE(s.sale_date, s.created_at) <= ${range.lte}
         AND s.payment_status = 'COMPLETED'
-        ${warehouseFilter}
         ${legacyFilter}
       GROUP BY p.id, p.name, p.sku
       ORDER BY total_revenue DESC
@@ -399,10 +372,8 @@ async function getTopProducts({ start_date, end_date, limit = 10, by = 'revenue'
   }))
 }
 
-async function getCategoryPerformance({ start_date, end_date, warehouse_id, is_legacy_import } = {}) {
-  await ensureWarehouseExists(warehouse_id)
+async function getCategoryPerformance({ start_date, end_date, is_legacy_import } = {}) {
   const range = dateRange(start_date, end_date)
-  const warehouseFilter = warehouse_id ? Prisma.sql`AND s.warehouse_id = ${warehouse_id}` : Prisma.empty
   const legacyFilter = is_legacy_import !== undefined
     ? Prisma.sql`AND s.is_legacy_import = ${is_legacy_import === 'true' || is_legacy_import === true}`
     : Prisma.empty
@@ -420,7 +391,6 @@ async function getCategoryPerformance({ start_date, end_date, warehouse_id, is_l
     WHERE COALESCE(s.sale_date, s.created_at) >= ${range.gte}
       AND COALESCE(s.sale_date, s.created_at) <= ${range.lte}
       AND s.payment_status = 'COMPLETED'
-      ${warehouseFilter}
       ${legacyFilter}
     GROUP BY c.id, c.name
     ORDER BY value DESC
@@ -428,10 +398,8 @@ async function getCategoryPerformance({ start_date, end_date, warehouse_id, is_l
   return results.map((r) => ({ id: r.id, label: r.label, value: parseFloat(r.value || 0), quantity: r.total_quantity }))
 }
 
-async function getCashierPerformance({ start_date, end_date, warehouse_id, is_legacy_import } = {}) {
-  await ensureWarehouseExists(warehouse_id)
+async function getCashierPerformance({ start_date, end_date, is_legacy_import } = {}) {
   const range = dateRange(start_date, end_date)
-  const warehouseFilter = warehouse_id ? Prisma.sql`AND s.warehouse_id = ${warehouse_id}` : Prisma.empty
   const legacyFilter = is_legacy_import !== undefined
     ? Prisma.sql`AND s.is_legacy_import = ${is_legacy_import === 'true' || is_legacy_import === true}`
     : Prisma.empty
@@ -449,7 +417,6 @@ async function getCashierPerformance({ start_date, end_date, warehouse_id, is_le
       AND COALESCE(s.sale_date, s.created_at) <= ${range.lte}
       AND s.payment_status != 'REFUNDED'
       AND s.is_cancelled = false
-      ${warehouseFilter}
       ${legacyFilter}
     GROUP BY u.id, u.full_name, u.username
     ORDER BY value DESC
@@ -467,51 +434,7 @@ async function getCashierPerformance({ start_date, end_date, warehouse_id, is_le
   }))
 }
 
-async function getInventoryStatus(filters = {}) {
-  const { warehouse_id } = filters || {}
-  if (warehouse_id) {
-    await ensureWarehouseExists(warehouse_id)
-    const [totalProducts, totalLowStock, totalOutOfStock, lowStockItems, outOfStockItems] = await Promise.all([
-      prisma.product.count({ where: { is_active: true } }),
-      prisma.$queryRaw`
-        SELECT COUNT(*)::int as cnt
-        FROM "WarehouseStock" ws
-        JOIN "Product" p ON p.id = ws.product_id
-        WHERE p.is_active = true AND ws.warehouse_id = ${warehouse_id} AND ws.quantity > 0 AND ws.quantity <= ws.low_stock_threshold
-      `,
-      prisma.$queryRaw`
-        SELECT COUNT(*)::int as cnt
-        FROM "WarehouseStock" ws
-        JOIN "Product" p ON p.id = ws.product_id
-        WHERE p.is_active = true AND ws.warehouse_id = ${warehouse_id} AND ws.quantity = 0
-      `,
-      prisma.$queryRaw`
-        SELECT p.id, p.name, p.sku, ws.quantity, ws.low_stock_threshold
-        FROM "WarehouseStock" ws
-        JOIN "Product" p ON p.id = ws.product_id
-        WHERE p.is_active = true AND ws.warehouse_id = ${warehouse_id} AND ws.quantity > 0 AND ws.quantity <= ws.low_stock_threshold
-        ORDER BY ws.quantity ASC
-        LIMIT 20
-      `,
-      prisma.$queryRaw`
-        SELECT p.id, p.name, p.sku, ws.quantity
-        FROM "WarehouseStock" ws
-        JOIN "Product" p ON p.id = ws.product_id
-        WHERE p.is_active = true AND ws.warehouse_id = ${warehouse_id} AND ws.quantity = 0
-        ORDER BY p.name ASC
-        LIMIT 20
-      `,
-    ])
-
-    return {
-      total_products: totalProducts,
-      low_stock_count: totalLowStock[0]?.cnt || 0,
-      out_of_stock_count: totalOutOfStock[0]?.cnt || 0,
-      low_stock: lowStockItems,
-      out_of_stock: outOfStockItems,
-    }
-  }
-
+async function getInventoryStatus() {
   const [totalProducts, totalLowStock, totalOutOfStock, lowStockItems, outOfStockItems] = await Promise.all([
     prisma.product.count({ where: { is_active: true } }),
     prisma.$queryRaw`SELECT COUNT(*)::int as cnt FROM "Product" WHERE is_active = true AND quantity > 0 AND quantity <= low_stock_threshold`,
@@ -541,10 +464,8 @@ async function getInventoryStatus(filters = {}) {
   }
 }
 
-async function getProfitReport({ start_date, end_date, warehouse_id, is_legacy_import } = {}) {
-  await ensureWarehouseExists(warehouse_id)
+async function getProfitReport({ start_date, end_date, is_legacy_import } = {}) {
   const range = dateRange(start_date, end_date)
-  const warehouseFilter = warehouse_id ? Prisma.sql`AND s.warehouse_id = ${warehouse_id}` : Prisma.empty
   const legacyFilter = is_legacy_import !== undefined
     ? Prisma.sql`AND s.is_legacy_import = ${is_legacy_import === 'true' || is_legacy_import === true}`
     : Prisma.empty
@@ -565,7 +486,6 @@ async function getProfitReport({ start_date, end_date, warehouse_id, is_legacy_i
     WHERE COALESCE(s.sale_date, s.created_at) >= ${range.gte}
       AND COALESCE(s.sale_date, s.created_at) <= ${range.lte}
       AND s.payment_status = 'COMPLETED'
-      ${warehouseFilter}
       ${legacyFilter}
     GROUP BY p.id, p.name, p.sku, p.cost_price
     ORDER BY profit DESC
@@ -588,8 +508,7 @@ async function getProfitReport({ start_date, end_date, warehouse_id, is_legacy_i
   })
 }
 
-async function getFinancialStatement({ start_date, end_date, warehouse_id, is_legacy_import } = {}) {
-  await ensureWarehouseExists(warehouse_id)
+async function getFinancialStatement({ start_date, end_date, is_legacy_import } = {}) {
   const range = dateRange(start_date, end_date)
 
   const salesWhere = {
@@ -599,12 +518,10 @@ async function getFinancialStatement({ start_date, end_date, warehouse_id, is_le
       { sale_date: null, created_at: range },
     ],
   }
-  if (warehouse_id) salesWhere.warehouse_id = warehouse_id
   if (is_legacy_import !== undefined) {
     salesWhere.is_legacy_import = is_legacy_import === 'true' || is_legacy_import === true
   }
 
-  const warehouseFilter = warehouse_id ? Prisma.sql`AND s.warehouse_id = ${warehouse_id}` : Prisma.empty
   const legacyFilter = is_legacy_import !== undefined
     ? Prisma.sql`AND s.is_legacy_import = ${is_legacy_import === 'true' || is_legacy_import === true}`
     : Prisma.empty
@@ -618,16 +535,13 @@ async function getFinancialStatement({ start_date, end_date, warehouse_id, is_le
     : Prisma.empty
 
   const customerDebtWhere = { balance_due: { gt: 0 } }
-  if (warehouse_id) customerDebtWhere.warehouse_id = warehouse_id
 
   const supplierDebtWhere = { status: { not: 'CANCELLED' }, balance_due: { gt: 0 } }
-  if (warehouse_id) supplierDebtWhere.warehouse_id = warehouse_id
 
   const salesReturnsWhere = {
     return_date: range,
     refund_status: 'COMPLETED',
   }
-  if (warehouse_id) salesReturnsWhere.warehouse_id = warehouse_id
   if (is_legacy_import !== undefined) {
     salesReturnsWhere.is_legacy_import = is_legacy_import === 'true' || is_legacy_import === true
   }
@@ -635,7 +549,6 @@ async function getFinancialStatement({ start_date, end_date, warehouse_id, is_le
   const purchaseReturnsWhere = {
     return_date: range,
   }
-  if (warehouse_id) purchaseReturnsWhere.warehouse_id = warehouse_id
   if (is_legacy_import !== undefined) {
     purchaseReturnsWhere.is_legacy_import = is_legacy_import === 'true' || is_legacy_import === true
   }
@@ -655,7 +568,6 @@ async function getFinancialStatement({ start_date, end_date, warehouse_id, is_le
       WHERE COALESCE(s.sale_date, s.created_at) >= ${range.gte}
         AND COALESCE(s.sale_date, s.created_at) <= ${range.lte}
         AND s.payment_status != 'REFUNDED'
-        ${warehouseFilter}
         ${legacyFilter}
     `,
     prisma.expense.aggregate({
@@ -728,8 +640,7 @@ async function getFinancialStatement({ start_date, end_date, warehouse_id, is_le
   }
 }
 
-async function getDashboardSummary({ warehouse_id } = {}) {
-  await ensureWarehouseExists(warehouse_id)
+async function getDashboardSummary() {
   const businessToday = getBusinessDateParts()
   const today = makeBusinessDateBoundary(businessToday)
   const todayEnd = makeBusinessDateBoundary(businessToday, true)
@@ -741,15 +652,11 @@ async function getDashboardSummary({ warehouse_id } = {}) {
       { sale_date: null, created_at: { gte: today, lte: todayEnd } },
     ],
   }
-  if (warehouse_id) todaySalesWhere.warehouse_id = warehouse_id
 
   const customerDebtWhere = { balance_due: { gt: 0 } }
-  if (warehouse_id) customerDebtWhere.warehouse_id = warehouse_id
 
   const supplierDebtWhere = { status: { not: 'CANCELLED' }, balance_due: { gt: 0 } }
-  if (warehouse_id) supplierDebtWhere.warehouse_id = warehouse_id
 
-  const warehouseFilter = warehouse_id ? Prisma.sql`AND s.warehouse_id = ${warehouse_id}` : Prisma.empty
 
   const [todaySales, customerDebtAgg, supplierDebtAgg, lowStockCount, topProducts] = await Promise.all([
     prisma.sale.aggregate({
@@ -772,7 +679,6 @@ async function getDashboardSummary({ warehouse_id } = {}) {
       JOIN "Product" p ON p.id = si.product_id
       JOIN "Sale" s ON s.id = si.sale_id
       WHERE s.payment_status != 'REFUNDED'
-        ${warehouseFilter}
       GROUP BY p.name
       ORDER BY revenue DESC
       LIMIT 5

@@ -4,7 +4,7 @@ async function list(req, res, next) {
   try {
     const page = parseInt(req.query.page) || 1
     const per_page = parseInt(req.query.per_page) || 20
-    const { search, status, payment_status, supplier_id, warehouse_id, is_legacy_import, start_date, end_date } = req.query
+    const { search, status, payment_status, supplier_id, is_legacy_import, start_date, end_date } = req.query
     const result = await purchaseService.listPurchases({
       page,
       per_page,
@@ -12,7 +12,6 @@ async function list(req, res, next) {
       status,
       payment_status,
       supplier_id,
-      warehouse_id,
       is_legacy_import,
       start_date,
       end_date,
@@ -45,7 +44,6 @@ async function create(req, res, next) {
       payment_method = 'CASH',
       notes,
       status = 'ORDERED',
-      warehouse_id,
       purchase_date,
     } = req.body
 
@@ -56,7 +54,6 @@ async function create(req, res, next) {
       payment_method,
       notes,
       status,
-      warehouse_id,
       purchase_date: req.user && ['ADMIN', 'SUPERADMIN'].includes(req.user.role) && purchase_date ? purchase_date : null,
       is_legacy_import: false, // Server-enforced: live purchases are never legacy imports
       user_id: req.user.id, // Strictly authenticated user identity

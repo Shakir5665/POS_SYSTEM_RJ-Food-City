@@ -3,9 +3,8 @@ const { NotFoundError, ValidationError } = require('../utils/errors')
 const { Decimal, toMoney, roundMoney } = require('../utils/money')
 const { toBaseUnitQuantity, validateQuantity } = require('../utils/uom')
 const generatePurchaseNumber = require('../utils/generatePurchaseNumber')
-const { getOrCreateWarehouseStock } = require('./branchStockService')
 
-async function listPurchases({ page = 1, per_page = 20, search, status, payment_status, supplier_id, warehouse_id, is_legacy_import, start_date, end_date } = {}) {
+async function listPurchases({ page = 1, per_page = 20, search, status, payment_status, supplier_id, is_legacy_import, start_date, end_date } = {}) {
   const skip = (page - 1) * per_page
   const take = Math.min(per_page, 100)
 
@@ -13,13 +12,6 @@ async function listPurchases({ page = 1, per_page = 20, search, status, payment_
   if (status) where.status = status
   if (payment_status) where.payment_status = payment_status
   if (supplier_id) where.supplier_id = supplier_id
-  if (warehouse_id) {
-    const wh = await prisma.warehouse.findUnique({ where: { id: warehouse_id } })
-    if (!wh) {
-      throw new NotFoundError(`Warehouse with ID ${warehouse_id} not found`)
-    }
-    where.warehouse_id = warehouse_id
-  }
   if (is_legacy_import !== undefined) {
     where.is_legacy_import = is_legacy_import === 'true' || is_legacy_import === true
   }
@@ -58,7 +50,6 @@ async function listPurchases({ page = 1, per_page = 20, search, status, payment_
       include: {
         supplier: { select: { id: true, name: true, phone: true } },
         user: { select: { id: true, full_name: true, username: true } },
-        warehouse: { select: { id: true, code: true, name: true } },
         items: true,
       },
     }),
@@ -74,7 +65,6 @@ async function getPurchaseById(id) {
     include: {
       supplier: true,
       user: { select: { id: true, full_name: true, username: true } },
-      warehouse: { select: { id: true, code: true, name: true } },
       items: {
         include: {
           product: {
@@ -103,7 +93,6 @@ async function createPurchase({
   payment_method = 'CASH',
   notes,
   status = 'ORDERED',
-  warehouse_id,
   purchase_date,
   is_legacy_import = false,
 }) {
@@ -192,26 +181,6 @@ async function createPurchase({
   const purchaseStatus = status === 'RECEIVED' ? 'RECEIVED' : 'ORDERED'
   const receivedAt = purchaseStatus === 'RECEIVED' ? new Date() : null
 
-  // Resolve default warehouse if warehouse_id not specified
-  let resolvedWarehouseId = warehouse_id
-  if (resolvedWarehouseId) {
-    const wh = await prisma.warehouse.findUnique({ where: { id: resolvedWarehouseId } })
-    if (!wh) {
-      throw new NotFoundError(`Warehouse with ID ${resolvedWarehouseId} not found`)
-    }
-    if (!wh.is_active) {
-      throw new ValidationError(`Cannot assign purchase order to inactive warehouse "${wh.name}"`)
-    }
-  } else {
-    const defaultWarehouse = await prisma.warehouse.findFirst({
-      where: { is_default: true, is_active: true },
-      select: { id: true },
-    })
-    if (defaultWarehouse) {
-      resolvedWarehouseId = defaultWarehouse.id
-    }
-  }
-
   return prisma.$transaction(async (tx) => {
     // 1. Create Purchase
     const purchase = await tx.purchase.create({
@@ -219,7 +188,6 @@ async function createPurchase({
         purchase_number: purchaseNumber,
         supplier_id,
         user_id,
-        warehouse_id: resolvedWarehouseId || null,
         purchase_date: purchase_date ? new Date(purchase_date) : null,
         is_legacy_import: Boolean(is_legacy_import),
         status: purchaseStatus,
@@ -247,7 +215,6 @@ async function createPurchase({
       include: {
         supplier: true,
         user: { select: { id: true, full_name: true, username: true } },
-        warehouse: { select: { id: true, code: true, name: true } },
         items: true,
       },
     })
@@ -277,34 +244,22 @@ async function createPurchase({
     // 3. If received immediately, update product inventory and logs
     if (purchaseStatus === 'RECEIVED') {
       for (const item of preparedItems) {
-        const prod = await tx.product.findUnique({ where: { id: item.product_id } })
-        const prevQty = new Decimal(prod.quantity)
-        const newQty = prevQty.plus(item.base_quantity)
-
-        await tx.product.update({
+        const { quantity: newQty } = await tx.product.update({
           where: { id: item.product_id },
           data: {
-            quantity: newQty,
+            quantity: { increment: item.base_quantity },
             ...(item.unit_cost.gt(0) && { cost_price: item.unit_cost }),
           },
+          select: { quantity: true },
         })
-
-        if (resolvedWarehouseId) {
-          const branchStock = await getOrCreateWarehouseStock(tx, resolvedWarehouseId, item.product_id, 0)
-          await tx.warehouseStock.update({
-            where: { id: branchStock.id },
-            data: { quantity: { increment: item.base_quantity } },
-          })
-        }
 
         await tx.inventoryLog.create({
           data: {
             product_id: item.product_id,
-            warehouse_id: resolvedWarehouseId || null,
             change_type: 'RESTOCK',
             unit: item.unit,
             quantity_change: item.base_quantity,
-            previous_quantity: prevQty,
+            previous_quantity: newQty.minus(item.base_quantity),
             new_quantity: newQty,
             user_id,
             notes: `Purchase order #${purchase.purchase_number}`,
@@ -318,51 +273,38 @@ async function createPurchase({
 }
 
 async function receivePurchase(id, userId) {
-  const purchase = await prisma.purchase.findUnique({
-    where: { id },
-    include: { items: true },
-  })
-
-  if (!purchase) throw new NotFoundError('Purchase order not found')
-  if (purchase.status === 'RECEIVED') {
-    throw new ValidationError('Purchase order has already been received')
-  }
-  if (purchase.status === 'CANCELLED') {
-    throw new ValidationError('Cannot receive a cancelled purchase order')
-  }
-
   return prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM "Purchase" WHERE id = ${id} FOR UPDATE`
+    const purchase = await tx.purchase.findUnique({
+      where: { id },
+      include: { items: true },
+    })
+
+    if (!purchase) throw new NotFoundError('Purchase order not found')
+    if (purchase.status === 'RECEIVED') {
+      throw new ValidationError('Purchase order has already been received')
+    }
+    if (purchase.status === 'CANCELLED') {
+      throw new ValidationError('Cannot receive a cancelled purchase order')
+    }
+
     for (const item of purchase.items) {
-      const prod = await tx.product.findUnique({ where: { id: item.product_id } })
-      if (!prod) continue
-
-      const prevQty = new Decimal(prod.quantity)
-      const newQty = prevQty.plus(item.base_quantity)
-
-      await tx.product.update({
+      const { quantity: newQty } = await tx.product.update({
         where: { id: item.product_id },
         data: {
-          quantity: newQty,
+          quantity: { increment: item.base_quantity },
           ...(Number(item.unit_cost) > 0 && { cost_price: item.unit_cost }),
         },
+        select: { quantity: true },
       })
-
-      if (purchase.warehouse_id) {
-        const branchStock = await getOrCreateWarehouseStock(tx, purchase.warehouse_id, item.product_id, 0)
-        await tx.warehouseStock.update({
-          where: { id: branchStock.id },
-          data: { quantity: { increment: item.base_quantity } },
-        })
-      }
 
       await tx.inventoryLog.create({
         data: {
           product_id: item.product_id,
-          warehouse_id: purchase.warehouse_id || null,
           change_type: 'RESTOCK',
           unit: item.unit,
           quantity_change: item.base_quantity,
-          previous_quantity: prevQty,
+          previous_quantity: newQty.minus(item.base_quantity),
           new_quantity: newQty,
           user_id: userId,
           notes: `Purchase order #${purchase.purchase_number} received`,
@@ -385,32 +327,30 @@ async function receivePurchase(id, userId) {
   }, { maxWait: 10000, timeout: 30000 })
 }
 
-async function cancelPurchase(id, userId) {
-  const purchase = await prisma.purchase.findUnique({
-    where: { id },
-    include: { allocations: true },
-  })
+async function cancelPurchase(id) {
+  return prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM "Purchase" WHERE id = ${id} FOR UPDATE`
+    const purchase = await tx.purchase.findUnique({
+      where: { id },
+      include: { allocations: true },
+    })
 
-  if (!purchase) throw new NotFoundError('Purchase order not found')
-  if (purchase.status === 'RECEIVED') {
-    throw new ValidationError('Cannot cancel a purchase order that has already been received')
-  }
-  if (purchase.status === 'CANCELLED') {
-    throw new ValidationError('Purchase order is already cancelled')
-  }
-  if (Number(purchase.amount_paid) > 0 || purchase.allocations.length > 0) {
-    throw new ValidationError('Cannot cancel a purchase order that has recorded payments')
-  }
+    if (!purchase) throw new NotFoundError('Purchase order not found')
+    if (purchase.status === 'RECEIVED') {
+      throw new ValidationError('Cannot cancel a purchase order that has already been received')
+    }
+    if (purchase.status === 'CANCELLED') {
+      throw new ValidationError('Purchase order is already cancelled')
+    }
+    if (Number(purchase.amount_paid) > 0 || purchase.allocations.length > 0) {
+      throw new ValidationError('Cannot cancel a purchase order that has recorded payments')
+    }
 
-  return prisma.purchase.update({
-    where: { id },
-    data: {
-      status: 'CANCELLED',
-    },
-    include: {
-      supplier: true,
-      items: true,
-    },
+    return tx.purchase.update({
+      where: { id },
+      data: { status: 'CANCELLED' },
+      include: { supplier: true, items: true },
+    })
   })
 }
 

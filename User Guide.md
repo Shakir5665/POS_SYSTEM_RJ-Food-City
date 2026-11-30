@@ -135,7 +135,7 @@ To view all products, click **Products** on the left menu.
      - `Count`: for items sold in pieces, bottles, packets, boxes, cans, or pairs.
      - `Weight`: for items sold in grams or kilograms.
      - `Volume`: for items sold in milliliters or liters.
-   - **Initial Stock**: How many you currently have on your shelves or in your warehouse.
+   - **Initial Stock**: How many you currently have in your store.
    - **Low Stock Alert**: Enter a number (like `5`). When stock drops to 5, NexTill will alert you to restock.
 3. Click **Save Product**.
 

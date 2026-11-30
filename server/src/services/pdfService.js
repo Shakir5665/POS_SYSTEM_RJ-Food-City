@@ -98,7 +98,6 @@ async function generateInvoicePdf(saleId, format = 'a4') {
     include: {
       user: { select: { id: true, username: true, full_name: true } },
       customer: { select: { id: true, name: true, phone: true, email: true, address: true } },
-      warehouse: { select: { id: true, code: true, name: true } },
       sale_items: {
         include: {
           product: { select: { id: true, name: true, sku: true, base_unit: true, pricing_unit: true, unit_category: true } },
@@ -181,7 +180,6 @@ async function generateInvoicePdf(saleId, format = 'a4') {
     doc.fontSize(9).font(fontBold).fillColor('#1F2937').text('TRANSACTION DETAILS:', rightColX, colY)
     doc.font(fontRegular).fontSize(8).fillColor('#4B5563')
     doc.text(`Cashier: ${sale.user?.full_name || sale.user?.username || '—'}`, rightColX)
-    if (sale.warehouse) doc.text(`Warehouse: ${sale.warehouse.name}`, rightColX)
     doc.text(`Payment Method: ${sale.payment_method}`, rightColX)
 
     doc.moveDown(1.2)
@@ -366,7 +364,6 @@ async function generateCreditNotePdf(returnId) {
     include: {
       sale: { select: { id: true, transaction_id: true, sale_date: true, total_amount: true, created_at: true } },
       customer: { select: { id: true, name: true, phone: true, email: true, address: true } },
-      warehouse: { select: { id: true, code: true, name: true } },
       user: { select: { id: true, username: true, full_name: true } },
       items: {
         include: {
@@ -437,7 +434,6 @@ async function generateCreditNotePdf(returnId) {
     doc.fontSize(9).font('Helvetica-Bold').fillColor('#1F2937').text('RETURN INFORMATION:', rightColX, colY)
     doc.font('Helvetica').fontSize(8).fillColor('#4B5563')
     doc.text(`Processed By: ${sr.user?.full_name || sr.user?.username || '—'}`, rightColX)
-    if (sr.warehouse) doc.text(`Warehouse: ${sr.warehouse.name}`, rightColX)
     doc.text(`Refund Method: ${sr.refund_method}`, rightColX)
     doc.text(`Reason: ${sr.reason}`, rightColX)
 

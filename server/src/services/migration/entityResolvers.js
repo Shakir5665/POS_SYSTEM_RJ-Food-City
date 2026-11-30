@@ -4,7 +4,7 @@
  * Entity Resolvers for Legacy POS Migration
  *
  * Resolves legacy numeric IDs and entity names to NexTill UUIDs,
- * enforcing DEC-001 (Warehouse), DEC-002 (Product Identity),
+ * enforcing DEC-002 (Product Identity),
  * DEC-003 (Customer/Supplier), DEC-005 (Unit Normalization),
  * and DEC-011 (Migration User).
  */
@@ -64,69 +64,6 @@ async function resolveMigrationUser(tx = prisma, options = {}) {
   }
 
   return user
-}
-
-/**
- * Resolves the target warehouse for legacy transactions (DEC-001).
- * Maps legacy warehouse_id = 1 to the default warehouse (WH-001 / Main Warehouse).
- */
-async function resolveWarehouse(legacyWarehouseId, tx = prisma, options = {}) {
-  // Check LegacyIdMap first
-  if (legacyWarehouseId !== undefined && legacyWarehouseId !== null) {
-    const existingMap = await tx.legacyIdMap.findUnique({
-      where: {
-        source_system_entity_type_legacy_id: {
-          source_system: SOURCE_SYSTEM,
-          entity_type: 'Warehouse',
-          legacy_id: String(legacyWarehouseId),
-        },
-      },
-    })
-    if (existingMap) {
-      const wh = await tx.warehouse.findUnique({ where: { id: existingMap.nextill_id } })
-      if (wh) return wh
-    }
-  }
-
-  // Fallback to active default warehouse
-  let warehouse = await tx.warehouse.findFirst({
-    where: { is_default: true, is_active: true },
-  })
-
-  if (!warehouse) {
-    warehouse = await tx.warehouse.findFirst({
-      where: { is_active: true },
-      orderBy: { created_at: 'asc' },
-    })
-  }
-
-  if (!warehouse) {
-    throw new Error('No active warehouse found in database. Run seed-phase2.js first.')
-  }
-
-  // Record mapping if legacy ID was supplied and NOT in dry-run mode
-  if (!options.dryRun && legacyWarehouseId !== undefined && legacyWarehouseId !== null) {
-    await tx.legacyIdMap.upsert({
-      where: {
-        source_system_entity_type_legacy_id: {
-          source_system: SOURCE_SYSTEM,
-          entity_type: 'Warehouse',
-          legacy_id: String(legacyWarehouseId),
-        },
-      },
-      update: { nextill_id: warehouse.id },
-      create: {
-        source_system: SOURCE_SYSTEM,
-        entity_type: 'Warehouse',
-        legacy_id: String(legacyWarehouseId),
-        target_model: 'Warehouse',
-        nextill_id: warehouse.id,
-        metadata: { warehouse_code: warehouse.code, warehouse_name: warehouse.name },
-      },
-    })
-  }
-
-  return warehouse
 }
 
 /**
@@ -298,7 +235,6 @@ module.exports = {
   SOURCE_SYSTEM,
   normalizeUnit,
   resolveMigrationUser,
-  resolveWarehouse,
   resolveProduct,
   resolveCustomer,
   resolveSupplier,

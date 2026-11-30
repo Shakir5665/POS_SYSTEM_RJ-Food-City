@@ -25,7 +25,7 @@
    - [4.7 Inventory Tracking & Stock Movement Audit](#47-inventory-tracking--stock-movement-audit)
    - [4.8 Financial Accounting: Expenses, Fixed Assets & Owner Equity](#48-financial-accounting-expenses-fixed-assets--owner-equity)
    - [4.9 Application Configuration](#49-application-configuration)
-   - [4.10 Multi-Warehouse Architecture & Stock Adjustments](#410-multi-warehouse-architecture--stock-adjustments)
+   - [4.10 Stock Adjustments](#410-stock-adjustments)
    - [4.11 Returns Management & Reverse Logistics](#411-returns-management--reverse-logistics)
    - [4.12 Legacy POS Migration Engine & Reconciliation Tracking](#412-legacy-pos-migration-engine--reconciliation-tracking)
 5. [Complete Table Dictionary & Field Specifications](#5-complete-table-dictionary--field-specifications)
@@ -54,7 +54,6 @@
    - [5.23 LegacyIdMap](#523-legacyidmap)
    - [5.24 MigrationBatch](#524-migrationbatch)
    - [5.25 MigrationIssue](#525-migrationissue)
-   - [5.26 Warehouse](#526-warehouse)
    - [5.27 StockAdjustment](#527-stockadjustment)
    - [5.28 StockAdjustmentItem](#528-stockadjustmentitem)
    - [5.29 SalesReturn](#529-salesreturn)
@@ -69,7 +68,7 @@
 
 ## 1. Architectural Overview
 
-The NexTill POS database architecture is engineered for high-concurrency retail operations, multi-warehouse inventory management, fractional quantity measurement, double-entry financial reconciliation, reverse logistics, and lossless legacy system data migration.
+The NexTill POS database architecture is engineered for high-concurrency retail operations, single-store inventory management, fractional quantity measurement, double-entry financial reconciliation, reverse logistics, and lossless legacy system data migration.
 
 ```
        +-----------------------------------------------------------------------+
@@ -77,9 +76,9 @@ The NexTill POS database architecture is engineered for high-concurrency retail 
        +-----------------------------------------------------------------------+
             |                        |                       |              |
             v                        v                       v              v
- [ Sales & Billing ]      [ Inventory & Warehouses ] [ Finance & AP/AR ] [ Migration & Audit ]
+ [ Sales & Billing ]      [ Inventory              ] [ Finance & AP/AR ] [ Migration & Audit ]
   - Cash / Card / MoMo     - Decimal(14,3) Precision  - Customer AR Ledger- Excel Ingestion Engine
-  - Paystack Gateway       - Multi-Warehouse Routing  - Supplier AP Ledger- Legacy ID Preserving
+  - Paystack Gateway       - Stock Audit History      - Supplier AP Ledger- Legacy ID Preserving
   - Sales & Purchase Return- Stock Adjustments Audit  - Operating Expenses- Migration Batches/Issues
   - Historical Snapshots   - Immutable Inventory Log  - Assets & Equity   - Rollback Capable
 ```
@@ -89,7 +88,7 @@ The NexTill POS database architecture is engineered for high-concurrency retail 
 - **Audit Immutability**: Historical financial records snapshot pricing, cost, product metadata, and SKU at the exact moment of sale, purchase, or return. Catalog edits never distort past financial statements.
 - **Fractional Unit Support**: All inventory quantities use `Decimal(14, 3)`, facilitating precision sales by piece, weight (kg/g), or volume (L/ml).
 - **Accounts Receivable & Payable via Allocation Tables**: Credit sales and bulk/installment payments are linked via dedicated junction allocation records (`CustomerPaymentAllocation` and `SupplierPaymentAllocation`), ensuring FIFO or targeted invoice balance tracking.
-- **Multi-Warehouse Routing & Stock Auditing**: Inventory transactions link to physical warehouses with a system default fallback (`is_default = true`). Stock variations outside sales/purchases flow through audited `StockAdjustment` records.
+- **Stock Auditing**: Product quantities update through audited sales, receiving, returns, and stock adjustments.
 - **Bidirectional Reverse Logistics**: Complete lifecycle tracking for returns (`SalesReturn`, `SalesReturnItem` and `PurchaseReturn`, `PurchaseReturnItem`) with idempotency guarantees and restocking disposition controls.
 - **Lossless Legacy Migration Engine**: Dedicated migration tracking models (`LegacyIdMap`, `MigrationBatch`, `MigrationIssue`) preserve original system identifiers, track data provenance, and record reconciliation discrepancies without polluting operational tables.
 
@@ -110,13 +109,6 @@ erDiagram
     User ||--o{ StockAdjustment : "executes"
     User ||--o{ SalesReturn : "authorizes"
     User ||--o{ PurchaseReturn : "initiates"
-
-    Warehouse ||--o{ Sale : "fulfills"
-    Warehouse ||--o{ Purchase : "receives_into"
-    Warehouse ||--o{ InventoryLog : "tracks_location"
-    Warehouse ||--o{ StockAdjustment : "adjusts_at"
-    Warehouse ||--o{ SalesReturn : "restocks_into"
-    Warehouse ||--o{ PurchaseReturn : "returns_from"
 
     Category ||--o{ Product : "categorizes"
 
@@ -191,7 +183,7 @@ erDiagram
 - **`Product`**: Central item master. Supports multi-tier retail pricing (`price`, `usual_price`, `our_price`, `wholesale_price`), cost accounting (`cost_price`), multi-unit classifications (`COUNT`, `WEIGHT`, `VOLUME`), barcode scanning, low-stock alerts (`low_stock_threshold`), and soft-deletion (`is_active = false`).
 
 ### 4.3 Point of Sale (POS) & Customer Billing
-- **`Sale`**: Master checkout record containing invoice number (`transaction_id`), cashier link, customer link, warehouse link (`warehouse_id`), operational sale date (`sale_date`), legacy migration provenance (`is_legacy_import`), subtotal, discounts, tax, amounts paid/due, and loyalty points awarded.
+- **`Sale`**: Master checkout record containing invoice number (`transaction_id`), cashier link, customer link, operational sale date (`sale_date`), legacy migration provenance (`is_legacy_import`), subtotal, discounts, tax, amounts paid/due, and loyalty points awarded.
 - **`SaleItem`**: Individual invoice line item. Takes an immutable snapshot of item prices (`unit_price`, `unit_cost_snapshot`, `cost_price_snapshot`, `usual_price_snapshot`, `our_price_snapshot`, `predefined_discount_applied`, `wholesale_price_snapshot`), base quantities, and units.
 - **`Payment`**: Multi-tender cash register records. Captures exact cash tender, change given, and external reference tokens.
 
@@ -205,13 +197,13 @@ erDiagram
 
 ### 4.6 Procurement, Suppliers & Accounts Payable (AP)
 - **`Supplier`**: Vendor master data including contact person, business details, credit terms, and active status.
-- **`Purchase`**: Purchase Order (PO) tracking incoming vendor shipments, receiving warehouse (`warehouse_id`), operational purchase date (`purchase_date`), legacy migration provenance (`is_legacy_import`), total invoice amounts, and payable balances.
+- **`Purchase`**: Purchase Order (PO) tracking incoming vendor shipments, operational purchase date (`purchase_date`), legacy migration provenance (`is_legacy_import`), total invoice amounts, and payable balances.
 - **`PurchaseItem`**: Purchase invoice lines capturing product unit costs, quantities, and units at time of arrival.
 - **`SupplierPayment`**: Outgoing payments made to suppliers for inventory restocks.
 - **`SupplierPaymentAllocation`**: Maps outgoing supplier payments directly against open `Purchase` invoices.
 
 ### 4.7 Inventory Tracking & Stock Movement Audit
-- **`InventoryLog`**: Immutable audit ledger recording every stock variation. Captures `previous_quantity`, `quantity_change`, `new_quantity`, the cashier/manager responsible, physical warehouse (`warehouse_id`), and operational reason (`SALE`, `RESTOCK`, `ADJUSTMENT`, `RETURN`).
+- **`InventoryLog`**: Immutable audit ledger recording every stock variation. Captures `previous_quantity`, `quantity_change`, `new_quantity`, the cashier/manager responsible, and operational reason (`SALE`, `RESTOCK`, `ADJUSTMENT`, `RETURN`).
 
 ### 4.8 Financial Accounting: Expenses, Fixed Assets & Owner Equity
 - **`ExpenseCategory`**: Operating expenditure classification (e.g., Utilities, Rent, Salaries, Marketing).
@@ -222,9 +214,8 @@ erDiagram
 ### 4.9 Application Configuration
 - **`Settings`**: Dynamic system configuration key-value storage (e.g., store name, tax rates, receipt headers, currency formatting, loyalty conversion rate).
 
-### 4.10 Multi-Warehouse Architecture & Stock Adjustments
-- **`Warehouse`**: Physical locations and storage branches. Supports a designated default warehouse (`is_default = true`) for automatic fallback routing during checkouts and restocks.
-- **`StockAdjustment`**: Administrative batch stock adjustments capturing adjustment date, executing user, target warehouse, and operational justifications.
+### 4.10 Stock Adjustments
+- **`StockAdjustment`**: Administrative batch stock adjustments capturing adjustment date, executing user, and operational justifications.
 - **`StockAdjustmentItem`**: Individual item-level stock modifications (`quantity_change`), preserving legacy adjustment method codes (`method_type`) and adjustment reasons.
 
 ### 4.11 Returns Management & Reverse Logistics
@@ -326,7 +317,6 @@ Sales transaction header.
 | `transaction_id` | `String` | Unique, Indexed | Formatted receipt ID (`TXN-YYYYMMDD-NNNN`) |
 | `user_id` | `String` | FK → `User.id` | Cashier who handled the sale |
 | `customer_id` | `String` | FK → `Customer.id`, Nullable | Linked customer (`onDelete: SetNull`) |
-| `warehouse_id` | `String` | FK → `Warehouse.id`, Nullable | Warehouse fulfilling the order |
 | `subtotal` | `Decimal(10,2)` | Not Null | Net sum before discount and tax |
 | `discount_amount`| `Decimal(10,2)` | Default: `0.00` | Cart-level discount applied |
 | `tax_amount` | `Decimal(10,2)` | Default: `0.00` | Total tax applied |
@@ -437,7 +427,6 @@ Audit log of every stock alteration.
 | `previous_quantity` | `Decimal(14,3)` | Not Null | Balance prior to modification |
 | `new_quantity` | `Decimal(14,3)` | Not Null | Resulting balance |
 | `user_id` | `String` | FK → `User.id` | User accountable for the change |
-| `warehouse_id` | `String` | FK → `Warehouse.id`, Nullable, Indexed | Warehouse where inventory changed |
 | `notes` | `String` | Nullable | Reason for stock adjustment |
 | `created_at` | `DateTime` | Default: `now()` | Timestamp of adjustment |
 | `updated_at` | `DateTime` | Auto-update | Timestamp of last modification |
@@ -471,7 +460,7 @@ Key-value application runtime configuration.
 | `created_at` | `DateTime` | Default: `now()` | Timestamp of creation |
 | `updated_at` | `DateTime` | Auto-update | Timestamp of last modification |
 
-*Standard Keys*: `store_name`, `store_address`, `store_phone`, `currency_symbol`, `tax_rate`, `loyalty_points_rate`, `receipt_footer`, `default_warehouse_code`.
+*Standard Keys*: `store_name`, `store_address`, `store_phone`, `currency_symbol`, `tax_rate`, `loyalty_points_rate`, `receipt_footer`.
 
 ---
 
@@ -504,7 +493,7 @@ Vendor and creditor directory.
 | `name` | `String` | Indexed, Not Null | Vendor business name |
 | `phone` | `String` | Indexed, Nullable | Contact phone number |
 | `email` | `String` | Nullable | Contact email address |
-| `address` | `String` | Nullable | Warehouse or office physical address |
+| `address` | `String` | Nullable | Supplier address |
 | `contact_person` | `String` | Nullable | Sales representative / Account manager |
 | `notes` | `String` | Nullable | Terms of credit or remarks |
 | `is_active` | `Boolean` | Default: `true` | Soft-deactivation toggle |
@@ -522,7 +511,6 @@ Purchase order and inventory receiving record.
 | `purchase_number`| `String` | Unique, Indexed | Formal order tracking code (`PO-YYYYMMDD-NNNN`) |
 | `supplier_id` | `String` | FK → `Supplier.id`, Indexed | Vendor supplier (`onDelete: Restrict`) |
 | `user_id` | `String` | FK → `User.id` | Staff member receiving goods |
-| `warehouse_id` | `String` | FK → `Warehouse.id`, Nullable, Indexed | Target destination warehouse |
 | `status` | `PurchaseStatus` | Default: `ORDERED` | `ORDERED`, `RECEIVED`, or `CANCELLED` |
 | `payment_status` | `PaymentStatus` | Default: `PENDING` | `PENDING`, `PARTIALLY_PAID`, `COMPLETED` |
 | `subtotal` | `Decimal(10,2)` | Default: `0.00` | Net purchase cost |
@@ -635,7 +623,7 @@ Fixed capital assets tracking.
 | `acquisition_date`| `DateTime` | Default: `now()` | Date acquired |
 | `current_value` | `Decimal(10,2)` | Not Null | Current amortized book value |
 | `status` | `AssetStatus` | Indexed, Default: `ACTIVE` | `ACTIVE`, `IN_REPAIR`, `DISPOSED`, `DEPRECIATED` |
-| `location` | `String` | Nullable | Physical location in branch |
+| `location` | `String` | Nullable | Physical asset location |
 | `notes` | `String` | Nullable | Warranty or maintenance details |
 | `created_at` | `DateTime` | Default: `now()` | Record creation timestamp |
 | `updated_at` | `DateTime` | Auto-update | Timestamp of last modification |
@@ -722,22 +710,6 @@ Granular validation anomalies, unmapped references, and non-blocking warnings du
 
 ---
 
-### 5.26 `Warehouse`
-Physical inventory stocking locations and branches.
-
-| Column | Type | Constraints | Description / Default |
-|---|---|---|---|
-| `id` | `String` | PK, UUID | Unique warehouse identifier |
-| `code` | `String` | Unique, Not Null | Short warehouse code (e.g. `MAIN`, `ACCRA-01`) |
-| `name` | `String` | Unique, Not Null | Warehouse name |
-| `address` | `String` | Nullable | Physical address |
-| `is_active` | `Boolean` | Default: `true` | Soft-deactivation toggle |
-| `is_default` | `Boolean` | Indexed, Default: `false` | System-wide fallback warehouse flag |
-| `created_at` | `DateTime` | Default: `now()` | Record creation timestamp |
-| `updated_at` | `DateTime` | Auto-update | Timestamp of last modification |
-
----
-
 ### 5.27 `StockAdjustment`
 Administrative stock reconciliation document.
 
@@ -746,7 +718,6 @@ Administrative stock reconciliation document.
 | `id` | `String` | PK, UUID | Unique adjustment identifier |
 | `adjustment_number`| `String`| Unique, Nullable | Tracking identifier (`ADJ-YYYYMMDD-NNNN`) |
 | `adjustment_date` | `DateTime` | Indexed, Not Null | Date stock adjustment took place |
-| `warehouse_id` | `String` | FK → `Warehouse.id`, Nullable, Indexed | Warehouse where stock was verified |
 | `user_id` | `String` | FK → `User.id` | Staff member responsible for count |
 | `reason` | `String` | Nullable | Operational reason (e.g. Shrinkage, Cycle Count) |
 | `notes` | `String` | Nullable | Additional explanatory remarks |
@@ -782,7 +753,6 @@ Customer return and credit note header.
 | `sale_id` | `String` | FK → `Sale.id`, Indexed | Original sale referenced (`onDelete: Restrict`) |
 | `customer_id` | `String` | FK → `Customer.id`, Nullable, Indexed | Returning customer (`onDelete: SetNull`) |
 | `user_id` | `String` | FK → `User.id` | Cashier/Manager handling the return |
-| `warehouse_id` | `String` | FK → `Warehouse.id`, Nullable, Indexed | Receiving warehouse for restocked goods |
 | `return_date` | `DateTime` | Indexed, Default: `now()` | Return transaction timestamp |
 | `reason` | `String` | Not Null | Operational reason for return |
 | `refund_status` | `String` | Default: `"COMPLETED"` | `COMPLETED`, `PENDING`, `FAILED` |
@@ -828,7 +798,6 @@ Procurement return to vendor (debit note header).
 | `purchase_id` | `String` | FK → `Purchase.id`, Indexed | Referenced purchase order (`onDelete: Restrict`) |
 | `supplier_id` | `String` | FK → `Supplier.id`, Indexed | Target vendor (`onDelete: Restrict`) |
 | `user_id` | `String` | FK → `User.id` | Manager authorizing procurement return |
-| `warehouse_id` | `String` | FK → `Warehouse.id`, Nullable, Indexed | Origin warehouse shipping returned goods |
 | `return_date` | `DateTime` | Indexed, Default: `now()` | Timestamp of return |
 | `reason` | `String` | Not Null | Reason for vendor return |
 | `settlement_status`| `String` | Default: `"PENDING"` | `PENDING`, `COMPLETED`, `CREDITED` |
@@ -869,7 +838,6 @@ Item lines within a vendor purchase return.
 | `Category` | `Product` | `category_id` | `SetNull` | Preserves products in catalogue if a category is deleted. |
 | `User` | `Sale` | `user_id` | `Restrict` | Prevents deleting cashiers who have registered sales. |
 | `Customer` | `Sale` | `customer_id` | `SetNull` | Retains sales historical records if a customer profile is removed. |
-| `Warehouse` | `Sale` | `warehouse_id` | `SetNull` | Retains historical sales even if a physical warehouse is deactivated. |
 | `Sale` | `SaleItem` | `sale_id` | `Cascade` | Deleting/rolling back an unconfirmed sale cascades to its line items. |
 | `Product` | `SaleItem` | `product_id` | `Restrict` | Hard-deleting a product that has been sold is strictly forbidden. |
 | `Sale` | `Payment` | `sale_id` | `Cascade` | Payment tender rows are children of the sale checkout session. |
@@ -877,31 +845,26 @@ Item lines within a vendor purchase return.
 | `CustomerPayment` | `CustomerPaymentAllocation` | `customer_payment_id` | `Cascade` | Deleting a payment deletes its distribution allocations. |
 | `Sale` | `CustomerPaymentAllocation` | `sale_id` | `Cascade` | Removing a credit sale clears its allocation links. |
 | `Product` | `InventoryLog` | `product_id` | `Restrict` | Protects stock movement audit trail from accidental catalog deletion. |
-| `Warehouse` | `InventoryLog` | `warehouse_id` | `SetNull` | Preserves inventory log audit history if a warehouse record is deleted. |
 | `User` | `AuthLog` | `user_id` | `SetNull` | Retains login security logs even if user accounts are purged. |
 | `Sale` | `PaystackPayment` | `sale_id` | `SetNull` | Preserves financial webhook transactions if a POS order is cancelled. |
 | `Supplier` | `Purchase` | `supplier_id` | `Restrict` | Suppliers with recorded purchase orders cannot be hard-deleted. |
-| `Warehouse` | `Purchase` | `warehouse_id` | `SetNull` | Preserves purchase order history if a destination warehouse is archived. |
 | `Purchase` | `PurchaseItem` | `purchase_id` | `Cascade` | Deleting a draft purchase order cascades to its line items. |
 | `Product` | `PurchaseItem` | `product_id` | `Restrict` | Protects purchase history for active products. |
 | `Supplier` | `SupplierPayment` | `supplier_id` | `Cascade` | Cascades vendor payments upon supplier removal. |
 | `SupplierPayment` | `SupplierPaymentAllocation` | `supplier_payment_id` | `Cascade` | Allocation lines depend directly on parent payment. |
 | `Purchase` | `SupplierPaymentAllocation` | `purchase_id` | `Cascade` | Allocation lines clear if a purchase order is voided. |
 | `ExpenseCategory` | `Expense` | `category_id` | `Restrict` | Forbids deletion of expense categories with existing expense transactions. |
-| `Warehouse` | `StockAdjustment` | `warehouse_id` | `SetNull` | Preserves adjustment documents if a warehouse is removed. |
 | `User` | `StockAdjustment` | `user_id` | `Restrict` | Prevents removing users accountable for inventory adjustments. |
 | `StockAdjustment` | `StockAdjustmentItem` | `adjustment_id` | `Cascade` | Deleting a stock adjustment removes its associated items. |
 | `Product` | `StockAdjustmentItem` | `product_id` | `Restrict` | Forbids deleting products linked to adjustment history. |
 | `Sale` | `SalesReturn` | `sale_id` | `Restrict` | A sale with an approved customer return cannot be deleted. |
 | `Customer` | `SalesReturn` | `customer_id` | `SetNull` | Preserves return audit record if customer profile is removed. |
 | `User` | `SalesReturn` | `user_id` | `Restrict` | Prevents removing staff members who authorized returns. |
-| `Warehouse` | `SalesReturn` | `warehouse_id` | `SetNull` | Preserves returns history if warehouse is deactivated. |
 | `SalesReturn` | `SalesReturnItem` | `sales_return_id` | `Cascade` | Deleting a return record cascades to its line items. |
 | `SaleItem` | `SalesReturnItem` | `sale_item_id` | `Restrict` | Forbids removing sold line items linked to return credits. |
 | `Product` | `SalesReturnItem` | `product_id` | `Restrict` | Protects products linked to historical return lines. |
 | `Purchase` | `PurchaseReturn` | `purchase_id` | `Restrict` | Purchase orders with active vendor returns cannot be deleted. |
 | `Supplier` | `PurchaseReturn` | `supplier_id` | `Restrict` | Vendors with active return claims cannot be hard-deleted. |
-| `Warehouse` | `PurchaseReturn` | `warehouse_id` | `SetNull` | Preserves return history if warehouse is deactivated. |
 | `PurchaseReturn` | `PurchaseReturnItem` | `purchase_return_id` | `Cascade` | Deleting a vendor return cascades to its line items. |
 | `PurchaseItem` | `PurchaseReturnItem` | `purchase_item_id` | `Restrict` | Protects purchase order lines associated with debit notes. |
 | `Product` | `PurchaseReturnItem` | `product_id` | `Restrict` | Protects catalog products associated with debit notes. |
@@ -931,11 +894,11 @@ Credit sales (`PaymentMethod.CREDIT`) leave an open balance (`balance_due > 0`, 
 ### 7.4 Atomic Checkout Transactions (`$transaction`)
 The checkout flow must never leave the database in an inconsistent state. A single Prisma interactive transaction guarantees:
 1. Verification of inventory levels.
-2. Creation of the `Sale` record with `warehouse_id`.
+2. Creation of the `Sale` record.
 3. Creation of all `SaleItem` records with price snapshots.
 4. Creation of tender `Payment` records.
 5. Deduction of `Product.quantity`.
-6. Insertion of `InventoryLog` audit entries linked to the fulfilling warehouse.
+6. Insertion of `InventoryLog` audit entries.
 7. Increment of `Customer.loyalty_points`.
 *If any validation or network call fails, the entire transaction rolls back completely.*
 
@@ -946,11 +909,9 @@ The `User` table features an internal lock mechanism:
 - Successful login resets `failed_login_attempts = 0` and clears `locked_until`.
 - System administrators can manually unlock locked users via dedicated endpoints.
 
-### 7.6 Multi-Warehouse Routing & Default Warehouse Logic
-All stock movements support multi-location routing:
-- `Warehouse` defines physical inventory depots, with exactly one warehouse designated as `is_default = true`.
-- If an operational transaction (sale, purchase, or adjustment) does not specify a target warehouse, the application automatically queries and resolves the default warehouse (`WHERE is_default = true`).
-- Inventory logs track location at the warehouse level (`InventoryLog.warehouse_id`).
+### 7.6 Single-Store Inventory
+
+Store-wide stock uses the Product.quantity balance in each product?s base unit. Stock operations update this balance and their inventory audit entries in the same transaction. Historical transaction imports preserve business dates and recorded quantities without replaying stock movements.
 
 ### 7.7 Transactional Stock Adjustments & Dual Inventory Auditing
 Physical stock takes and inventory corrections flow through `StockAdjustment`:
@@ -982,24 +943,23 @@ To maintain sub-10ms response times in busy point-of-sale environments, explicit
 |---|---|---|
 | `Product` | `barcode` (Unique), `sku` (Unique) | Rapid hardware barcode scanner lookups during checkout. |
 | `Customer` | `phone` (Unique) | Fast cashier lookup by mobile number on the POS screen. |
-| `Sale` | `transaction_id` (Unique), `created_at`, `sale_date`, `warehouse_id` | Rapid receipt retrieval, warehouse sales filtering, and date-range P&L reporting. |
+| `Sale` | `transaction_id` (Unique), `created_at`, `sale_date` | Rapid receipt retrieval, business date filtering, and date-range P&L reporting. |
 | `SaleItem` | `sale_id`, `product_id` | High-speed checkout line joins and product velocity reporting. |
 | `CustomerPayment` | `customer_id`, `created_at` | Customer statement generation and AR reconciliation. |
 | `CustomerPaymentAllocation` | `customer_payment_id`, `sale_id` | Join acceleration during invoice settlement calculations. |
-| `Purchase` | `purchase_number` (Unique), `supplier_id`, `created_at`, `purchase_date`, `warehouse_id` | PO lookups, warehouse procurement filtering, and AP aging reports. |
+| `Purchase` | `purchase_number` (Unique), `supplier_id`, `created_at`, `purchase_date` | PO lookups, purchase date filtering, and AP aging reports. |
 | `PurchaseItem` | `purchase_id`, `product_id` | Line item aggregation and product purchase history lookups. |
 | `SupplierPayment` | `supplier_id`, `created_at` | Supplier statement and ledger queries. |
 | `SupplierPaymentAllocation` | `supplier_payment_id`, `purchase_id` | Allocation joins for supplier payment reconciliations. |
 | `Expense` | `category_id`, `expense_date`, `created_at` | Monthly income statement (P&L) aggregation. |
 | `BusinessAsset` | `category`, `status` | Balance sheet fixed asset depreciation schedules. |
 | `OwnerTransaction` | `type`, `transaction_date` | Equity statement generation. |
-| `Warehouse` | `code` (Unique), `name` (Unique), `is_default` | Instant default warehouse resolution and branch lookups. |
-| `InventoryLog` | `product_id`, `warehouse_id`, `created_at` | Rapid stock card generation and location-based audit queries. |
-| `StockAdjustment` | `adjustment_number` (Unique), `adjustment_date`, `warehouse_id` | Audit tracking of manual stock reconciliations. |
+| `InventoryLog` | `product_id`, `created_at` | Rapid stock card generation and stock audit queries. |
+| `StockAdjustment` | `adjustment_number` (Unique), `adjustment_date` | Audit tracking of manual stock reconciliations. |
 | `StockAdjustmentItem` | `adjustment_id`, `product_id` | Rapid line item lookups during inventory variance checks. |
-| `SalesReturn` | `return_number` (Unique), `idempotency_key` (Unique), `sale_id`, `customer_id`, `return_date`, `warehouse_id` | Idempotent return lookups, customer credit note history, and returns reporting. |
+| `SalesReturn` | `return_number` (Unique), `idempotency_key` (Unique), `sale_id`, `customer_id`, `return_date` | Idempotent return lookups, customer credit note history, and returns reporting. |
 | `SalesReturnItem` | `sales_return_id`, `sale_item_id`, `product_id` | Fast join on credit note details and product return tracking. |
-| `PurchaseReturn` | `return_number` (Unique), `idempotency_key` (Unique), `purchase_id`, `supplier_id`, `return_date`, `warehouse_id` | Vendor debit note queries, supplier reconciliation, and warehouse return audits. |
+| `PurchaseReturn` | `return_number` (Unique), `idempotency_key` (Unique), `purchase_id`, `supplier_id`, `return_date` | Vendor debit note queries, supplier reconciliation, and vendor return audits. |
 | `PurchaseReturnItem`| `purchase_return_id`, `purchase_item_id`, `product_id` | Item-level procurement return audits and supplier cost matching. |
 | `LegacyIdMap` | `(source_system, entity_type, legacy_id)` (Unique), `(entity_type, nextill_id)`, `(target_model, nextill_id)`, `batch_id` | Instant `O(1)` legacy ID resolution across migration batches. |
 | `MigrationBatch` | `batch_number` (Unique), `entity_type`, `status` | Migration status monitoring and batch execution tracking. |

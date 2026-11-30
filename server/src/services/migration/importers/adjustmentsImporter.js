@@ -12,18 +12,17 @@
  */
 
 const { SOURCE_SYSTEM, resolveProduct, normalizeUnit } = require('../entityResolvers')
-const { recordHistoricalAdjustment } = require('../../stockAdjustmentService')
 
 /**
  * Import a historical legacy stock adjustment header with items.
  *
  * @param {Object} adjData - Source legacy adjustment record
- * @param {Object} context - Execution context { batchId, migrationUser, warehouse, dryRun, issues }
+ * @param {Object} context - Execution context { batchId, migrationUser, dryRun, issues }
  * @param {Object} tx - Active Prisma transaction client
  * @returns {Promise<Object>} Import result summary
  */
 async function importAdjustment(adjData, context, tx) {
-  const { batchId, migrationUser, warehouse, dryRun, issues } = context
+  const { batchId, migrationUser, dryRun, issues } = context
   const legacyAdjIdStr = String(adjData.legacy_id)
 
   // 1. Idempotency Check
@@ -75,7 +74,6 @@ async function importAdjustment(adjData, context, tx) {
   const adjustmentPayload = {
     adjustment_number: `LEGACY-ADJ-${adjData.legacy_id}`,
     adjustment_date: new Date(adjData.adjustment_date || Date.now()),
-    warehouse_id: warehouse.id,
     user_id: migrationUser.id,
     reason: adjData.reason || 'PHYSICAL_COUNT',
     notes: adjData.notes || `Legacy POS Stock Adjustment #${adjData.legacy_id}`,
@@ -98,7 +96,6 @@ async function importAdjustment(adjData, context, tx) {
     data: {
       adjustment_number: adjustmentPayload.adjustment_number,
       adjustment_date: adjustmentPayload.adjustment_date,
-      warehouse_id: adjustmentPayload.warehouse_id,
       user_id: adjustmentPayload.user_id,
       reason: adjustmentPayload.reason,
       notes: adjustmentPayload.notes,

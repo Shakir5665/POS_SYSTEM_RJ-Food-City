@@ -13,7 +13,6 @@ describe('Phase 6: Full System Integration, Security Audit & Reconciliation Suit
   let adminUser
   let managerUser
   let cashierUser
-  let testWarehouse
   let testCategory
   let testSupplier
   let testCustomer
@@ -88,7 +87,7 @@ describe('Phase 6: Full System Integration, Security Audit & Reconciliation Suit
       })
     }
 
-    // Delete categories, suppliers, customers, warehouses
+    // Delete categories, suppliers, and customers
     await prisma.category.deleteMany({
       where: { name: 'Category Phase 6 Integration' },
     })
@@ -97,9 +96,6 @@ describe('Phase 6: Full System Integration, Security Audit & Reconciliation Suit
     })
     await prisma.customer.deleteMany({
       where: { name: 'Customer Phase 6 Integration' },
-    })
-    await prisma.warehouse.deleteMany({
-      where: { code: 'WH-P6-INT' },
     })
 
     // Delete auth logs, inventory logs for test users, and users
@@ -171,15 +167,6 @@ describe('Phase 6: Full System Integration, Security Audit & Reconciliation Suit
       .send({ username: 'p6_csh_user', password: 'P6SecurePass123!' })
     cashierToken = cashierLogin.body.data.accessToken
 
-    testWarehouse = await prisma.warehouse.create({
-      data: {
-        code: 'WH-P6-INT',
-        name: 'Phase 6 Integration Warehouse',
-        address: '400 Integration Way, Colombo 03',
-        is_default: false,
-        is_active: true,
-      },
-    })
 
     testCategory = await prisma.category.create({
       data: {
@@ -248,7 +235,6 @@ describe('Phase 6: Full System Integration, Security Audit & Reconciliation Suit
         .set('Authorization', `Bearer ${cashierToken}`)
         .send({
           customer_id: testCustomer.id,
-          warehouse_id: testWarehouse.id,
           items: [
             {
               product_id: testProduct1.id,
@@ -268,7 +254,6 @@ describe('Phase 6: Full System Integration, Security Audit & Reconciliation Suit
       expect(sale.transaction_id).toBeDefined()
       expect(Number(sale.total_amount)).toBe(1250.0)
       expect(sale.payment_status).toBe('COMPLETED')
-      expect(sale.warehouse_id).toBe(testWarehouse.id)
 
       // Verify stock deduction
       const updatedProduct = await prisma.product.findUnique({ where: { id: testProduct1.id } })
@@ -297,7 +282,6 @@ describe('Phase 6: Full System Integration, Security Audit & Reconciliation Suit
         .set('Authorization', `Bearer ${cashierToken}`)
         .send({
           customer_id: testCustomer.id,
-          warehouse_id: testWarehouse.id,
           items: [
             { product_id: testProduct1.id, quantity: 2 },
             { product_id: testProduct2.id, quantity: 1 },
@@ -322,7 +306,7 @@ describe('Phase 6: Full System Integration, Security Audit & Reconciliation Suit
       expect(Number(stock2After)).toBe(Number(stock2Before) - 1)
     })
 
-    it('Scenario 7: retrieves receipt and invoice details with items, customer, and warehouse', async () => {
+    it('Scenario 7: retrieves receipt and invoice details with items, customer', async () => {
       const res = await request(app)
         .get(`/api/sales/${createdSaleId}`)
         .set('Authorization', `Bearer ${cashierToken}`)
@@ -335,7 +319,6 @@ describe('Phase 6: Full System Integration, Security Audit & Reconciliation Suit
       expect(Array.isArray(sale.items)).toBe(true)
       expect(sale.items.length).toBe(1)
       expect(sale.customer.name).toBe('Customer Phase 6 Integration')
-      expect(sale.warehouse.code).toBe('WH-P6-INT')
     })
 
     it('Scenario 10: rejects insufficient-stock sales with 422 Unprocessable Entity', async () => {
@@ -345,7 +328,6 @@ describe('Phase 6: Full System Integration, Security Audit & Reconciliation Suit
         .post('/api/sales')
         .set('Authorization', `Bearer ${cashierToken}`)
         .send({
-          warehouse_id: testWarehouse.id,
           items: [
             {
               product_id: testProduct1.id,
@@ -367,7 +349,6 @@ describe('Phase 6: Full System Integration, Security Audit & Reconciliation Suit
         .post('/api/sales')
         .set('Authorization', `Bearer ${cashierToken}`)
         .send({
-          warehouse_id: testWarehouse.id,
           items: [{ product_id: testProduct1.id, quantity: 0 }],
           payment_method: 'CASH',
           amount_paid: 0,
@@ -378,7 +359,6 @@ describe('Phase 6: Full System Integration, Security Audit & Reconciliation Suit
         .post('/api/sales')
         .set('Authorization', `Bearer ${cashierToken}`)
         .send({
-          warehouse_id: testWarehouse.id,
           items: [{ product_id: testProduct1.id, quantity: -5 }],
           payment_method: 'CASH',
           amount_paid: 100,
@@ -386,12 +366,11 @@ describe('Phase 6: Full System Integration, Security Audit & Reconciliation Suit
       expect([400, 422]).toContain(resNeg.status)
     })
 
-    it('Scenario 14 & 15: Admin can record sale with explicit business date and warehouse attribution', async () => {
+    it('Scenario 14 & 15: Admin can record sale with explicit business date', async () => {
       const res = await request(app)
         .post('/api/sales')
         .set('Authorization', `Bearer ${adminToken}`)
         .send({
-          warehouse_id: testWarehouse.id,
           sale_date: '2026-11-20T12:00:00.000Z',
           items: [{ product_id: testProduct1.id, quantity: 1 }],
           payment_method: 'CASH',
@@ -400,7 +379,6 @@ describe('Phase 6: Full System Integration, Security Audit & Reconciliation Suit
         })
 
       expect(res.status).toBe(201)
-      expect(res.body.data.warehouse_id).toBe(testWarehouse.id)
       expect(new Date(res.body.data.sale_date).toISOString()).toBe('2026-11-20T12:00:00.000Z')
     })
 
@@ -408,7 +386,6 @@ describe('Phase 6: Full System Integration, Security Audit & Reconciliation Suit
       const res = await request(app)
         .post('/api/sales')
         .send({
-          warehouse_id: testWarehouse.id,
           items: [{ product_id: testProduct1.id, quantity: 1 }],
           payment_method: 'CASH',
         })
@@ -430,7 +407,6 @@ describe('Phase 6: Full System Integration, Security Audit & Reconciliation Suit
         .set('Authorization', `Bearer ${managerToken}`)
         .send({
           supplier_id: testSupplier.id,
-          warehouse_id: testWarehouse.id,
           status: 'ORDERED',
           purchase_date: '2026-11-22T08:00:00.000Z',
           items: [
@@ -489,7 +465,6 @@ describe('Phase 6: Full System Integration, Security Audit & Reconciliation Suit
         .set('Authorization', `Bearer ${cashierToken}`)
         .send({
           supplier_id: testSupplier.id,
-          warehouse_id: testWarehouse.id,
           items: [{ product_id: testProduct1.id, quantity: 5, unit_cost: 150.0 }],
         })
       expect(res.status).toBe(403)
@@ -512,7 +487,6 @@ describe('Phase 6: Full System Integration, Security Audit & Reconciliation Suit
         .set('Authorization', `Bearer ${cashierToken}`)
         .send({
           customer_id: testCustomer.id,
-          warehouse_id: testWarehouse.id,
           items: [{ product_id: testProduct1.id, quantity: 10 }],
           payment_method: 'CASH',
           amount_paid: 2500.0,
@@ -527,7 +501,6 @@ describe('Phase 6: Full System Integration, Security Audit & Reconciliation Suit
         .set('Authorization', `Bearer ${managerToken}`)
         .send({
           supplier_id: testSupplier.id,
-          warehouse_id: testWarehouse.id,
           status: 'RECEIVED',
           items: [{ product_id: testProduct2.id, quantity: 15, unit_cost: 300.0 }],
           notes: 'Phase 6 Dedicated Purchase for Returns',
@@ -711,7 +684,6 @@ describe('Phase 6: Full System Integration, Security Audit & Reconciliation Suit
         .set('Authorization', `Bearer ${managerToken}`)
         .send({
           supplier_id: testSupplier.id,
-          warehouse_id: testWarehouse.id,
           status: 'RECEIVED',
           items: [{ product_id: reconProduct.id, quantity: 20, unit_cost: 60.0 }],
           notes: 'Phase 6 Reconciliation Inflow',
@@ -723,7 +695,6 @@ describe('Phase 6: Full System Integration, Security Audit & Reconciliation Suit
         .post('/api/sales')
         .set('Authorization', `Bearer ${cashierToken}`)
         .send({
-          warehouse_id: testWarehouse.id,
           items: [{ product_id: reconProduct.id, quantity: 15 }],
           payment_method: 'CASH',
           amount_paid: 1500.0,
@@ -824,27 +795,27 @@ describe('Phase 6: Full System Integration, Security Audit & Reconciliation Suit
       expect(res.headers['x-content-type-options']).toBe('nosniff')
     })
 
-    it('RBAC Enforcement: Cashier is blocked from administrative and managerial endpoints', async () => {
-      // 1. Warehouses creation
-      const resWh = await request(app)
-        .post('/api/warehouses')
-        .set('Authorization', `Bearer ${cashierToken}`)
-        .send({ code: 'WH-UNAUTH', name: 'Unauthorized WH' })
-      expect(resWh.status).toBe(403)
+    it.each(['/api/warehouses', '/api/warehouses/default', '/api/transfers'])(
+      'returns 404 for retired endpoint %s even with manager access',
+      async (endpoint) => {
+        const res = await request(app).get(endpoint).set('Authorization', `Bearer ${managerToken}`)
+        expect(res.status).toBe(404)
+      }
+    )
 
-      // 2. Supplier creation
+    it('RBAC Enforcement: Cashier is blocked from administrative and managerial endpoints', async () => {
+      // Supplier creation
       const resSupp = await request(app)
         .post('/api/suppliers')
         .set('Authorization', `Bearer ${cashierToken}`)
         .send({ name: 'Unauthorized Supplier' })
       expect(resSupp.status).toBe(403)
 
-      // 3. Stock Adjustment creation
+      // Stock adjustment creation
       const resAdj = await request(app)
         .post('/api/inventory/adjustments')
         .set('Authorization', `Bearer ${cashierToken}`)
         .send({
-          warehouse_id: testWarehouse.id,
           reason: 'Unauthorized Adjustment',
           items: [{ product_id: testProduct1.id, quantity_change: 5 }],
         })

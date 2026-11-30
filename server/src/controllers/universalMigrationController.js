@@ -142,6 +142,7 @@ async function inspectFile(req, res, _next) {
         sheetNames: parsed.sheetNames,
         hasMultipleSheets: parsed.hasMultipleSheets,
         headers: parsed.headers,
+        ignoredLegacyColumns: parsed.ignoredLegacyColumns,
         totalRows: parsed.totalRows,
         detection: parsed.detection,
         previewRows: parsed.previewRows,

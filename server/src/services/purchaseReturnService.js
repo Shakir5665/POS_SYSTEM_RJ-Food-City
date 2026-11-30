@@ -28,7 +28,6 @@ async function getPurchaseReturnEligibility(purchaseId) {
         },
       },
       supplier: { select: { id: true, name: true, phone: true } },
-      warehouse: { select: { id: true, code: true, name: true } },
       purchase_returns: {
         include: {
           items: true,
@@ -83,7 +82,6 @@ async function getPurchaseReturnEligibility(purchaseId) {
       total_amount: Number(purchase.total_amount),
       is_legacy_import: purchase.is_legacy_import,
       supplier: purchase.supplier,
-      warehouse: purchase.warehouse,
     },
     items,
   }
@@ -129,7 +127,6 @@ async function createPurchaseReturn(data, user) {
         items: true,
         purchase: { select: { id: true, purchase_number: true } },
         supplier: { select: { id: true, name: true } },
-        warehouse: { select: { id: true, code: true, name: true } },
         user: { select: { id: true, username: true, full_name: true } },
       },
     })
@@ -146,7 +143,6 @@ async function createPurchaseReturn(data, user) {
         include: { product: true },
       },
       supplier: true,
-      warehouse: true,
       purchase_returns: {
         include: { items: true },
       },
@@ -295,7 +291,6 @@ async function createPurchaseReturn(data, user) {
             purchase_id: purchase.id,
             supplier_id: purchase.supplier_id,
             user_id: user.id,
-            warehouse_id: purchase.warehouse_id,
             return_date: return_date ? new Date(return_date) : new Date(),
             reason: reason.trim(),
             settlement_status,
@@ -321,7 +316,6 @@ async function createPurchaseReturn(data, user) {
             items: true,
             purchase: { select: { id: true, purchase_number: true, purchase_date: true, total_amount: true } },
             supplier: { select: { id: true, name: true, phone: true } },
-            warehouse: { select: { id: true, code: true, name: true } },
             user: { select: { id: true, username: true, full_name: true } },
           },
         })
@@ -346,7 +340,6 @@ async function createPurchaseReturn(data, user) {
               previous_quantity: prevQty,
               new_quantity: newQty,
               user_id: user.id,
-              warehouse_id: purchase.warehouse_id || null,
               notes: `Purchase Return #${returnNumber} (PO #${purchase.purchase_number})`,
             },
           })
@@ -373,7 +366,6 @@ async function listPurchaseReturns({
   search,
   purchase_id,
   supplier_id,
-  warehouse_id,
   start_date,
   end_date,
 } = {}) {
@@ -383,14 +375,6 @@ async function listPurchaseReturns({
   const where = {}
   if (purchase_id) where.purchase_id = purchase_id
   if (supplier_id) where.supplier_id = supplier_id
-  if (warehouse_id) {
-    const wh = await prisma.warehouse.findUnique({ where: { id: warehouse_id } })
-    if (!wh) {
-      throw new NotFoundError(`Warehouse with ID ${warehouse_id} not found`)
-    }
-    where.warehouse_id = warehouse_id
-  }
-
   if (start_date || end_date) {
     const start = start_date ? new Date(start_date) : null
     const end = end_date ? new Date(end_date) : null
@@ -420,7 +404,6 @@ async function listPurchaseReturns({
       include: {
         purchase: { select: { id: true, purchase_number: true, total_amount: true } },
         supplier: { select: { id: true, name: true, phone: true } },
-        warehouse: { select: { id: true, code: true, name: true } },
         user: { select: { id: true, username: true, full_name: true } },
         items: true,
       },
@@ -447,11 +430,9 @@ async function getPurchaseReturnById(id) {
       purchase: {
         include: {
           supplier: true,
-          warehouse: true,
         },
       },
       supplier: true,
-      warehouse: true,
       user: { select: { id: true, username: true, full_name: true, role: true } },
       items: {
         include: {
@@ -496,7 +477,6 @@ async function settlePurchaseReturn(id, { settlement_status = 'COMPLETED', settl
     include: {
       purchase: { select: { id: true, purchase_number: true } },
       supplier: { select: { id: true, name: true } },
-      warehouse: { select: { id: true, code: true, name: true } },
       user: { select: { id: true, username: true, full_name: true } },
       items: true,
     },
@@ -524,7 +504,6 @@ async function settlePurchaseReturn(id, { settlement_status = 'COMPLETED', settl
     include: {
       purchase: { select: { id: true, purchase_number: true, total_amount: true } },
       supplier: { select: { id: true, name: true, phone: true } },
-      warehouse: { select: { id: true, code: true, name: true } },
       user: { select: { id: true, username: true, full_name: true } },
       items: {
         include: {

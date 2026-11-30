@@ -31,7 +31,7 @@ flowchart TD
    - Excel headers must match the physical PostgreSQL database column names exactly.
    - Column renaming or silent column dropping is strictly forbidden. Unknown columns trigger validation rejection.
 2. **Schema-Aware Allowlisting**:
-   - Only explicitly approved tables (19 tables across Master Data, Inventory, and Financial Operations) are exposed.
+   - The importer exposes 18 approved tables across master data, inventory, and financial operations.
    - Sensitive infrastructure tables (User credentials, AuthLogs, Settings, Gateway Settlements) are strictly restricted.
 3. **Deterministic Table Detection**:
    - Prioritizes exact worksheet names, sanitized filenames, and column-header signature overlap against the active database schema.

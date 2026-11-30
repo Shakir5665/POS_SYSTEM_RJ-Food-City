@@ -19,12 +19,12 @@ const { SOURCE_SYSTEM, resolveProduct, resolveSupplier, normalizeUnit } = requir
  * Import a single historical legacy purchase.
  *
  * @param {Object} purchaseData - Source legacy purchase record
- * @param {Object} context - Execution context { batchId, migrationUser, warehouse, dryRun, issues }
+ * @param {Object} context - Execution context { batchId, migrationUser, dryRun, issues }
  * @param {Object} tx - Active Prisma transaction client
  * @returns {Promise<Object>} Import result summary
  */
 async function importPurchase(purchaseData, context, tx) {
-  const { batchId, migrationUser, warehouse, dryRun, issues } = context
+  const { batchId, migrationUser, dryRun, issues } = context
   const legacyPurchaseIdStr = String(purchaseData.legacy_id)
 
   // 1. Idempotency Check
@@ -97,7 +97,6 @@ async function importPurchase(purchaseData, context, tx) {
     purchase_date: new Date(purchaseData.purchase_date || Date.now()),
     supplier_id: supplier?.id,
     user_id: migrationUser.id,
-    warehouse_id: warehouse.id,
     total_amount: new Decimal(purchaseData.grand_total || 0).toNumber(),
     subtotal: new Decimal(purchaseData.subtotal || purchaseData.grand_total || 0).toNumber(),
     tax_amount: new Decimal(purchaseData.tax_amount || 0).toNumber(),

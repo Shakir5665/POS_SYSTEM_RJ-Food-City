@@ -13,10 +13,6 @@ const USER_FIELDS = {
   role: true,
   is_active: true,
   created_at: true,
-  warehouse_id: true,
-  assigned_warehouse: {
-    select: { id: true, name: true, code: true },
-  },
 }
 
 async function findUserOrThrow(id) {
@@ -39,7 +35,7 @@ async function listUsers() {
   }))
 }
 
-async function createUser({ username, email, password, full_name, role, warehouse_id }) {
+async function createUser({ username, email, password, full_name, role }) {
   if (!['ADMIN', 'MANAGER', 'CASHIER'].includes(role)) {
     throw new ValidationError('Only staff roles can be created here')
   }
@@ -62,14 +58,13 @@ async function createUser({ username, email, password, full_name, role, warehous
       password_hash,
       full_name,
       role,
-      warehouse_id: warehouse_id || null,
     },
     select: USER_FIELDS,
   })
 }
 
-/** Update role, active status, full name, email and/or assigned branch. */
-async function updateUser(id, { role, is_active, full_name, email, warehouse_id }) {
+/** Update role, active status, full name, and email. */
+async function updateUser(id, { role, is_active, full_name, email }) {
   const existing = await findUserOrThrow(id)
   if (existing.role === 'SUPERADMIN') {
     throw new ValidationError('Use the owner account controls to update the Superadmin account')
@@ -84,7 +79,6 @@ async function updateUser(id, { role, is_active, full_name, email, warehouse_id 
       ...(is_active !== undefined && { is_active }),
       ...(full_name && { full_name }),
       ...(email && { email }),
-      ...(warehouse_id !== undefined && { warehouse_id: warehouse_id || null }),
     },
     select: USER_FIELDS,
   })

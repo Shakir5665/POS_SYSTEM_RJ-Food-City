@@ -8,7 +8,7 @@ A full-featured, modern web-based Point of Sale and retail management system. Su
 
 - **POS Screen** — Barcode scanner support, keyboard shortcuts (F1/F2/F4), cart management, payment processing (Cash, Mobile Money, Card), and printable thermal receipts (80mm)
 - **Product Management** — Full CRUD with image upload, SKU/barcode lookup, soft-delete
-- **Inventory Management** — Real-time stock deduction on sale, restock, manual adjustment, low-stock alerts, full audit log
+- **Inventory Management** — Single-store stock balance, real-time deduction on sale, restock, manual adjustment, low-stock alerts, and an inventory audit log
 - **Customer Management** — Customer registration, purchase history, automatic loyalty points
 - **Sales & Refunds** — Atomic transactions with full rollback; refund restores stock and reverses loyalty points
 - **Reporting & Analytics** — Daily sales charts, top products, category performance, cashier performance, profit report
@@ -225,7 +225,7 @@ In UptimeRobot, create an **HTTP(s)** monitor for `https://YOUR-SERVICE.onrender
 
 ### Later deployments
 
-Push changes to the connected branch to trigger a deployment. Review Render's build and migration logs after each deploy. Create a database backup before changes that may affect production data, and use new Prisma migrations for schema changes.
+Push changes to the connected branch to trigger a deployment. For an existing installation, follow the [single-store database cutover procedure](docs/SINGLE_STORE_MIGRATION.md) before triggering this release. Review Render's build and migration logs after each deploy. Create a database backup before changes that may affect production data, and use new Prisma migrations for schema changes.
 
 ---
 

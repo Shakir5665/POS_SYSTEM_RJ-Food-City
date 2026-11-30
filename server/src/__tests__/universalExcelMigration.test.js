@@ -41,7 +41,7 @@ describe('Universal Single-Table Excel Migration System', () => {
     assertIsolatedTestDatabase();
 
     // Ensure test users exist
-    const adminUser = await prisma.user.findFirst({ where: { role: 'ADMIN' } });
+    const adminUser = await prisma.user.findUnique({ where: { username: 'test_universal_admin' } });
     const cashierUser = await prisma.user.findFirst({ where: { role: 'CASHIER' } });
 
     // Acquire tokens via login
@@ -56,13 +56,13 @@ describe('Universal Single-Table Excel Migration System', () => {
       const hash = await bcrypt.hash('password123', 10);
       await prisma.user.upsert({
         where: { username: 'test_universal_admin' },
-        update: {},
+        update: { role: 'SUPERADMIN', password_hash: hash },
         create: {
           username: 'test_universal_admin',
           email: 'univ_admin@example.com',
           password_hash: hash,
           full_name: 'Universal Admin',
-          role: 'ADMIN',
+          role: 'SUPERADMIN',
         },
       });
       const loginRes = await request(app)
@@ -108,6 +108,7 @@ describe('Universal Single-Table Excel Migration System', () => {
 
   afterAll(async () => {
     // Clean up test migration records
+    await prisma.sale.deleteMany({ where: { transaction_id: 'SINGLE-STORE-LEGACY-EXCEL-01' } });
     await prisma.product.deleteMany({ where: { sku: { startsWith: 'UNIV-TEST-' } } });
     await prisma.category.deleteMany({ where: { name: { startsWith: 'UNIV-CAT-' } } });
     await prisma.customer.deleteMany({ where: { name: { startsWith: 'UNIV-CUST-' } } });
@@ -178,7 +179,7 @@ describe('Universal Single-Table Excel Migration System', () => {
       const approved = getApprovedTables();
       const restricted = getRestrictedTables();
 
-      expect(approved.length).toBe(19);
+      expect(approved.length).toBe(18);
       expect(restricted.length).toBe(13);
 
       const tableNames = approved.map((t) => t.tableName);
@@ -597,6 +598,74 @@ describe('Universal Single-Table Excel Migration System', () => {
   // 7. Downloadable Templates & Schema Endpoints (Section 10)
   // =========================================================================
   describe('7. Downloadable Templates & Schema', () => {
+    it('imports an older sales workbook and keeps location columns out of the active schema', async () => {
+      const owner = await prisma.user.findUniqueOrThrow({ where: { username: 'test_universal_admin' } });
+      const saleDate = '2021-06-15T10:30:00.000Z';
+      const transactionId = 'SINGLE-STORE-LEGACY-EXCEL-01';
+      const headers = ['transaction_id', 'Warehouse ID', 'user_id', 'subtotal', 'total_amount', 'payment_method', 'sale_date'];
+      const workbook = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet([
+        headers,
+        [transactionId, 'retired-location', owner.id, 25, 25, 'CASH', saleDate],
+      ]), 'Sale');
+      const res = await request(app)
+        .post('/api/migration/excel/inspect')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .attach('file', XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' }), 'Sales.xlsx');
+      expect(res.status).toBe(200);
+      expect(res.body.data.detection.detectedTable).toBe('Sale');
+      expect(res.body.data.ignoredLegacyColumns).toEqual(['Warehouse ID']);
+
+      const report = await validateWorkbookData({
+        tableName: 'Sale', headers, rawRows: res.body.data.rawRows,
+      });
+      expect(report.structuralErrors).toEqual([]);
+      expect(report.ignoredLegacyColumns).toEqual(['Warehouse ID']);
+      expect(report.previewRecords[0].data).not.toHaveProperty('warehouse_id');
+
+      const inventoryLogCount = await prisma.inventoryLog.count();
+      const job = await request(app)
+        .post('/api/migration/excel/jobs')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({ tableName: 'Sale', headers, rawRows: res.body.data.rawRows });
+      expect(job.status).toBe(201);
+      expect(job.body.data.isValidPlan).toBe(true);
+      const jobUrl = `/api/migration/excel/jobs/${job.body.data.jobId}`;
+      const confirmed = await request(app).post(`${jobUrl}/confirm`).set('Authorization', `Bearer ${adminToken}`);
+      expect(confirmed.status).toBe(200);
+      let status = confirmed.body.data.status;
+      for (let attempt = 0; status === 'RUNNING' && attempt < 40; attempt++) {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        const progress = await request(app).get(jobUrl).set('Authorization', `Bearer ${adminToken}`);
+        expect(progress.status).toBe(200);
+        status = progress.body.data.status;
+      }
+      expect(status).toBe('COMPLETED');
+      const imported = await prisma.sale.findUniqueOrThrow({ where: { transaction_id: transactionId } });
+      expect(imported.sale_date.toISOString()).toBe(saleDate);
+      expect(imported.is_legacy_import).toBe(true);
+      expect(imported).not.toHaveProperty('warehouse_id');
+      expect(await prisma.inventoryLog.count()).toBe(inventoryLogCount);
+
+      const current = XLSX.read(generateTemplateWorkbook('Sale', 'full').buffer, { type: 'buffer' });
+      expect(XLSX.utils.sheet_to_json(current.Sheets.Sale, { header: 1 })[0]).not.toContain('warehouse_id');
+    });
+
+    it('rejects retired stock worksheets even with a manual target override', async () => {
+      const workbook = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet([
+        ['warehouse_id', 'product_id', 'quantity'],
+        ['location', 'product', 5],
+      ]), 'Sheet1');
+      const res = await request(app)
+        .post('/api/migration/excel/inspect')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .field('overrideTable', 'Product')
+        .attach('file', XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' }), 'Stock.xlsx');
+      expect(res.status).toBe(400);
+      expect(res.body.error.code).toBe('RETIRED_WORKSHEET');
+    });
+
     it('generates downloadable .xlsx templates with exact physical column names for minimal and full variants', async () => {
       // Direct generator verification
       const fullTpl = generateTemplateWorkbook('Product', 'full');
@@ -677,7 +746,7 @@ describe('Universal Single-Table Excel Migration System', () => {
   });
 
   describe('9. Clear Database Safe Execution', () => {
-    it('requires authentication and ADMIN role', async () => {
+    it('requires authentication and SUPERADMIN role', async () => {
       // Unauthenticated
       const unauth = await request(app)
         .post('/api/migration/clear-database')

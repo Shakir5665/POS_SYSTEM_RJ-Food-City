@@ -204,16 +204,6 @@ const icons = {
       <path strokeLinecap="round" strokeLinejoin="round" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
     </svg>
   ),
-  warehouses: (
-    <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-      <path strokeLinecap="round" strokeLinejoin="round" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" />
-    </svg>
-  ),
-  transfers: (
-    <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-      <path strokeLinecap="round" strokeLinejoin="round" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" />
-    </svg>
-  ),
   migration: (
     <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
       <path strokeLinecap="round" strokeLinejoin="round" d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4m0 5c0 2.21-3.582 4-8 4s-8-1.79-8-4" />
@@ -356,20 +346,6 @@ export function DashboardLayout({ children }) {
                 icon={icons.inventory}
                 label="Inventory"
                 iconColor="text-violet-600 bg-violet-50/90 border-violet-200/80"
-                onClick={() => setSidebarOpen(false)}
-              />
-              <NavItem
-                to="/transfers"
-                icon={icons.transfers}
-                label="Stock Transfers"
-                iconColor="text-purple-600 bg-purple-50/90 border-purple-200/80"
-                onClick={() => setSidebarOpen(false)}
-              />
-              <NavItem
-                to="/warehouses"
-                icon={icons.warehouses}
-                label="Branches & Warehouses"
-                iconColor="text-sky-600 bg-sky-50/90 border-sky-200/80"
                 onClick={() => setSidebarOpen(false)}
               />
 

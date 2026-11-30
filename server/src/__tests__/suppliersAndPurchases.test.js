@@ -145,17 +145,20 @@ describe('Batch 7: Supplier and Inventory Purchase Management', () => {
     expect(Number(prod.quantity)).toBe(initialQty)
   })
 
-  it('receives the ordered purchase, restocking inventory and logging change', async () => {
+  it('receives the ordered purchase once when two requests arrive concurrently', async () => {
     const purchases = await prisma.purchase.findMany({
       where: { supplier_id: testSupplier.id, status: 'ORDERED' },
     })
     expect(purchases.length).toBe(1)
     const orderId = purchases[0].id
 
-    const res = await request(app)
+    const receive = () => request(app)
       .post(`/api/purchases/${orderId}/receive`)
       .set('Authorization', `Bearer ${adminToken}`)
 
+    const results = await Promise.all([receive(), receive()])
+    expect(results.map(({ status }) => status).sort()).toEqual([200, 422])
+    const res = results.find(({ status }) => status === 200)
     expect(res.status).toBe(200)
     expect(res.body.data.status).toBe('RECEIVED')
     expect(res.body.data.received_at).not.toBeNull()
@@ -165,12 +168,11 @@ describe('Batch 7: Supplier and Inventory Purchase Management', () => {
     expect(Number(prod.quantity)).toBe(60)
 
     // Log created
-    const log = await prisma.inventoryLog.findFirst({
+    const logs = await prisma.inventoryLog.findMany({
       where: { product_id: testProduct.id, change_type: 'RESTOCK' },
-      orderBy: { created_at: 'desc' },
     })
-    expect(log).not.toBeNull()
-    expect(Number(log.quantity_change)).toBe(50)
+    expect(logs).toHaveLength(1)
+    expect(logs[0].quantity_change.toString()).toBe('50')
   })
 
   it('rejects receiving an already received purchase order', async () => {

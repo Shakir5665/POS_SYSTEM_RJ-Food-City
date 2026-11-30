@@ -3,7 +3,6 @@ const { NotFoundError, ConflictError, ValidationError } = require('../utils/erro
 const { getBaseUnit, getDefaultPricingUnit, isValidCategory, isValidUnitForCategory } = require('../utils/uom')
 const { Decimal, toMoney } = require('../utils/money')
 const generateAdjustmentNumber = require('../utils/generateAdjustmentNumber')
-const { getDefaultWarehouse } = require('./warehouseService')
 const path = require('path')
 const fs = require('fs')
 
@@ -326,49 +325,46 @@ async function updateProduct(id, data, userId = null) {
     ...(data.image_url !== undefined && { image_url: data.image_url || null }),
   }
 
-  let newQuantityDecimal = undefined
-  let quantityChanged = false
-  if (data.quantity !== undefined && data.quantity !== null && data.quantity !== '') {
-    newQuantityDecimal = new Decimal(data.quantity)
-    const existingQuantityDecimal = new Decimal(existing.quantity || 0)
-    if (!newQuantityDecimal.equals(existingQuantityDecimal)) {
-      quantityChanged = true
-    }
+  const update = {
+    where: { id },
+    data: updateData,
+    include: {
+      category: { select: { id: true, name: true } },
+      brand: { select: { id: true, name: true } },
+      variation: { select: { id: true, name: true, values: true } },
+    },
   }
 
-  if (quantityChanged && userId) {
-    const defaultWh = await getDefaultWarehouse().catch(() => null)
-    const adjNumber = await generateAdjustmentNumber()
-    const diff = newQuantityDecimal.minus(new Decimal(existing.quantity || 0))
+  if (!userId || data.quantity == null || data.quantity === '') return prisma.product.update(update)
+  if (new Decimal(data.quantity).eq(existing.quantity)) {
+    delete updateData.quantity
+    return prisma.product.update(update)
+  }
 
-    const [product] = await prisma.$transaction([
-      prisma.product.update({
-        where: { id },
-        data: updateData,
-        include: {
-          category: { select: { id: true, name: true } },
-          brand: { select: { id: true, name: true } },
-          variation: { select: { id: true, name: true, values: true } },
-        },
-      }),
-      prisma.inventoryLog.create({
+  return prisma.$transaction(async (tx) => {
+    const [before] = await tx.$queryRaw`SELECT quantity FROM "Product" WHERE id = ${id} FOR UPDATE`
+    if (!before) throw new NotFoundError('Product not found')
+    const product = await tx.product.update(update)
+    const diff = product.quantity.minus(before.quantity)
+
+    if (!diff.isZero()) {
+      const adjNumber = await generateAdjustmentNumber(tx)
+      await tx.inventoryLog.create({
         data: {
           product_id: id,
           change_type: 'ADJUSTMENT',
           unit: targetBase,
           quantity_change: diff,
-          previous_quantity: new Decimal(existing.quantity || 0),
-          new_quantity: newQuantityDecimal,
+          previous_quantity: before.quantity,
+          new_quantity: product.quantity,
           user_id: userId,
-          warehouse_id: defaultWh?.id || null,
           notes: 'Corrected quantity on product edit',
         },
-      }),
-      prisma.stockAdjustment.create({
+      })
+      await tx.stockAdjustment.create({
         data: {
           adjustment_number: adjNumber,
           adjustment_date: new Date(),
-          warehouse_id: defaultWh?.id || null,
           user_id: userId,
           reason: 'Corrected quantity on product edit',
           notes: 'Automatic adjustment via product edit',
@@ -383,22 +379,11 @@ async function updateProduct(id, data, userId = null) {
             ],
           },
         },
-      }),
-    ])
+      })
+    }
+
     return product
-  }
-
-  const product = await prisma.product.update({
-    where: { id },
-    data: updateData,
-    include: {
-      category: { select: { id: true, name: true } },
-      brand: { select: { id: true, name: true } },
-      variation: { select: { id: true, name: true, values: true } },
-    },
   })
-
-  return product
 }
 
 async function softDeleteProduct(id) {

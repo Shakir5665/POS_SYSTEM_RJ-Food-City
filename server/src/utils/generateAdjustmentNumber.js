@@ -4,14 +4,14 @@ const prisma = require('./prismaClient')
  * Generate a unique human-readable adjustment number in format ADJ-YYYYMMDD-NNNN
  * Sequential per day to prevent conflicts.
  */
-async function generateAdjustmentNumber() {
+async function generateAdjustmentNumber(db = prisma) {
   const now = new Date()
   const year = now.getFullYear()
   const month = String(now.getMonth() + 1).padStart(2, '0')
   const day = String(now.getDate()).padStart(2, '0')
   const prefix = `ADJ-${year}${month}${day}-`
 
-  const todaysAdjustments = await prisma.stockAdjustment.findMany({
+  const todaysAdjustments = await db.stockAdjustment.findMany({
     where: { adjustment_number: { startsWith: prefix } },
     select: { adjustment_number: true },
   })

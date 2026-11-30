@@ -12,7 +12,6 @@ router.use(authenticate)
 const adjustmentValidation = [
   body('reason').isString().trim().notEmpty().withMessage('Reason is required and cannot be empty'),
   body('notes').optional({ nullable: true }).isString().trim(),
-  body('warehouse_id').optional({ nullable: true }).isString().trim().notEmpty().withMessage('Warehouse ID must be a valid ID'),
   body('idempotency_key').optional({ nullable: true }).isString().trim().notEmpty().withMessage('Idempotency key cannot be empty'),
   body('is_legacy_import').custom((val) => {
     if (val !== undefined) {

@@ -1,6 +1,6 @@
 # NexTill POS — Universal Single-Table Excel Migration User Guide
 
-Welcome to the NexTill POS **Database Migration** system (`http://localhost:5173/migration`). This guide explains how store administrators and data managers can safely import, update, and manage data across individual database tables using standard Excel (`.xlsx`) files.
+Welcome to the NexTill POS **Database Migration** system (`http://localhost:5173/migration`). This guide explains how the Super Admin can safely import, update, and manage data across individual database tables using standard Excel (`.xlsx`) files.
 
 ---
 
@@ -44,6 +44,8 @@ flowchart LR
 7. Save the workbook as `.xlsx`.
 
 ### Step 3: Upload and Automatic Table Detection
+Older workbooks for sales, purchases, sales returns, purchase returns, stock adjustments, and expenses can include a `warehouse_id` or `Warehouse ID` column. The preview lists the ignored column and the importer skips its values. If the first sheet contains retired warehouse, stock allocation, or transfer data, save each supported business worksheet as a separate workbook before uploading it.
+
 1. In the **Universal Excel Import** tab, drag and drop your `.xlsx` file into **Section A — Upload Excel File**, or click to browse.
 2. The system automatically inspects your workbook:
    - **Section B — Automatic Table Detection** shows the detected table, matching columns, and confidence rating (**HIGH CONFIDENCE**, **AMBIGUOUS**, or **UNMATCHED**).

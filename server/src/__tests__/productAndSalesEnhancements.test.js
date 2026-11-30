@@ -402,7 +402,7 @@ describe('Product and Sales Management Enhancements', () => {
       expect(Number(saleAfter.total_amount)).toBe(450)
     })
 
-    it('DELETE /api/sales/:id safely cancels sale and restores warehouse stock', async () => {
+    it('DELETE /api/sales/:id safely cancels sale and restores stock', async () => {
       const prodBefore = await prisma.product.findUnique({ where: { id: testProduct.id } })
       const currentStock = Number(prodBefore.quantity)
 

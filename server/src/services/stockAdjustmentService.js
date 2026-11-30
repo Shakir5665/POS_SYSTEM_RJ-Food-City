@@ -3,8 +3,6 @@ const { NotFoundError, ValidationError, ConflictError } = require('../utils/erro
 const { Decimal } = require('../utils/money')
 const { toBaseUnitQuantity, validateQuantity } = require('../utils/uom')
 const generateAdjustmentNumber = require('../utils/generateAdjustmentNumber')
-const { validateWarehouseId, getDefaultWarehouse } = require('./warehouseService')
-const { getOrCreateWarehouseStock } = require('./branchStockService')
 
 /**
  * Determine appropriate InventoryChangeType based on reason and sign.
@@ -21,7 +19,6 @@ function determineChangeType(reason, quantityChange) {
  * Create a live stock adjustment with transactional concurrency protection and audit logs.
  *
  * @param {Object} data
- * @param {string} [data.warehouse_id] - Target warehouse ID
  * @param {string} data.reason - Reason for adjustment (required)
  * @param {string} [data.notes] - Additional notes
  * @param {string} [data.idempotency_key] - Optional client idempotency key
@@ -52,15 +49,6 @@ async function createLiveAdjustment(data, user) {
     throw new ValidationError('Adjustment must contain at least one item', [
       { field: 'items', message: 'At least one item is required' },
     ])
-  }
-
-  // 1. Resolve and validate warehouse
-  let warehouseId = data.warehouse_id
-  if (warehouseId) {
-    await validateWarehouseId(warehouseId, { allowInactive: false })
-  } else {
-    const defaultWh = await getDefaultWarehouse()
-    warehouseId = defaultWh ? defaultWh.id : null
   }
 
   // 2. Check idempotency key if provided
@@ -157,8 +145,10 @@ async function createLiveAdjustment(data, user) {
   try {
     return await prisma.$transaction(async (tx) => {
       // Step A: Apply stock mutations per aggregated product with strict concurrency checks
+      const logBalances = new Map()
       for (const [productId, netChange] of aggregatedProductChanges.entries()) {
         const product = productMap.get(productId)
+        let finalQuantity
 
         if (netChange.lt(0)) {
           const decrementAmt = netChange.abs()
@@ -173,11 +163,8 @@ async function createLiveAdjustment(data, user) {
             },
           })
 
+          const fresh = await tx.product.findUnique({ where: { id: productId }, select: { quantity: true } })
           if (count === 0) {
-            const fresh = await tx.product.findUnique({
-              where: { id: productId },
-              select: { quantity: true },
-            })
             throw new ValidationError('Insufficient stock', [
               {
                 field: 'items',
@@ -185,43 +172,35 @@ async function createLiveAdjustment(data, user) {
               },
             ])
           }
+          finalQuantity = fresh.quantity
         } else if (netChange.gt(0)) {
-          await tx.product.update({
+          const updated = await tx.product.update({
             where: { id: productId },
             data: {
               quantity: { increment: netChange },
             },
+            select: { quantity: true },
           })
+          finalQuantity = updated.quantity
+        } else {
+          const [current] = await tx.$queryRaw`SELECT quantity FROM "Product" WHERE id = ${productId} FOR UPDATE`
+          if (!current) throw new NotFoundError(`Product "${productId}" not found`)
+          finalQuantity = current.quantity
         }
-
-        // Also adjust branch stock if an active warehouse is assigned to this adjustment
-        if (warehouseId) {
-          const branchStock = await getOrCreateWarehouseStock(tx, warehouseId, productId, 0)
-          await tx.warehouseStock.update({
-            where: { id: branchStock.id },
-            data: {
-              quantity: new Decimal(branchStock.quantity).plus(netChange),
-            },
-          })
-        }
+        logBalances.set(productId, finalQuantity.minus(netChange))
       }
 
       // Step B: Write InventoryLog entries per item with exact before/after quantities
       for (const item of preparedItems) {
         const product = item.product
-        const freshProduct = await tx.product.findUnique({
-          where: { id: product.id },
-          select: { quantity: true },
-        })
-
-        const newQty = new Decimal(freshProduct.quantity)
-        const prevQty = newQty.minus(item.changeInBase)
+        const prevQty = logBalances.get(product.id)
+        const newQty = prevQty.plus(item.changeInBase)
+        logBalances.set(product.id, newQty)
         const changeType = determineChangeType(reason, item.changeInBase)
 
         await tx.inventoryLog.create({
           data: {
             product_id: product.id,
-            warehouse_id: warehouseId || null,
             change_type: changeType,
             unit: product.base_unit,
             quantity_change: item.changeInBase,
@@ -238,7 +217,6 @@ async function createLiveAdjustment(data, user) {
         data: {
           adjustment_number: adjustmentNumber,
           adjustment_date: new Date(),
-          warehouse_id: warehouseId,
           user_id: user.id,
           reason,
           notes: data.notes ? data.notes.trim() : null,
@@ -253,7 +231,6 @@ async function createLiveAdjustment(data, user) {
           },
         },
         include: {
-          warehouse: { select: { id: true, code: true, name: true } },
           user: { select: { id: true, full_name: true, username: true } },
           items: {
             include: {
@@ -281,7 +258,6 @@ async function createLiveAdjustment(data, user) {
  * @param {Object} data
  * @param {string} data.adjustment_number - Original or generated legacy reference
  * @param {Date|string} data.adjustment_date - Historical business date
- * @param {string} [data.warehouse_id] - Target warehouse ID
  * @param {string} [data.reason] - Legacy reason
  * @param {string} [data.notes] - Legacy notes
  * @param {string} data.user_id - Migration user ID
@@ -293,7 +269,6 @@ async function recordHistoricalAdjustment(data, batchId = null) {
   const {
     adjustment_number,
     adjustment_date,
-    warehouse_id,
     reason,
     notes,
     user_id,
@@ -311,7 +286,6 @@ async function recordHistoricalAdjustment(data, batchId = null) {
     data: {
       adjustment_number: adjustment_number || null,
       adjustment_date: new Date(adjustment_date),
-      warehouse_id: warehouse_id || null,
       user_id,
       reason: reason ? String(reason).trim() : null,
       notes: notes ? String(notes).trim() : null,
@@ -327,7 +301,6 @@ async function recordHistoricalAdjustment(data, batchId = null) {
       },
     },
     include: {
-      warehouse: { select: { id: true, code: true, name: true } },
       user: { select: { id: true, full_name: true, username: true } },
       items: {
         include: {
@@ -345,7 +318,6 @@ async function getStockAdjustmentById(id) {
   const adjustment = await prisma.stockAdjustment.findUnique({
     where: { id },
     include: {
-      warehouse: { select: { id: true, code: true, name: true } },
       user: { select: { id: true, full_name: true, username: true } },
       items: {
         include: {
@@ -361,18 +333,13 @@ async function getStockAdjustmentById(id) {
 }
 
 /**
- * List stock adjustments with pagination, warehouse, legacy import, date range, and search filters.
+ * List stock adjustments with pagination, legacy import, date range, and search filters.
  */
-async function listStockAdjustments({ page = 1, per_page = 20, warehouse_id, is_legacy_import, start_date, end_date, search } = {}) {
+async function listStockAdjustments({ page = 1, per_page = 20, is_legacy_import, start_date, end_date, search } = {}) {
   const skip = (page - 1) * per_page
   const take = Math.min(per_page, 100)
 
-  if (warehouse_id) {
-    await validateWarehouseId(warehouse_id, { allowInactive: true })
-  }
-
   const where = {}
-  if (warehouse_id) where.warehouse_id = warehouse_id
   if (is_legacy_import !== undefined) {
     where.is_legacy_import = is_legacy_import === 'true' || is_legacy_import === true
   }
@@ -400,7 +367,6 @@ async function listStockAdjustments({ page = 1, per_page = 20, warehouse_id, is_
       take,
       orderBy: { adjustment_date: 'desc' },
       include: {
-        warehouse: { select: { id: true, code: true, name: true } },
         user: { select: { id: true, username: true, full_name: true } },
         items: {
           include: {

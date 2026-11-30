@@ -4,9 +4,9 @@ async function listInventory(req, res, next) {
   try {
     const page = parseInt(req.query.page) || 1
     const per_page = parseInt(req.query.per_page) || 20
-    const { search, status, warehouse_id } = req.query
+    const { search, status } = req.query
 
-    const result = await inventoryService.listInventory({ page, per_page, search, status, warehouse_id })
+    const result = await inventoryService.listInventory({ page, per_page, search, status })
 
     res.json({
       success: true,
@@ -30,15 +30,14 @@ async function getLowStock(req, res, next) {
 
 async function adjustStock(req, res, next) {
   try {
-    const { product_id, quantity_change, notes, unit, warehouse_id } = req.body
+    const { product_id, quantity_change, notes, unit } = req.body
     const result = await inventoryService.adjustStock(
       product_id,
       quantity_change,
       'ADJUSTMENT',
       req.user.id,
       notes,
-      unit,
-      warehouse_id
+      unit
     )
     res.json({ success: true, data: result, message: 'Stock adjusted successfully' })
   } catch (err) {
@@ -75,11 +74,10 @@ async function listStockAdjustments(req, res, next) {
   try {
     const page = parseInt(req.query.page) || 1
     const per_page = parseInt(req.query.per_page) || 20
-    const { warehouse_id, is_legacy_import, start_date, end_date, search } = req.query
+    const { is_legacy_import, start_date, end_date, search } = req.query
     const result = await inventoryService.listStockAdjustments({
       page,
       per_page,
-      warehouse_id,
       is_legacy_import,
       start_date,
       end_date,

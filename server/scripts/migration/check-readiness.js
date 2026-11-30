@@ -196,7 +196,7 @@ function runReadinessCheck(options = {}) {
     const existingModels = [...schema.matchAll(/^model\s+(\w+)\s*\{/gm)].map((m) => m[1])
 
     // Approved Phase 2 models (ProductStock and ProductUnit deferred per owner decision)
-    const proposedModels = ['LegacyIdMap', 'MigrationBatch', 'MigrationIssue', 'Warehouse', 'StockAdjustment', 'StockAdjustmentItem']
+    const proposedModels = ['LegacyIdMap', 'MigrationBatch', 'MigrationIssue', 'StockAdjustment', 'StockAdjustmentItem']
     const missingProposed = proposedModels.filter((m) => !existingModels.includes(m))
 
     return {
@@ -213,10 +213,8 @@ function runReadinessCheck(options = {}) {
     const schema = fs.readFileSync(prismaSchema, 'utf-8')
     const proposedFields = [
       { model: 'Sale', field: 'sale_date' },
-      { model: 'Sale', field: 'warehouse_id' },
       { model: 'Sale', field: 'is_legacy_import' },
       { model: 'Purchase', field: 'purchase_date' },
-      { model: 'Purchase', field: 'warehouse_id' },
       { model: 'Purchase', field: 'is_legacy_import' },
       { model: 'Expense', field: 'is_legacy_import' },
     ]

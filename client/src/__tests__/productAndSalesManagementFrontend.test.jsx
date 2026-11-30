@@ -12,7 +12,6 @@ import { variationsService } from '../services/variations'
 import { brandsService } from '../services/brands'
 import { salesService } from '../services/sales'
 import { returnsService } from '../services/returns'
-import { warehouseService } from '../services/warehouses'
 
 // Mock services
 vi.mock('../services/products', () => ({
@@ -74,12 +73,6 @@ vi.mock('../services/returns', () => ({
   },
 }))
 
-vi.mock('../services/warehouses', () => ({
-  warehouseService: {
-    list: vi.fn(),
-    get: vi.fn(),
-  },
-}))
 
 vi.mock('../hooks/useAuth', () => ({
   useAuth: () => ({
@@ -329,7 +322,6 @@ describe('SalesPage Enhancements', () => {
     is_cancelled: false,
     user: { full_name: 'John Cashier' },
     customer: { name: 'Alice Customer' },
-    warehouse: { name: 'Main Branch' },
     items: [
       {
         id: 'si-1',
@@ -356,7 +348,6 @@ describe('SalesPage Enhancements', () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
-    warehouseService.list.mockResolvedValue({ data: { data: [{ id: 'wh-1', name: 'Main Warehouse' }] } })
     salesService.list.mockResolvedValue({
       data: {
         data: [mockSale],
@@ -491,7 +482,7 @@ describe('SalesPage Enhancements', () => {
 
     await waitFor(() => {
       expect(screen.getByText(/Cancel Sale: TRX-1001/i)).toBeInTheDocument()
-      expect(screen.getByText(/Unreturned inventory will be returned to the warehouse/i)).toBeInTheDocument()
+      expect(screen.getByText(/Unreturned inventory will be added back to inventory/i)).toBeInTheDocument()
     })
 
     const reasonInput = screen.getByPlaceholderText(/e\.g\. Customer cancelled order/i)
@@ -512,7 +503,6 @@ describe('SalesPage Enhancements', () => {
 describe('Sales Returns Module', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    warehouseService.list.mockResolvedValue({ data: { data: [] } })
     returnsService.listSalesReturns.mockResolvedValue({
       data: {
         data: [

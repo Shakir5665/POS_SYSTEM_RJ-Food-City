@@ -128,6 +128,8 @@ npm run db:deploy
 11. `20261122000000_add_legacy_migration_models`: Multi-warehouse support (`Warehouse`), transactional stock adjustments (`StockAdjustment`, `StockAdjustmentItem`), historical date overrides (`sale_date`, `purchase_date`, `is_legacy_import`), and legacy migration tracking (`LegacyIdMap`, `MigrationBatch`, `MigrationIssue`).
 12. `20261122010000_add_sales_and_purchase_returns`: Full reverse logistics architecture (`SalesReturn`, `SalesReturnItem`, `PurchaseReturn`, `PurchaseReturnItem`) with idempotency keys and warehouse routing.
 
+The files in `server/prisma/migrations` are the migration history. See the [single-store cutover procedure](docs/SINGLE_STORE_MIGRATION.md) for the current removal migration and how to verify an existing database before deployment.
+
 ### 3.2 Checking Migration Status
 
 To inspect which migrations are already applied and which are pending:

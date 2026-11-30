@@ -17,7 +17,6 @@ const prisma = require('../../utils/prismaClient')
 const {
   SOURCE_SYSTEM,
   resolveMigrationUser,
-  resolveWarehouse,
   resolveProduct,
   resolveSupplier,
   resolveCustomer,
@@ -64,13 +63,11 @@ async function runDryRun(options = {}) {
 
   // 1. Resolve read-only context
   const migrationUser = await resolveMigrationUser(prisma, { dryRun: true })
-  const warehouse = await resolveWarehouse(1, prisma, { dryRun: true })
   const approvedCategoryMappings = options.approvedCategoryMappings || {}
 
   const context = {
     batchId: null,
     migrationUser,
-    warehouse,
     dryRun: true,
     issues,
     approvedCategoryMappings,
@@ -220,7 +217,6 @@ async function executeMigration(options = {}) {
   const context = {
     batchId: batch.id,
     migrationUser: null,
-    warehouse: null,
     dryRun: false,
     issues,
     approvedCategoryMappings: options.approvedCategoryMappings || {},
@@ -230,9 +226,8 @@ async function executeMigration(options = {}) {
   let errorCount = 0
 
   try {
-    // 2. Resolve persistent migration user and warehouse
+    // 2. Resolve persistent migration user
     context.migrationUser = await resolveMigrationUser(prisma)
-    context.warehouse = await resolveWarehouse(1, prisma)
 
     // 3. Import Sales in transaction
     if (shouldRun('sales') && dataset.sales) {

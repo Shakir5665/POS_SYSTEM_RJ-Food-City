@@ -10,7 +10,6 @@ import { Badge } from '../components/Badge'
 import { Modal } from '../components/Modal'
 import { inventoryService } from '../services/inventory'
 import { stockAdjustmentService } from '../services/stockAdjustment'
-import { warehouseService } from '../services/warehouses'
 import { productsService } from '../services/products'
 import { formatCurrency } from '../utils/formatCurrency'
 import { formatQuantityWithUnit, getUnitCategory } from '../utils/uom'
@@ -66,20 +65,14 @@ export default function InventoryPage() {
   const [adjMeta, setAdjMeta] = useState({ page: 1, total_pages: 1, total: 0 })
   const [adjPage, setAdjPage] = useState(1)
   const [adjSearch, setAdjSearch] = useState('')
-  const [selectedWarehouseFilter, setSelectedWarehouseFilter] = useState('')
   const [adjLegacyFilter, setAdjLegacyFilter] = useState('all')
   const [adjStartDate, setAdjStartDate] = useState('')
   const [adjEndDate, setAdjEndDate] = useState('')
-
-  // Warehouses list for attribution
-  const [warehouses, setWarehouses] = useState([])
-  const [defaultWarehouse, setDefaultWarehouse] = useState(null)
 
   // Multi-Item Adjustment Creation Modal
   const [isNewAdjOpen, setIsNewAdjOpen] = useState(false)
   const [isConfirmOpen, setIsConfirmOpen] = useState(false)
   const [allProductsList, setAllProductsList] = useState([])
-  const [adjWarehouseId, setAdjWarehouseId] = useState('')
   const [adjReason, setAdjReason] = useState('Physical Count')
   const [adjNotes, setAdjNotes] = useState('')
   const [adjItems, setAdjItems] = useState([])
@@ -104,20 +97,6 @@ export default function InventoryPage() {
     }, 300)
     return () => clearTimeout(timer)
   }, [searchQuery])
-
-  // Fetch warehouses
-  useEffect(() => {
-    warehouseService
-      .list()
-      .then((res) => {
-        const list = res.data?.data || []
-        setWarehouses(list)
-        const def = list.find((w) => w.is_default && w.is_active) || list[0]
-        setDefaultWarehouse(def)
-        if (def) setAdjWarehouseId(def.id)
-      })
-      .catch(() => {})
-  }, [])
 
   // Fetch products
   const fetchProducts = useCallback(async () => {
@@ -175,7 +154,6 @@ export default function InventoryPage() {
         per_page: 15,
       }
       if (adjSearch.trim()) params.search = adjSearch.trim()
-      if (selectedWarehouseFilter) params.warehouse_id = selectedWarehouseFilter
       if (adjLegacyFilter === 'live') params.is_legacy_import = false
       if (adjLegacyFilter === 'legacy') params.is_legacy_import = true
       if (adjStartDate) params.start_date = adjStartDate
@@ -189,7 +167,7 @@ export default function InventoryPage() {
     } finally {
       setLoadingAdjustments(false)
     }
-  }, [adjPage, adjSearch, selectedWarehouseFilter, adjLegacyFilter, adjStartDate, adjEndDate])
+  }, [adjPage, adjSearch, adjLegacyFilter, adjStartDate, adjEndDate])
 
   useEffect(() => {
     if (viewMode === 'adjustments') {
@@ -204,7 +182,6 @@ export default function InventoryPage() {
         const res = await productsService.list({ per_page: 200, is_active: true })
         setAllProductsList(res.data?.data || [])
       }
-      setAdjWarehouseId(defaultWarehouse ? defaultWarehouse.id : '')
       setAdjReason('Physical Count')
       setAdjNotes('')
       setAdjItems([])
@@ -301,7 +278,6 @@ export default function InventoryPage() {
       const idempotencyKey = `ADJ-${Date.now()}-${Math.random().toString(36).substring(2, 8).toUpperCase()}`
 
       const payload = {
-        warehouse_id: adjWarehouseId || defaultWarehouse?.id,
         reason: adjReason,
         notes: adjNotes || undefined,
         idempotency_key: idempotencyKey,
@@ -465,7 +441,7 @@ export default function InventoryPage() {
           <div>
             <h1 className="text-2xl font-bold tracking-tight text-slate-900">Inventory Management</h1>
             <p className="text-xs font-medium text-slate-500 mt-1">
-              Authoritative stock tracking, physical stock adjustments, and warehouse movements
+              Track inventory levels and record stock adjustments
             </p>
           </div>
 
@@ -612,7 +588,7 @@ export default function InventoryPage() {
         {viewMode === 'adjustments' && (
           <div className="space-y-5">
             {/* Filter Bar */}
-            <div className="bg-white/80 backdrop-blur-md p-4 rounded-2xl border border-white/90 shadow-glass-sm grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+            <div className="bg-white/80 backdrop-blur-md p-4 rounded-2xl border border-white/90 shadow-glass-sm grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
               <div>
                 <label className="block text-[11px] font-semibold text-slate-500 uppercase mb-1">Search</label>
                 <input
@@ -625,25 +601,6 @@ export default function InventoryPage() {
                   }}
                   className="w-full text-xs border border-slate-200/90 rounded-xl px-3 py-2 bg-white/90 focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-600"
                 />
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-semibold text-slate-500 uppercase mb-1">Warehouse</label>
-                <select
-                  value={selectedWarehouseFilter}
-                  onChange={(e) => {
-                    setSelectedWarehouseFilter(e.target.value)
-                    setAdjPage(1)
-                  }}
-                  className="w-full text-xs border border-slate-200/90 rounded-xl px-3 py-2 bg-white/90 focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-600"
-                >
-                  <option value="">All Warehouses</option>
-                  {warehouses.map((wh) => (
-                    <option key={wh.id} value={wh.id}>
-                      {wh.name} ({wh.code})
-                    </option>
-                  ))}
-                </select>
               </div>
 
               <div>
@@ -710,7 +667,6 @@ export default function InventoryPage() {
                     <tr>
                       <th className="px-6 py-3.5 text-left font-semibold text-slate-500 uppercase tracking-wider">Adjustment #</th>
                       <th className="px-6 py-3.5 text-left font-semibold text-slate-500 uppercase tracking-wider">Date</th>
-                      <th className="px-6 py-3.5 text-left font-semibold text-slate-500 uppercase tracking-wider">Warehouse</th>
                       <th className="px-6 py-3.5 text-left font-semibold text-slate-500 uppercase tracking-wider">Reason</th>
                       <th className="px-6 py-3.5 text-center font-semibold text-slate-500 uppercase tracking-wider">Items</th>
                       <th className="px-6 py-3.5 text-center font-semibold text-slate-500 uppercase tracking-wider">Type</th>
@@ -725,16 +681,6 @@ export default function InventoryPage() {
                         </td>
                         <td className="px-6 py-4 text-slate-600 font-medium">
                           {new Date(adj.adjustment_date).toLocaleDateString()}
-                        </td>
-                        <td className="px-6 py-4 text-slate-700">
-                          {adj.warehouse?.name ? (
-                            <span className="inline-flex items-center gap-1.5 font-medium">
-                              <span>{adj.warehouse.name}</span>
-                              <span className="font-mono text-xs text-slate-400">({adj.warehouse.code})</span>
-                            </span>
-                          ) : (
-                            <span className="text-slate-400">—</span>
-                          )}
                         </td>
                         <td className="px-6 py-4 font-bold text-slate-900">
                           {adj.reason || 'General Adjustment'}
@@ -797,12 +743,6 @@ export default function InventoryPage() {
                 <div>
                   <p className="text-xs text-slate-400 font-semibold uppercase">Date</p>
                   <p className="text-xs font-bold text-slate-800 mt-1">{new Date(selectedAdjustment.adjustment_date).toLocaleDateString()}</p>
-                </div>
-                <div>
-                  <p className="text-xs text-slate-400 font-semibold uppercase">Warehouse</p>
-                  <p className="text-xs font-bold text-slate-800 mt-1">
-                    {selectedAdjustment.warehouse?.name || 'Default Warehouse'}
-                  </p>
                 </div>
                 <div>
                   <p className="text-xs text-slate-400 font-semibold uppercase">Reason</p>
@@ -880,25 +820,7 @@ export default function InventoryPage() {
           size="xl"
         >
           <div className="space-y-4">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5">Warehouse Location *</label>
-                <select
-                  value={adjWarehouseId}
-                  onChange={(e) => setAdjWarehouseId(e.target.value)}
-                  className="w-full border border-slate-200/90 rounded-xl px-3.5 py-2 text-sm bg-white/90 focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-600"
-                >
-                  <option value="">Default Warehouse</option>
-                  {warehouses
-                    .filter((w) => w.is_active)
-                    .map((wh) => (
-                      <option key={wh.id} value={wh.id}>
-                        {wh.name} ({wh.code})
-                      </option>
-                    ))}
-                </select>
-              </div>
-
+            <div className="space-y-4">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1.5">Reason for Adjustment *</label>
                 <select
@@ -914,7 +836,7 @@ export default function InventoryPage() {
                 </select>
               </div>
 
-              <div className="sm:col-span-2">
+              <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1.5">Notes / Audit Remarks</label>
                 <textarea
                   rows={2}
@@ -1039,12 +961,6 @@ export default function InventoryPage() {
             </div>
 
             <div className="space-y-2 text-xs bg-slate-50 p-4 rounded-xl border border-slate-200/80">
-              <div className="flex justify-between">
-                <span className="text-slate-500">Warehouse:</span>
-                <span className="font-bold text-slate-900">
-                  {warehouses.find((w) => w.id === adjWarehouseId)?.name || 'Default Warehouse'}
-                </span>
-              </div>
               <div className="flex justify-between">
                 <span className="text-slate-500">Reason:</span>
                 <span className="font-bold text-slate-900">{adjReason}</span>

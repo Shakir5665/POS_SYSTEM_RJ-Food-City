@@ -4,7 +4,7 @@ const app = require('../app')
 const prisma = require('../utils/prismaClient')
 const bcrypt = require('bcrypt')
 
-let adminUser, managerUser, adminToken, managerToken
+let adminUser, managerUser, ownerUser, adminToken, managerToken, ownerToken
 const createdIds = []
 
 async function login(username, password = 'testpass123') {
@@ -15,6 +15,10 @@ const asAdmin = (req) => req.set('Authorization', `Bearer ${adminToken}`)
 
 beforeAll(async () => {
   const password_hash = await bcrypt.hash('testpass123', 4)
+  ownerUser = await prisma.user.create({
+    data: { username: 'users_test_owner', email: 'users_owner@test.com', password_hash, full_name: 'Users Owner', role: 'SUPERADMIN' },
+  })
+  ownerToken = (await login('users_test_owner')).body.data.accessToken
   adminUser = await prisma.user.create({
     data: { username: 'users_test_admin', email: 'users_admin@test.com', password_hash, full_name: 'Users Admin', role: 'ADMIN' },
   })
@@ -26,14 +30,14 @@ beforeAll(async () => {
 })
 
 afterAll(async () => {
-  const ids = [adminUser.id, managerUser.id, ...createdIds]
+  const ids = [adminUser?.id, managerUser?.id, ownerUser?.id, ...createdIds].filter(Boolean)
   await prisma.authLog.deleteMany({ where: { user_id: { in: ids } } })
   await prisma.user.deleteMany({ where: { id: { in: ids } } })
   await prisma.$disconnect()
 })
 
 async function createUser(overrides = {}) {
-  const res = await asAdmin(request(app).post('/api/users')).send({
+  const res = await request(app).post('/api/users').set('Authorization', `Bearer ${ownerToken}`).send({
     username: `users_test_${Date.now()}_${createdIds.length}`,
     email: `users_${Date.now()}_${createdIds.length}@test.com`,
     password: 'secret1',
@@ -77,7 +81,7 @@ describe('/api/users', () => {
   })
 
   it('validates new users', async () => {
-    const res = await asAdmin(request(app).post('/api/users')).send({ username: 'x', email: 'bad', password: '123', full_name: '', role: 'OWNER' })
+    const res = await request(app).post('/api/users').set('Authorization', `Bearer ${ownerToken}`).send({ username: 'x', email: 'bad', password: '123', full_name: '', role: 'OWNER' })
     expect(res.status).toBe(422)
   })
 

@@ -1,13 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
-import WarehousesPage from '../pages/WarehousesPage'
 import MigrationPage from '../pages/MigrationPage'
 import SalesPage from '../pages/SalesPage'
 import PurchasesPage from '../pages/PurchasesPage'
 import ReportsPage from '../pages/ReportsPage'
 import InventoryPage from '../pages/InventoryPage'
-import { warehouseService } from '../services/warehouses'
 import { migrationService } from '../services/migration'
 import { returnsService } from '../services/returns'
 import { stockAdjustmentService } from '../services/stockAdjustment'
@@ -17,15 +15,6 @@ import { reportsService } from '../services/reports'
 import { inventoryService } from '../services/inventory'
 
 // Mock services
-vi.mock('../services/warehouses', () => ({
-  warehouseService: {
-    list: vi.fn(),
-    get: vi.fn(),
-    getDefault: vi.fn(),
-    create: vi.fn(),
-    update: vi.fn(),
-  },
-}))
 
 vi.mock('../services/migration', () => ({
   migrationService: {
@@ -131,40 +120,8 @@ vi.mock('../hooks/useSettings', () => ({
 describe('Phase 5 Frontend Comprehensive Verification', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    warehouseService.list.mockResolvedValue({
-      data: {
-        data: [
-          {
-            id: 'wh-1',
-            code: 'WH-001',
-            name: 'Main Warehouse',
-            is_default: true,
-            is_active: true,
-            address: '100 Main St',
-          },
-        ],
-      },
-    })
   })
 
-  describe('1. Warehouses Management (WarehousesPage)', () => {
-    it('renders warehouse listing and enforces global balance rule notice', async () => {
-      render(
-        <MemoryRouter>
-          <WarehousesPage />
-        </MemoryRouter>
-      )
-
-      expect(screen.getByText('Warehouse Management')).toBeInTheDocument()
-      expect(screen.getByText(/Authoritative Inventory Balance Architecture/i)).toBeInTheDocument()
-      expect(screen.getByText(/Product.quantity/i)).toBeInTheDocument()
-
-      await waitFor(() => {
-        expect(screen.getByText('Main Warehouse')).toBeInTheDocument()
-        expect(screen.getByText('WH-001')).toBeInTheDocument()
-      })
-    })
-  })
 
   describe('2. Migration Engine & Dashboard (MigrationPage)', () => {
     it('renders audit batches, unresolved mappings alert, and locked Excel dropzone', async () => {
@@ -228,7 +185,7 @@ describe('Phase 5 Frontend Comprehensive Verification', () => {
   })
 
   describe('3. Sales Management & Sales Returns (SalesPage)', () => {
-    it('displays legacy badge, warehouse attribution, and opens return modal with eligibility', async () => {
+    it('displays legacy badge and opens return modal with eligibility', async () => {
       salesService.list.mockResolvedValueOnce({
         data: {
           data: [
@@ -243,7 +200,6 @@ describe('Phase 5 Frontend Comprehensive Verification', () => {
               is_legacy_import: false,
               user: { full_name: 'Cashier Alice' },
               customer: { name: 'Bob' },
-              warehouse: { name: 'Main Warehouse' },
             },
             {
               id: 'sale-legacy',
@@ -256,7 +212,6 @@ describe('Phase 5 Frontend Comprehensive Verification', () => {
               is_legacy_import: true,
               user: { full_name: 'Migrated User' },
               customer: { name: 'Charlie' },
-              warehouse: { name: 'Main Warehouse' },
             },
           ],
           meta: { page: 1, total_pages: 1 },
@@ -320,7 +275,6 @@ describe('Phase 5 Frontend Comprehensive Verification', () => {
               return_date: '2026-11-22T10:30:00.000Z',
               sale: { transaction_id: 'TXN-1001' },
               customer: { name: 'Bob' },
-              warehouse: { name: 'Main Warehouse' },
               total_refund_amount: 50.0,
               refund_status: 'COMPLETED',
               user: { full_name: 'Manager Dave' },
@@ -363,7 +317,6 @@ describe('Phase 5 Frontend Comprehensive Verification', () => {
               payment_status: 'COMPLETED',
               is_legacy_import: false,
               supplier: { name: 'Nestle Supplier' },
-              warehouse: { name: 'Main Warehouse' },
               items: [{ id: 'pi-1' }],
             },
             {
@@ -378,7 +331,6 @@ describe('Phase 5 Frontend Comprehensive Verification', () => {
               payment_status: 'COMPLETED',
               is_legacy_import: true,
               supplier: { name: 'Historical Supplier' },
-              warehouse: { name: 'Main Warehouse' },
               items: [{ id: 'pi-leg' }],
             },
           ],
@@ -442,7 +394,6 @@ describe('Phase 5 Frontend Comprehensive Verification', () => {
               return_date: '2026-11-22T11:00:00.000Z',
               purchase: { purchase_number: 'PO-20261120-001' },
               supplier: { name: 'Nestle Supplier' },
-              warehouse: { name: 'Main Warehouse' },
               total_amount: 100.0,
               settlement_status: 'PENDING',
               user: { full_name: 'Manager Dave' },
@@ -539,7 +490,6 @@ describe('Phase 5 Frontend Comprehensive Verification', () => {
               adjustment_number: 'ADJ-20261122-001',
               adjustment_type: 'RECONCILIATION',
               adjustment_date: '2026-11-22T08:00:00.000Z',
-              warehouse: { name: 'Main Warehouse' },
               user: { full_name: 'Inventory Manager' },
               items: [{ id: 'ai-1', quantity_change: 5, product: { name: 'Item 1' } }],
             },

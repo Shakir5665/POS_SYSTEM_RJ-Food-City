@@ -14,7 +14,6 @@ import { UnmatchedPayments } from '../components/UnmatchedPayments'
 import { PageHeader } from '../components/PageHeader'
 import { GlassCard } from '../components/GlassCard'
 import { salesService } from '../services/sales'
-import { warehouseService } from '../services/warehouses'
 import { returnsService } from '../services/returns'
 import { broadcastRealtimeEvent } from '../utils/realtime'
 import { useSettings } from '../hooks/useSettings'
@@ -37,8 +36,6 @@ export default function SalesPage() {
   const [search, setSearch] = useState('')
   const [startDate, setStartDate] = useState(initialStart)
   const [endDate, setEndDate] = useState(initialEnd)
-  const [selectedWarehouse, setSelectedWarehouse] = useState('')
-  const [warehouses, setWarehouses] = useState([])
 
   // Sales state
   const [sales, setSales] = useState([])
@@ -108,19 +105,6 @@ export default function SalesPage() {
     }
   }, [activeActionMenuId])
 
-  // Load warehouses
-  useEffect(() => {
-    async function loadWarehouses() {
-      try {
-        const res = await warehouseService.list()
-        setWarehouses(res.data?.data || [])
-      } catch {
-        // Silently handle
-      }
-    }
-    loadWarehouses()
-  }, [])
-
   useEffect(() => {
     const paramStart = searchParams.get('startDate') || ''
     const paramEnd = searchParams.get('endDate') || ''
@@ -142,7 +126,6 @@ export default function SalesPage() {
         start_date: startDate || undefined,
         end_date: endDate || undefined,
         search: search.trim() || undefined,
-        warehouse_id: selectedWarehouse || undefined,
       })
       setSales(res.data?.data ?? [])
       setMeta(res.data?.meta ?? { page: 1, total_pages: 1 })
@@ -151,7 +134,7 @@ export default function SalesPage() {
     } finally {
       setLoading(false)
     }
-  }, [page, startDate, endDate, search, selectedWarehouse])
+  }, [page, startDate, endDate, search])
 
   // Fetch returns
   const fetchReturns = useCallback(async () => {
@@ -163,7 +146,6 @@ export default function SalesPage() {
         start_date: startDate || undefined,
         end_date: endDate || undefined,
         search: search.trim() || undefined,
-        warehouse_id: selectedWarehouse || undefined,
       })
       setReturnsList(res.data?.data ?? [])
       setReturnsMeta(res.data?.meta ?? { page: 1, total_pages: 1 })
@@ -172,7 +154,7 @@ export default function SalesPage() {
     } finally {
       setReturnsLoading(false)
     }
-  }, [returnsPage, startDate, endDate, search, selectedWarehouse])
+  }, [returnsPage, startDate, endDate, search])
 
   useEffect(() => {
     if (activeTab === 'SALES') {
@@ -542,11 +524,6 @@ export default function SalesPage() {
       label: 'Business Date',
       render: (v, row) => new Date(v || row.created_at).toLocaleDateString('en-GH'),
     },
-    {
-      key: 'warehouse',
-      label: 'Warehouse',
-      render: (v) => <span className="text-xs text-gray-700">{v?.name || 'Main Warehouse'}</span>,
-    },
     { key: 'user', label: 'Cashier', render: (v) => v?.full_name ?? '—' },
     { key: 'customer', label: 'Customer', render: (v) => v?.name ?? <span className="text-gray-400">—</span> },
     { key: 'payment_method', label: 'Payment', render: (v) => PAYMENT_METHOD_LABELS[v] ?? v },
@@ -651,11 +628,6 @@ export default function SalesPage() {
       render: (v) => <span className="text-xs font-medium text-gray-900">{v?.name || 'Walk-in'}</span>,
     },
     {
-      key: 'warehouse',
-      label: 'Warehouse',
-      render: (v) => <span className="text-xs text-gray-700">{v?.name || 'Main Warehouse'}</span>,
-    },
-    {
       key: 'refund_amount',
       label: 'Refund Amount',
       render: (_, row) => {
@@ -744,32 +716,16 @@ export default function SalesPage() {
               />
             </div>
             <div className="flex flex-wrap items-end gap-3">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5">Warehouse</label>
-                <select
-                  value={selectedWarehouse}
-                  onChange={changeFilter(setSelectedWarehouse)}
-                  className="px-3.5 py-2.5 text-sm border border-slate-200/80 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 bg-white/90 shadow-2xs font-medium text-slate-800"
-                >
-                  <option value="">All Warehouses</option>
-                  {warehouses.map((wh) => (
-                    <option key={wh.id} value={wh.id}>
-                      {wh.name} ({wh.code})
-                    </option>
-                  ))}
-                </select>
-              </div>
 
               <Input label="From" type="date" value={startDate} onChange={changeFilter(setStartDate)} />
               <Input label="To" type="date" value={endDate} onChange={changeFilter(setEndDate)} />
-              {(startDate || endDate || search || selectedWarehouse) && (
+              {(startDate || endDate || search) && (
                 <Button
                   variant="ghost"
                   onClick={() => {
                     setStartDate('')
                     setEndDate('')
                     setSearch('')
-                    setSelectedWarehouse('')
                     setPage(1)
                     setReturnsPage(1)
                     setSearchParams({}, { replace: true })
@@ -984,10 +940,6 @@ export default function SalesPage() {
                   <p className="font-semibold text-slate-900">{detailsSale.user?.full_name || 'Staff'}</p>
                 </div>
                 <div>
-                  <span className="text-slate-500">Warehouse:</span>
-                  <p className="font-semibold text-slate-900">{detailsSale.warehouse?.name || 'Main Warehouse'}</p>
-                </div>
-                <div>
                   <span className="text-slate-500">Payment Method:</span>
                   <p className="font-semibold text-slate-900">{PAYMENT_METHOD_LABELS[detailsSale.payment_method] || detailsSale.payment_method}</p>
                 </div>
@@ -1174,7 +1126,7 @@ export default function SalesPage() {
         {editSaleTarget && (
           <form onSubmit={handleSaveSaleEdit} className="space-y-4 text-xs text-slate-700">
             <div className="rounded-xl border border-amber-200/80 bg-gradient-to-r from-amber-50/90 via-white/75 to-orange-50/60 p-2.5 text-amber-900 shadow-[inset_0_1px_0_rgba(255,255,255,0.9)] backdrop-blur-sm text-2xs">
-              <span className="font-bold">Inventory & Price Notice:</span> Adjusting quantities here will calculate net stock diffs and automatically adjust warehouse stock with audit logs. Quantities cannot be reduced below already returned quantities.
+              <span className="font-bold">Inventory & Price Notice:</span> Adjusting quantities here will calculate net stock diffs and automatically adjust inventory with audit logs. Quantities cannot be reduced below already returned quantities.
             </div>
 
             {/* Editable items table */}
@@ -1475,7 +1427,7 @@ export default function SalesPage() {
                 Are you sure you want to cancel transaction {deleteSaleTarget.transaction_id}?
               </p>
               <p className="text-2xs text-danger-700">
-                • Unreturned inventory will be returned to the warehouse ({deleteSaleTarget.warehouse?.name || 'Main Warehouse'}).
+                • Unreturned inventory will be added back to inventory.
                 <br />• Any loyalty points awarded for this transaction will be reversed.
                 <br />• If payment was on customer credit, the customer balance will be adjusted accordingly.
               </p>
@@ -1549,10 +1501,6 @@ export default function SalesPage() {
                 <p className="font-semibold text-gray-900">
                   {new Date(returnSaleTarget.sale_date || returnSaleTarget.created_at).toLocaleDateString()}
                 </p>
-              </div>
-              <div>
-                <span className="text-gray-500">Warehouse:</span>
-                <p className="font-semibold text-gray-900">{returnSaleTarget.warehouse?.name || 'Main Warehouse'}</p>
               </div>
               <div>
                 <span className="text-gray-500">Sale Total:</span>

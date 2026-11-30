@@ -12,7 +12,6 @@ describe('Phase 5: Sales Returns End-to-End Tests', () => {
   let adminUser
   let managerUser
   let cashierUser
-  let testWarehouse
   let testCategory
   let testProduct1
   let testProduct2
@@ -55,9 +54,6 @@ describe('Phase 5: Sales Returns End-to-End Tests', () => {
     })
     await prisma.customer.deleteMany({
       where: { name: 'Customer Phase 5 SR' },
-    })
-    await prisma.warehouse.deleteMany({
-      where: { code: 'WH-P5-SR' },
     })
     await prisma.authLog.deleteMany({
       where: { user: { username: { in: ['p5_sr_admin', 'p5_sr_manager', 'p5_sr_cashier'] } } },
@@ -111,15 +107,7 @@ describe('Phase 5: Sales Returns End-to-End Tests', () => {
     const cashierLogin = await request(app).post('/api/auth/login').send({ username: 'p5_sr_cashier', password: 'testpass123' })
     cashierToken = cashierLogin.body.data.accessToken
 
-    // 4. Warehouse & Master Data
-    testWarehouse = await prisma.warehouse.create({
-      data: {
-        code: 'WH-P5-SR',
-        name: 'Warehouse Phase 5 SR',
-        is_default: false,
-        is_active: true,
-      },
-    })
+    // 4. Master Data
 
     testCategory = await prisma.category.create({
       data: { name: 'Category Phase 5 SR' },
@@ -167,7 +155,6 @@ describe('Phase 5: Sales Returns End-to-End Tests', () => {
       .set('Authorization', `Bearer ${managerToken}`)
       .send({
         customer_id: testCustomer.id,
-        warehouse_id: testWarehouse.id,
         payment_method: 'CASH',
         notes: 'Phase 5 Test Live Sale',
         items: [
@@ -198,7 +185,6 @@ describe('Phase 5: Sales Returns End-to-End Tests', () => {
         transaction_id: 'LEGACY-TX-P5-SR',
         user_id: adminUser.id,
         customer_id: testCustomer.id,
-        warehouse_id: testWarehouse.id,
         subtotal: 500,
         total_amount: 500,
         amount_paid: 500,
@@ -295,7 +281,6 @@ describe('Phase 5: Sales Returns End-to-End Tests', () => {
       })
       expect(log).not.toBeNull()
       expect(Number(log.quantity_change)).toBe(3)
-      expect(log.warehouse_id).toBe(testWarehouse.id)
     })
 
     it('GET /api/sales/:id/eligibility should reflect reduced remaining quantity', async () => {
