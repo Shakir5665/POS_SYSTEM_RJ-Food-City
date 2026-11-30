@@ -1,66 +1,64 @@
 # Dependencies
 node_modules/
-.pnp
-.pnp.js
 
-# Environment variables
+# Environment files and secrets
 .env
-.env.local
-.env.development.local
-.env.test.local
-.env.production.local
+.env.*
+!.env.example
+!.env.sample
 
-# Build outputs
+# Build and framework output
 dist/
 build/
 .vite/
+coverage/
+.nyc_output/
+*.tsbuildinfo
 
-# Logs
+# Runtime logs and local data
 logs/
 *.log
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
-
-# Database
 *.sqlite
 *.sqlite3
-
-# Uploads
+*.db-journal
 uploads/
-*.xlsx
-*.xlsx.bak
-*.xls
-*.csv.bak
+backups/
+*.dump
+.isolated_pg/
 
-# OS files
-.DS_Store
-Thumbs.db
+# Local test output
+test-results/
+playwright-report/
+blob-report/
 
-# Editor
+# Editor and OS files
 .vscode/
 .idea/
 *.swp
 *.swo
+.DS_Store
+Thumbs.db
+Desktop.ini
 
-# Testing
-coverage/
-.nyc_output/
-test-results/
-playwright-report/
+# Package manager / tooling caches
+.npm/
+.eslintcache
+.cache/
 
-# Prisma
+# Spreadsheet exports and temporary backups
+*.xlsx.bak
+*.xls.bak
+*.csv.bak
+*.tmp
+*.bak
+
+# Prisma temporary backups (keep migrations tracked)
 server/prisma/migrations/*.sql.bak
 
-# Backup files
-backups/
-
-# Local isolated database
-.isolated_pg/
-*.dump
-
-# Claude
+# Claude local configuration
+.claude/
 CLAUDE.md
 claude.md
-.claude/
-
