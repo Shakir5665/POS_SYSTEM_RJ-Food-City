@@ -10,6 +10,7 @@ const initialState = {
   initializationError: false,
   initializationAttempt: 0,
   systemLocked: false,
+  systemLockMessage: '',
 }
 
 function authReducer(state, action) {
@@ -22,6 +23,7 @@ function authReducer(state, action) {
         initializationError: false,
         initializationAttempt: state.initializationAttempt,
         systemLocked: false,
+        systemLockMessage: '',
       }
     case 'LOGOUT':
       return {
@@ -32,6 +34,7 @@ function authReducer(state, action) {
         initializationError: false,
         initializationAttempt: state.initializationAttempt,
         systemLocked: false,
+        systemLockMessage: '',
       }
     case 'AUTH_CHECKED':
       return {
@@ -39,6 +42,7 @@ function authReducer(state, action) {
         isLoading: false,
         initializationError: false,
         systemLocked: false,
+        systemLockMessage: '',
       }
     case 'SYSTEM_LOCKED':
       return {
@@ -48,6 +52,7 @@ function authReducer(state, action) {
         isLoading: false,
         initializationError: false,
         systemLocked: true,
+        systemLockMessage: action.message || 'Staff access is paused. Ask the system owner to turn access back on.',
       }
     case 'AUTH_INIT_FAILED':
       return {
@@ -55,6 +60,7 @@ function authReducer(state, action) {
         isLoading: false,
         initializationError: true,
         systemLocked: false,
+        systemLockMessage: '',
       }
     case 'AUTH_RETRY':
       return {
@@ -63,6 +69,7 @@ function authReducer(state, action) {
         initializationError: false,
         initializationAttempt: state.initializationAttempt + 1,
         systemLocked: false,
+        systemLockMessage: '',
       }
     default:
       return state
@@ -74,9 +81,9 @@ export function AuthProvider({ children }) {
   const requestControllerRef = useRef(null)
 
   useEffect(() => {
-    function handleSystemPaused() {
+    function handleSystemPaused(event) {
       clearAccessToken()
-      dispatch({ type: 'SYSTEM_LOCKED' })
+      dispatch({ type: 'SYSTEM_LOCKED', message: event.detail?.message })
     }
 
     function handleExpiry() {
@@ -119,7 +126,10 @@ export function AuthProvider({ children }) {
         const status = error.response?.status
         if (status === 423) {
           clearAccessToken()
-          dispatch({ type: 'SYSTEM_LOCKED' })
+          dispatch({
+            type: 'SYSTEM_LOCKED',
+            message: error.response?.data?.error?.message || error.response?.data?.message,
+          })
           return
         }
         const connectionFailed =

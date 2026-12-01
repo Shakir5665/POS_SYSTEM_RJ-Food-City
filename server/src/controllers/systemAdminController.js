@@ -22,7 +22,8 @@ async function setAccess(req, res, next) {
       req.body.access_enabled,
       req.user,
       req.ip,
-      req.headers['user-agent']
+      req.headers['user-agent'],
+      req.body.blocked_message
     )
     res.json({ success: true, data: status, message: 'System access status updated' })
   } catch (err) {

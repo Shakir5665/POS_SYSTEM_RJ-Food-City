@@ -63,6 +63,7 @@ export default function App() {
     initializationAttempt,
     retryInitialization,
     systemLocked,
+    systemLockMessage,
   } = useAuth()
   const [slowAttempt, setSlowAttempt] = useState(null)
   const [fadeCompleteAttempt, setFadeCompleteAttempt] = useState(null)
@@ -89,7 +90,7 @@ export default function App() {
     return () => window.clearTimeout(timer)
   }, [isLoading, initializationError, initializationAttempt])
 
-  if (systemLocked) return <SystemLockedPage onRetry={retryInitialization} />
+  if (systemLocked) return <SystemLockedPage onRetry={retryInitialization} message={systemLockMessage} />
 
   return (
     <>

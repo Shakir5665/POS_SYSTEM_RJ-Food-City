@@ -1,7 +1,7 @@
 import { Button } from '../components/Button'
 import { AuthLayout } from '../layouts/AuthLayout'
 
-export default function SystemLockedPage({ onRetry }) {
+export default function SystemLockedPage({ onRetry, message }) {
   return (
     <AuthLayout>
       <div className="text-center">
@@ -11,7 +11,7 @@ export default function SystemLockedPage({ onRetry }) {
           </svg>
         </div>
         <h1 className="text-xl font-bold tracking-tight text-slate-900">Staff access is paused</h1>
-        <p className="mt-2 text-sm text-slate-500">Ask the system owner to turn staff access back on.</p>
+        <p className="mt-2 text-sm leading-6 text-slate-600">{message || 'Ask the system owner to turn staff access back on.'}</p>
         <Button className="mt-6 w-full" onClick={onRetry}>Check again</Button>
       </div>
     </AuthLayout>

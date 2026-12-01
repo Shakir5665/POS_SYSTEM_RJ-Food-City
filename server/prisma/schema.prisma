@@ -261,6 +261,7 @@ model Settings {
 model SystemControl {
   id                 String   @id @default("global")
   access_enabled     Boolean  @default(true)
+  access_block_message String  @default("")
   owner_user_id      String?  @unique
   updated_by_user_id String?
   created_at         DateTime @default(now())

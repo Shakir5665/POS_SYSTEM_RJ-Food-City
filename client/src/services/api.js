@@ -52,7 +52,9 @@ api.interceptors.response.use(
 
     if (error.response?.status === 423 && typeof window !== 'undefined') {
       clearAccessToken()
-      window.dispatchEvent(new Event('system-access-paused'))
+      window.dispatchEvent(new CustomEvent('system-access-paused', {
+        detail: { message: error.response?.data?.error?.message || error.response?.data?.message },
+      }))
       return Promise.reject(error)
     }
 

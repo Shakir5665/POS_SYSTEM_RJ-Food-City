@@ -11,7 +11,10 @@ router.use(authorize(['SUPERADMIN']))
 router.get('/status', controller.getStatus)
 router.put(
   '/access',
-  [body('access_enabled').isBoolean().withMessage('Access status must be true or false')],
+  [
+    body('access_enabled').isBoolean().withMessage('Access status must be true or false'),
+    body('blocked_message').optional({ nullable: true }).isString().isLength({ max: 500 }).withMessage('Blocked message must be 500 characters or fewer'),
+  ],
   validate,
   controller.setAccess
 )
