@@ -59,8 +59,10 @@ export function Modal({ isOpen, onClose, title, children, size = 'md' }) {
       if (e.key === 'Tab') {
         const modal = modalRef.current
         if (!modal) return
-        const focusable = modal.querySelectorAll(
+        const focusable = Array.from(modal.querySelectorAll(
           'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
+        )).filter(
+          (element) => !element.matches(':disabled') && !element.closest('[hidden]')
         )
         if (focusable.length === 0) return
 

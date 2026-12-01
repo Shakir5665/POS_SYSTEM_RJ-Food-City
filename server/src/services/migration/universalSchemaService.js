@@ -41,7 +41,7 @@ const APPROVED_TABLES_CONFIG = {
     protectedColumns: [],
     supportsUpsert: true,
     defaultMatchingKey: 'id',
-    allowedMatchingKeys: ['id', 'name', 'phone'],
+    allowedMatchingKeys: ['id'],
   },
   ExpenseCategory: {
     description: 'Operational expense classification categories',

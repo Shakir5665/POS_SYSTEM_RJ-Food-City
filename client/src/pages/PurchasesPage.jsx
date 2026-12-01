@@ -12,6 +12,7 @@ import { Badge } from '../components/Badge'
 import { PageHeader } from '../components/PageHeader'
 import { GlassCard } from '../components/GlassCard'
 import { MetricCard } from '../components/MetricCard'
+import { PurchaseSupplierForm } from '../components/PurchaseSupplierForm'
 import { purchasesService } from '../services/purchases'
 import { suppliersService } from '../services/suppliers'
 import { productsService } from '../services/products'
@@ -59,6 +60,9 @@ export default function PurchasesPage() {
   const [suppliersList, setSuppliersList] = useState([])
   const [productsList, setProductsList] = useState([])
   const [selectedSupplierId, setSelectedSupplierId] = useState('')
+  const [supplierAction, setSupplierAction] = useState(null)
+  const [supplierSaving, setSupplierSaving] = useState(false)
+  const selectedSupplier = suppliersList.find((supplier) => supplier.id === selectedSupplierId)
   const [purchaseDate, setPurchaseDate] = useState(() => new Date().toISOString().split('T')[0])
   const [orderStatus, setOrderStatus] = useState('ORDERED') // ORDERED or RECEIVED
   const [orderNotes, setOrderNotes] = useState('')
@@ -157,7 +161,7 @@ export default function PurchasesPage() {
       const prods = prodRes.data?.data || []
       setSuppliersList(sups)
       setProductsList(prods)
-      if (sups.length > 0) setSelectedSupplierId(sups[0].id)
+      setSelectedSupplierId(sups[0]?.id || '')
       setCurProduct('')
       setProductSearch('')
       setCurCost('')
@@ -173,6 +177,30 @@ export default function PurchasesPage() {
       setCreateModalOpen(true)
     } catch {
       toast.error('Failed to load suppliers and products')
+    }
+  }
+
+  async function saveOrderSupplier(details) {
+    setSupplierSaving(true)
+    try {
+      if (supplierAction === 'Delete') {
+        await suppliersService.update(selectedSupplier.id, { is_active: false })
+        setSuppliersList((list) => list.filter((supplier) => supplier.id !== selectedSupplier.id))
+        setSelectedSupplierId('')
+        toast.success('Supplier removed from new purchase orders')
+      } else {
+        const { data } = supplierAction === 'Edit'
+          ? await suppliersService.update(selectedSupplier.id, details)
+          : await suppliersService.create(details)
+        const saved = data.data
+        setSuppliersList((list) => [...list.filter((supplier) => supplier.id !== saved.id), saved]
+          .sort((a, b) => a.name.localeCompare(b.name)))
+        setSelectedSupplierId(saved.id)
+        toast.success(supplierAction === 'Edit' ? 'Supplier updated' : 'Supplier added')
+      }
+      setSupplierAction(null)
+    } finally {
+      setSupplierSaving(false)
     }
   }
 
@@ -784,23 +812,54 @@ export default function PurchasesPage() {
       {/* Create Purchase Order Modal */}
       <Modal
         isOpen={createModalOpen}
-        onClose={() => setCreateModalOpen(false)}
-        title="Create New Purchase Order"
+        onClose={supplierSaving ? undefined : () => {
+          if (supplierAction) setSupplierAction(null)
+          else setCreateModalOpen(false)
+        }}
+        title={supplierAction ? `${supplierAction} Supplier` : 'Create New Purchase Order'}
         size="lg"
       >
-        <form onSubmit={handleCreatePurchase} className="space-y-4">
+        {supplierAction && (
+          <PurchaseSupplierForm
+            action={supplierAction}
+            supplier={supplierAction === 'Add' ? null : selectedSupplier}
+            saving={supplierSaving}
+            onSave={saveOrderSupplier}
+            onCancel={() => setSupplierAction(null)}
+          />
+        )}
+        <form onSubmit={handleCreatePurchase} hidden={Boolean(supplierAction)} className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div>
-              <label className="block text-xs font-medium text-gray-700 mb-1">Supplier *</label>
+            <div className="sm:col-span-2">
+              <div className="mb-1 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs">
+                <label htmlFor="purchase-supplier" className="font-medium text-gray-700">Supplier *</label>
+                <div className="flex items-center gap-3 font-semibold">
+                  <button type="button" onClick={() => setSupplierAction('Add')} className="text-primary-600 hover:text-primary-800">
+                    + New Supplier
+                  </button>
+                  {selectedSupplier && (
+                    <>
+                      <button type="button" aria-label="Edit supplier" onClick={() => setSupplierAction('Edit')} className="text-slate-600 hover:text-primary-700">
+                        Edit
+                      </button>
+                      <button type="button" aria-label="Delete supplier" onClick={() => setSupplierAction('Delete')} className="text-danger-600 hover:text-danger-700">
+                        Delete
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
               <select
+                id="purchase-supplier"
                 value={selectedSupplierId}
                 onChange={(e) => setSelectedSupplierId(e.target.value)}
                 className="w-full px-3 py-2 text-xs border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500 bg-white"
                 required
               >
+                <option value="">Select a supplier</option>
                 {suppliersList.map((sup) => (
                   <option key={sup.id} value={sup.id}>
-                    {sup.name} {sup.phone ? `(${sup.phone})` : ''}
+                    {sup.name}{sup.phone ? ` (${sup.phone})` : ''}
                   </option>
                 ))}
               </select>

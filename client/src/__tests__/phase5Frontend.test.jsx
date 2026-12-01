@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import MigrationPage from '../pages/MigrationPage'
 import SalesPage from '../pages/SalesPage'
@@ -13,6 +13,8 @@ import { salesService } from '../services/sales'
 import { purchasesService } from '../services/purchases'
 import { reportsService } from '../services/reports'
 import { inventoryService } from '../services/inventory'
+import { productsService } from '../services/products'
+import { suppliersService } from '../services/suppliers'
 
 // Mock services
 
@@ -97,6 +99,8 @@ vi.mock('../services/products', () => ({
 vi.mock('../services/suppliers', () => ({
   suppliersService: {
     list: vi.fn().mockResolvedValue({ data: { data: [] } }),
+    create: vi.fn(),
+    update: vi.fn(),
   },
 }))
 
@@ -301,6 +305,49 @@ describe('Phase 5 Frontend Comprehensive Verification', () => {
   })
 
   describe('4. Purchases Management & Vendor Returns (PurchasesPage)', () => {
+    it('adds, edits, and removes suppliers while preserving the purchase draft', async () => {
+      const response = (data) => ({ data: { data } })
+      const supplier = { id: 'supplier-2', name: 'New Supplier Ltd.' }
+      purchasesService.list.mockResolvedValueOnce(response([]))
+      productsService.list.mockResolvedValueOnce(response([]))
+      suppliersService.list.mockResolvedValueOnce(response([{ id: 'supplier-1', name: 'Existing Supplier' }]))
+      suppliersService.create.mockResolvedValueOnce(response(supplier))
+      suppliersService.update
+        .mockResolvedValueOnce(response({ ...supplier, name: 'Renamed Supplier' }))
+        .mockResolvedValueOnce(response({ ...supplier, is_active: false }))
+
+      render(<MemoryRouter><PurchasesPage /></MemoryRouter>)
+      fireEvent.click(screen.getByRole('button', { name: /New Purchase Order/i }))
+      const purchase = await screen.findByRole('dialog', { name: 'Create New Purchase Order' })
+      const notes = within(purchase).getByPlaceholderText('e.g. Expected Friday batch')
+      fireEvent.change(notes, { target: { value: 'Keep the order draft' } })
+
+      fireEvent.click(within(purchase).getByRole('button', { name: '+ New Supplier' }))
+      expect(screen.getByLabelText(/Supplier Name/)).toHaveValue('')
+      fireEvent.change(screen.getByLabelText(/Supplier Name/), { target: { value: supplier.name } })
+      fireEvent.click(screen.getByRole('button', { name: 'Add Supplier' }))
+      const selectSupplier = () => within(purchase).getByRole('combobox', { name: /Supplier/ })
+      await waitFor(() => expect(selectSupplier()).toHaveValue(supplier.id))
+      expect(suppliersService.create).toHaveBeenCalledWith(expect.objectContaining({ name: supplier.name }))
+
+      fireEvent.click(within(purchase).getByRole('button', { name: 'Edit supplier' }))
+      expect(screen.getByLabelText(/Supplier Name/)).toHaveValue(supplier.name)
+      fireEvent.change(screen.getByLabelText(/Supplier Name/), { target: { value: 'Renamed Supplier' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }))
+      await waitFor(() => expect(selectSupplier()).toHaveDisplayValue('Renamed Supplier'))
+
+      fireEvent.click(within(purchase).getByRole('button', { name: 'Delete supplier' }))
+      const confirm = screen.getByRole('dialog', { name: 'Delete Supplier' })
+      expect(suppliersService.update).toHaveBeenCalledTimes(1)
+      fireEvent.click(within(confirm).getByRole('button', { name: 'Delete Supplier' }))
+      await waitFor(() => expect(selectSupplier()).toHaveValue(''))
+      expect(suppliersService.update).toHaveBeenLastCalledWith(supplier.id, { is_active: false })
+      expect(within(selectSupplier()).queryByRole('option', { name: 'Renamed Supplier' })).not.toBeInTheDocument()
+      expect(notes).toBeVisible()
+      expect(notes).toHaveValue('Keep the order draft')
+      expect(purchasesService.create).not.toHaveBeenCalled()
+    })
+
     it('displays purchase orders, legacy import badge, and opens vendor return modal', async () => {
       purchasesService.list.mockResolvedValueOnce({
         data: {

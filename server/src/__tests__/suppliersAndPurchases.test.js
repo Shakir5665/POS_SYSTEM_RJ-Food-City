@@ -6,6 +6,7 @@ const prisma = require('../utils/prismaClient')
 const bcrypt = require('bcrypt')
 
 let adminUser, adminToken, testCategory, testProduct, testSupplier
+const extraSupplierIds = []
 
 async function login(username) {
   const res = await request(app).post('/api/auth/login').send({ username, password: 'testpass123' })
@@ -50,6 +51,9 @@ beforeAll(async () => {
 })
 
 afterAll(async () => {
+  if (extraSupplierIds.length) {
+    await prisma.supplier.deleteMany({ where: { id: { in: extraSupplierIds } } })
+  }
   if (testSupplier?.id) {
     const payments = await prisma.supplierPayment.findMany({ where: { supplier_id: testSupplier.id }, select: { id: true } })
     const paymentIds = payments.map((p) => p.id)
@@ -98,17 +102,31 @@ describe('Batch 7: Supplier and Inventory Purchase Management', () => {
     testSupplier = res.body.data
   })
 
-  it('rejects registering a supplier with duplicate phone', async () => {
+  it('registers a separate supplier with the same name, phone, and email', async () => {
+    const details = { name: testSupplier.name, phone: testSupplier.phone, email: testSupplier.email }
     const res = await request(app)
       .post('/api/suppliers')
       .set('Authorization', `Bearer ${adminToken}`)
-      .send({
-        name: 'Duplicate Apex',
-        phone: testSupplier.phone,
-      })
+      .send(details)
 
-    expect(res.status).toBe(409)
-    expect(res.body.success).toBe(false)
+    if (res.body.data?.id) extraSupplierIds.push(res.body.data.id)
+    expect(res.status).toBe(201)
+    expect(res.body.data).toMatchObject(details)
+    expect(res.body.data.id).not.toBe(testSupplier.id)
+  })
+
+  it('allows a supplier to be updated to another supplier’s contact details', async () => {
+    const supplier = await prisma.supplier.create({ data: { name: 'Other Wholesale Supplier' } })
+    extraSupplierIds.push(supplier.id)
+    const details = { name: testSupplier.name, phone: testSupplier.phone, email: testSupplier.email }
+
+    const res = await request(app)
+      .put(`/api/suppliers/${supplier.id}`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send(details)
+
+    expect(res.status).toBe(200)
+    expect(res.body.data).toMatchObject({ ...details, id: supplier.id })
   })
 
   it('creates an ORDERED purchase on full credit without altering stock yet', async () => {

@@ -1,5 +1,5 @@
 const prisma = require('../utils/prismaClient')
-const { NotFoundError, ConflictError, ValidationError } = require('../utils/errors')
+const { NotFoundError, ValidationError } = require('../utils/errors')
 const { Decimal, toMoney } = require('../utils/money')
 
 async function listSuppliers({ page = 1, per_page = 20, search, is_active } = {}) {
@@ -108,16 +108,6 @@ async function createSupplier(data) {
     ])
   }
 
-  if (data.phone) {
-    const existing = await prisma.supplier.findFirst({ where: { phone: data.phone } })
-    if (existing) throw new ConflictError('Supplier with this phone number already exists')
-  }
-
-  if (data.email) {
-    const existing = await prisma.supplier.findFirst({ where: { email: data.email } })
-    if (existing) throw new ConflictError('Supplier with this email already exists')
-  }
-
   return prisma.supplier.create({
     data: {
       name: data.name.trim(),
@@ -133,16 +123,6 @@ async function createSupplier(data) {
 async function updateSupplier(id, data) {
   const existing = await prisma.supplier.findUnique({ where: { id } })
   if (!existing) throw new NotFoundError('Supplier not found')
-
-  if (data.phone && data.phone !== existing.phone) {
-    const conflict = await prisma.supplier.findFirst({ where: { phone: data.phone, id: { not: id } } })
-    if (conflict) throw new ConflictError('Supplier with this phone number already exists')
-  }
-
-  if (data.email && data.email !== existing.email) {
-    const conflict = await prisma.supplier.findFirst({ where: { email: data.email, id: { not: id } } })
-    if (conflict) throw new ConflictError('Supplier with this email already exists')
-  }
 
   return prisma.supplier.update({
     where: { id },
