@@ -14,6 +14,7 @@ import { MetricCard } from '../components/MetricCard'
 import { SearchableSelect } from '../components/SearchableSelect'
 import { financeService } from '../services/finance'
 import { formatCurrency, formatCompactCurrency } from '../utils/formatCurrency'
+import { subscribeRealtimeEvents } from '../utils/realtime'
 
 const TABS = [
   { key: 'overview', label: 'Financial Overview' },
@@ -164,6 +165,26 @@ export default function FinancePage() {
     if (activeTab === 'assets') fetchAssets()
     if (activeTab === 'equity') fetchEquity()
   }, [activeTab, fetchSummary, fetchExpenses, fetchAssets, fetchEquity])
+
+  useEffect(() => {
+    if (activeTab !== 'overview') return undefined
+
+    const refreshWhenVisible = () => {
+      if (document.visibilityState === 'visible') fetchSummary()
+    }
+    const unsubscribe = subscribeRealtimeEvents(
+      ['sale:created', 'sale:updated', 'sale:cancelled', 'sale:refunded'],
+      refreshWhenVisible,
+    )
+    const interval = setInterval(refreshWhenVisible, 30000)
+    document.addEventListener('visibilitychange', refreshWhenVisible)
+
+    return () => {
+      unsubscribe()
+      clearInterval(interval)
+      document.removeEventListener('visibilitychange', refreshWhenVisible)
+    }
+  }, [activeTab, fetchSummary])
 
   function openExpenseModal() {
     let catId = expenseForm.category_id
@@ -493,7 +514,20 @@ export default function FinancePage() {
         {activeTab === 'overview' && summaryError && <p role="alert">Couldn’t load the finance totals. <button className="underline" onClick={fetchSummary}>Try again</button></p>}
         {activeTab === 'overview' && !summaryError && summary && (
           <div className="space-y-6">
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6 gap-3">
+              <MetricCard
+                size="compact"
+                title="Net Profit"
+                value={formatCompactCurrency(summary.net_profit ?? summary.retained_earnings ?? 0)}
+                tooltip={formatCurrency(summary.net_profit ?? summary.retained_earnings ?? 0)}
+                subtitle="Sales less product costs and expenses"
+                color={(summary.net_profit ?? summary.retained_earnings ?? 0) >= 0 ? 'green' : 'red'}
+                icon={
+                  <svg className="w-4 h-4 sm:w-4.5 sm:h-4.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M3 17l6-6 4 4 8-8M15 7h6v6" />
+                  </svg>
+                }
+              />
               <MetricCard
                 size="compact"
                 title="Operating Expenses"
@@ -530,7 +564,7 @@ export default function FinancePage() {
                 value={formatCompactCurrency(summary.net_capital)}
                 tooltip={formatCurrency(summary.net_capital)}
                 subtitle={`In: ${formatCompactCurrency(summary.total_contributions)} | Out: ${formatCompactCurrency(summary.total_withdrawals || 0)}`}
-                color="green"
+                color="blue"
                 valueClassName="text-emerald-600 font-bold"
                 iconBg="bg-emerald-50 text-emerald-600 border border-emerald-100"
                 icon={
@@ -736,7 +770,7 @@ export default function FinancePage() {
                 value={formatCompactCurrency(equityMeta.summary?.net_owner_equity || 0)}
                 tooltip={formatCurrency(equityMeta.summary?.net_owner_equity || 0)}
                 subtitle="Current net capital invested"
-                color="blue"
+                color="green"
                 valueClassName="text-blue-600 font-bold"
                 iconBg="bg-blue-50 text-blue-600 border border-blue-100"
                 icon={

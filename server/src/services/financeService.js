@@ -417,6 +417,7 @@ async function getFinanceSummary() {
     total_contributions,
     total_withdrawals,
     net_capital,
+    net_profit: retained_earnings,
     retained_earnings,
     total_equity,
     total_supplier_payables,
