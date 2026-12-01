@@ -3,6 +3,7 @@ import { useState, useEffect, useCallback } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import { DashboardLayout } from '../layouts/DashboardLayout'
+import { RefreshPageButton } from '../components/RefreshPageButton'
 import { Button } from '../components/Button'
 import { Badge } from '../components/Badge'
 import { Table } from '../components/Table'
@@ -329,13 +330,16 @@ export default function CustomerDetailPage() {
               <h1 className="text-2xl font-bold tracking-tight text-slate-900">{customer?.name}</h1>
               
             </div>
-            {debt > 0 && (
-              <Button variant="primary" onClick={() => setIsRepaymentOpen(true)}>
-                Record Debt Repayment
-              </Button>
-            )}
+            <div className="flex flex-wrap items-center gap-2.5">
+              <RefreshPageButton />
+              {debt > 0 && (
+                <Button variant="primary" onClick={() => setIsRepaymentOpen(true)}>
+                  Record Debt Repayment
+                </Button>
+              )}
+            </div>
           </div>
-        </div>
+            </div>
 
         {/* Profile & KPI Cards */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">

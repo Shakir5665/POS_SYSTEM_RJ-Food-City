@@ -1,8 +1,9 @@
 import { fieldErrors, staffMessage } from '../utils/staffMessage'
-import { useState, useEffect, useRef, useCallback } from 'react'
+import { useState, useEffect } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import { DashboardLayout } from '../layouts/DashboardLayout'
+import { RefreshPageButton } from '../components/RefreshPageButton'
 import { Button } from '../components/Button'
 import { Input } from '../components/Input'
 import { Modal } from '../components/Modal'
@@ -12,30 +13,82 @@ import { variationsService } from '../services/variations'
 import { useSettings } from '../hooks/useSettings'
 import { UOM_CONFIG, getUnitsForCategory, getBaseUnit, getDefaultPricingUnit } from '../utils/uom'
 
+const productOptions = {
+  category_id: {
+    label: 'Category',
+    emptyLabel: 'Unassigned (No Category)',
+    list: productsService.categories,
+    create: productsService.createCategory,
+    update: productsService.updateCategory,
+    remove: productsService.deleteCategory,
+  },
+  brand_id: {
+    label: 'Brand',
+    emptyLabel: 'None (Generic / Unbranded)',
+    list: brandsService.list,
+    create: brandsService.create,
+    update: brandsService.update,
+    remove: brandsService.delete,
+  },
+  variation_id: {
+    label: 'Variation',
+    emptyLabel: 'None (Standard Product)',
+    list: variationsService.list,
+    create: variationsService.create,
+    update: variationsService.update,
+    remove: variationsService.delete,
+  },
+}
+
+const optionFieldClass = 'block w-full rounded-xl border border-slate-200/90 bg-white/90 px-3.5 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-600'
+
+function optionValue(value) {
+  return typeof value === 'string' ? value : value.value
+}
+
+function ProductOptionSelect({ field, options, value, onChange, onManage }) {
+  const { label, emptyLabel } = productOptions[field]
+  const selected = options?.find((option) => option.id === value)
+
+  return (
+    <div>
+      <div className="mb-1.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+        <label htmlFor={field} className="text-xs font-semibold text-slate-700">{label}</label>
+        <div className="flex flex-wrap items-center gap-3 text-xs font-semibold">
+          <button type="button" disabled={!options} onClick={() => onManage(field, 'create')} className="text-primary-600 hover:text-primary-800 disabled:opacity-50">
+            + New {label}
+          </button>
+          {selected && (
+            <>
+              <button type="button" aria-label={`Edit ${label}`} onClick={() => onManage(field, 'edit', selected)} className="text-slate-600 hover:text-primary-700">
+                Edit
+              </button>
+              <button type="button" aria-label={`Delete ${label}`} onClick={() => onManage(field, 'delete', selected)} className="text-danger-600 hover:text-danger-700">
+                Delete
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+      <select id={field} value={value} onChange={(e) => onChange(field, e.target.value)} className={optionFieldClass} disabled={!options}>
+        <option value="">{options ? emptyLabel : `Loading ${label.toLowerCase()} options…`}</option>
+        {options?.map((option) => <option key={option.id} value={option.id}>{option.name}</option>)}
+      </select>
+    </div>
+  )
+}
+
 export default function ProductFormPage() {
   const { currency_symbol: currencySymbol = 'LKR' } = useSettings()
   const navigate = useNavigate()
   const { id } = useParams()
   const isEditing = Boolean(id)
 
-  const [categories, setCategories] = useState([])
-  const [brands, setBrands] = useState([])
-  const [variations, setVariations] = useState([])
+  const [options, setOptions] = useState({})
+  const [optionModal, setOptionModal] = useState(null)
   const [isLoadingProduct, setIsLoadingProduct] = useState(isEditing)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [errors, setErrors] = useState({})
-  const fileInputRef = useRef(null)
-
-  // Category modal state (create, edit, delete)
-  const [categoryModal, setCategoryModal] = useState({
-    open: false,
-    mode: 'create', // 'create' | 'edit' | 'delete'
-    category: null,
-    name: '',
-    description: '',
-    isSubmitting: false,
-    error: '',
-  })
 
   const [form, setForm] = useState({
     name: '',
@@ -57,110 +110,98 @@ export default function ProductFormPage() {
     low_stock_threshold: '',
     is_active: true,
   })
-  const [imageFile, setImageFile] = useState(null)
-  const [imagePreview, setImagePreview] = useState(null)
-
-  // Load categories with optional auto-select
-  const loadCategories = useCallback(async (selectId = null) => {
-    try {
-      const res = await productsService.categories()
-      const list = res.data?.data || []
-      setCategories(list)
-      if (selectId) {
-        setForm((prev) => ({ ...prev, category_id: selectId }))
-      }
-    } catch {
-      toast.error('Failed to load categories')
-    }
-  }, [])
 
   useEffect(() => {
-    loadCategories()
-    brandsService
-      .list()
-      .then((res) => setBrands(res.data?.data || []))
-      .catch(() => {})
-    variationsService
-      .list()
-      .then((res) => setVariations(res.data?.data || []))
-      .catch(() => {})
-  }, [loadCategories])
+    let active = true
+    for (const [field, config] of Object.entries(productOptions)) {
+      config.list()
+        .then((res) => {
+          if (active) setOptions((prev) => ({ ...prev, [field]: res.data?.data || [] }))
+        })
+        .catch(() => {
+          if (active) {
+            setOptions((prev) => ({ ...prev, [field]: [] }))
+            toast.error(`Could not load ${config.label.toLowerCase()} options`)
+          }
+        })
+    }
+    return () => { active = false }
+  }, [])
 
-  function openCategoryModal(mode, category = null) {
-    setCategoryModal({
-      open: true,
-      mode,
-      category,
-      name: category ? category.name : '',
-      description: category?.description || '',
-      isSubmitting: false,
+  function openOptionModal(field, mode, option = null) {
+    setOptionModal({
+      field, mode, option,
+      name: option?.name || '',
+      description: option?.description || '',
+      values: option?.values?.map(optionValue).join('\n') || '',
+      saving: false,
       error: '',
     })
   }
 
-  function closeCategoryModal() {
-    setCategoryModal({
-      open: false,
-      mode: 'create',
-      category: null,
-      name: '',
-      description: '',
-      isSubmitting: false,
-      error: '',
-    })
+  function changeOptionModal(field, value) {
+    setOptionModal((prev) => ({ ...prev, error: '', [field]: value }))
   }
 
-  async function handleCategorySubmit(e) {
+  function selectProductOption(field, value) {
+    if (field === 'variation_id') {
+      setForm((prev) => ({ ...prev, variation_id: value, variation_value: '' }))
+    } else {
+      setField(field, value)
+    }
+  }
+
+  async function handleOptionSubmit(e) {
     e.preventDefault()
-    if (categoryModal.mode === 'delete') {
-      setCategoryModal((prev) => ({ ...prev, isSubmitting: true, error: '' }))
-      try {
-        await productsService.deleteCategory(categoryModal.category.id)
-        toast.success('Category deleted. Associated products set to unassigned.')
-        if (form.category_id === categoryModal.category.id) {
-          setField('category_id', '')
+    const { field, mode, option, name, description, values, saving } = optionModal
+    if (saving) return
+    const config = productOptions[field]
+    const deleting = mode === 'delete'
+    const isVariation = field === 'variation_id'
+    const payload = { name: name.trim() }
+
+    if (!deleting) {
+      if (!payload.name) {
+        changeOptionModal('error', `Enter a ${config.label.toLowerCase()} name.`)
+        return
+      }
+      if (isVariation) {
+        const entries = values.split('\n').map((value) => value.trim()).filter(Boolean)
+        if (!entries.length) {
+          changeOptionModal('error', 'Enter at least one variation value.')
+          return
         }
-        closeCategoryModal()
-        await loadCategories()
-      } catch (err) {
-        const msg = staffMessage(err, 'Could not delete category')
-        setCategoryModal((prev) => ({ ...prev, isSubmitting: false, error: msg }))
+        if (mode === 'create' || values !== option.values?.map(optionValue).join('\n')) {
+          payload.values = entries
+        }
+      } else {
+        payload.description = description.trim() || null
       }
-      return
     }
 
-    const name = categoryModal.name.trim()
-    if (!name) {
-      setCategoryModal((prev) => ({ ...prev, error: 'Category name is required' }))
-      return
-    }
-
-    setCategoryModal((prev) => ({ ...prev, isSubmitting: true, error: '' }))
+    setOptionModal((prev) => ({ ...prev, saving: true, error: '' }))
     try {
-      if (categoryModal.mode === 'create') {
-        const res = await productsService.createCategory({
-          name,
-          description: categoryModal.description.trim() || null,
-        })
-        const newCat = res.data?.data
-        toast.success('Category created successfully')
-        closeCategoryModal()
-        await loadCategories(newCat?.id)
-      } else if (categoryModal.mode === 'edit') {
-        await productsService.updateCategory(categoryModal.category.id, {
-          name,
-          description: categoryModal.description.trim() || null,
-        })
-        toast.success('Category updated successfully')
-        closeCategoryModal()
-        await loadCategories()
+      if (deleting) {
+        await config.remove(option.id)
+        setOptions((prev) => ({ ...prev, [field]: prev[field].filter((entry) => entry.id !== option.id) }))
+        if (form[field] === option.id) selectProductOption(field, '')
+      } else {
+        const res = mode === 'create' ? await config.create(payload) : await config.update(option.id, payload)
+        const saved = res.data.data
+        setOptions((prev) => ({
+          ...prev,
+          [field]: [...prev[field].filter((entry) => entry.id !== saved.id), saved]
+            .sort((a, b) => a.name.localeCompare(b.name)),
+        }))
+        if (mode === 'create') selectProductOption(field, saved.id)
       }
+      setOptionModal(null)
+      toast.success(`${config.label} ${deleting ? 'deleted' : mode === 'create' ? 'created' : 'updated'}`)
     } catch (err) {
-      const msg = staffMessage(err, 'Could not save category')
-      setCategoryModal((prev) => ({ ...prev, isSubmitting: false, error: msg }))
+      const message = staffMessage(err, `Could not ${deleting ? 'delete' : 'save'} ${config.label.toLowerCase()}`)
+      setOptionModal((prev) => ({ ...prev, saving: false, error: message }))
     }
   }
-
   // Load product if editing
   useEffect(() => {
     if (!id) return
@@ -189,9 +230,6 @@ export default function ProductFormPage() {
           low_stock_threshold: p.low_stock_threshold != null ? String(p.low_stock_threshold) : '',
           is_active: p.is_active ?? true,
         })
-        if (p.image_url) {
-          setImagePreview(p.image_url)
-        }
       })
       .catch(() => {
         toast.error('Failed to load product')
@@ -225,26 +263,6 @@ export default function ProductFormPage() {
       delete err.base_unit
       delete err.pricing_unit
       return err
-    })
-  }
-
-  function handleImageChange(e) {
-    const file = e.target.files?.[0]
-    if (!file) return
-    if (!file.type.startsWith('image/')) {
-      setErrors((prev) => ({ ...prev, image: 'Please select a valid image file' }))
-      return
-    }
-    if (file.size > 5 * 1024 * 1024) {
-      setErrors((prev) => ({ ...prev, image: 'Image size must be less than 5 MB' }))
-      return
-    }
-    setImageFile(file)
-    setImagePreview(URL.createObjectURL(file))
-    setErrors((prev) => {
-      const updated = { ...prev }
-      delete updated.image
-      return updated
     })
   }
 
@@ -331,23 +349,12 @@ export default function ProductFormPage() {
         is_active: form.is_active,
       }
 
-      let savedProduct
       if (isEditing) {
-        const res = await productsService.update(id, payload)
-        savedProduct = res.data?.data
+        await productsService.update(id, payload)
         toast.success('Product updated successfully')
       } else {
-        const res = await productsService.create(payload)
-        savedProduct = res.data?.data
+        await productsService.create(payload)
         toast.success('Product created successfully')
-      }
-
-      if (imageFile && savedProduct?.id) {
-        try {
-          await productsService.uploadImage(savedProduct.id, imageFile)
-        } catch {
-          toast.error('Product saved, but image upload failed')
-        }
       }
 
       navigate('/products')
@@ -363,6 +370,9 @@ export default function ProductFormPage() {
     }
   }
 
+  const variationValues = options.variation_id?.find((option) => option.id === form.variation_id)?.values?.map(optionValue) || []
+  const optionLabel = optionModal ? productOptions[optionModal.field].label : ''
+  const optionAction = { create: 'Create', edit: 'Edit', delete: 'Delete' }[optionModal?.mode]
   const numUsual = parseFloat(form.usual_price) || 0
   const numOur = parseFloat(form.our_price) || 0
   const calculatedDiscount = Math.max(0, numUsual - numOur).toFixed(2)
@@ -401,7 +411,8 @@ export default function ProductFormPage() {
               {isEditing ? `Edit Product: ${form.name}` : 'Add New Product'}
             </h1>
           </div>
-          <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <RefreshPageButton />
             <Button type="button" variant="secondary" onClick={() => navigate('/products')} disabled={isSubmitting}>
               Cancel
             </Button>
@@ -443,126 +454,34 @@ export default function ProductFormPage() {
               />
             </div>
 
-            {/* Category selection */}
-            <div>
-              <div className="flex items-center justify-between mb-1.5">
-                <label className="text-xs font-semibold text-slate-700">Category</label>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => openCategoryModal('create')}
-                    className="text-xs font-semibold text-primary-600 hover:text-indigo-600 flex items-center gap-1 transition-colors"
-                  >
-                    + New Category
-                  </button>
-                  {form.category_id && (
-                    <>
-                      <span className="text-slate-300">·</span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const cat = categories.find((c) => c.id === form.category_id)
-                          if (cat) openCategoryModal('edit', cat)
-                        }}
-                        className="text-xs font-semibold text-slate-500 hover:text-primary-600 transition-colors"
-                      >
-                        Edit
-                      </button>
-                      <span className="text-slate-300">·</span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const cat = categories.find((c) => c.id === form.category_id)
-                          if (cat) openCategoryModal('delete', cat)
-                        }}
-                        className="text-xs font-semibold text-rose-500 hover:text-rose-700 transition-colors"
-                      >
-                        Delete
-                      </button>
-                    </>
-                  )}
-                </div>
-              </div>
-              <select
-                value={form.category_id}
-                onChange={(e) => setField('category_id', e.target.value)}
-                className="block w-full rounded-xl border border-slate-200/90 bg-white/90 px-3.5 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-600 transition-all"
-              >
-                <option value="">Unassigned (No Category)</option>
-                {categories.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
-            </div>
+            <ProductOptionSelect field="category_id" options={options.category_id} value={form.category_id} onChange={selectProductOption} onManage={openOptionModal} />
 
-            {/* Brand & Variations */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              <ProductOptionSelect field="brand_id" options={options.brand_id} value={form.brand_id} onChange={selectProductOption} onManage={openOptionModal} />
               <div>
-                <label className="text-xs font-semibold text-slate-700 block mb-1.5">Brand</label>
-                <select
-                  value={form.brand_id}
-                  onChange={(e) => setField('brand_id', e.target.value)}
-                  className="block w-full rounded-xl border border-slate-200/90 bg-white/90 px-3.5 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-600 transition-all"
-                >
-                  <option value="">None (Generic / Unbranded)</option>
-                  {brands.map((b) => (
-                    <option key={b.id} value={b.id}>
-                      {b.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="text-xs font-semibold text-slate-700 block mb-1.5">Variation Type</label>
-                <select
-                  value={form.variation_id}
-                  onChange={(e) => setField('variation_id', e.target.value)}
-                  className="block w-full rounded-xl border border-slate-200/90 bg-white/90 px-3.5 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-600 transition-all"
-                >
-                  <option value="">None (Standard Product)</option>
-                  {variations.map((v) => (
-                    <option key={v.id} value={v.id}>
-                      {v.name}
-                    </option>
-                  ))}
-                </select>
+                <ProductOptionSelect field="variation_id" options={options.variation_id} value={form.variation_id} onChange={selectProductOption} onManage={openOptionModal} />
 
                 {form.variation_id && (
-                  <div className="mt-2.5">
-                    <label className="text-xs font-semibold text-slate-700 block mb-1.5">Variation Option Value</label>
-                    {(() => {
-                      const currentVar = variations.find((v) => v.id === form.variation_id)
-                      const varValues = currentVar?.values || []
-                      return (
-                        <div className="space-y-2">
-                          {varValues.length > 0 ? (
-                            <select
-                              value={form.variation_value}
-                              onChange={(e) => setField('variation_value', e.target.value)}
-                              className="block w-full rounded-xl border border-slate-200/90 bg-white/90 px-3.5 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-600 transition-all"
-                            >
-                              <option value="">Select a value or type below</option>
-                              {varValues.map((val) => {
-                                const valStr = typeof val === 'string' ? val : val.value
-                                return (
-                                  <option key={valStr} value={valStr}>
-                                    {valStr}
-                                  </option>
-                                )
-                              })}
-                            </select>
-                          ) : null}
-                          <Input
-                            placeholder="Or enter custom variation value (e.g. XL, Red, 500g)"
-                            value={form.variation_value}
-                            onChange={(e) => setField('variation_value', e.target.value)}
-                          />
-                        </div>
-                      )
-                    })()}
+                  <div className="mt-2.5 space-y-2">
+                    <label htmlFor="variation-value" className="block text-xs font-semibold text-slate-700">Variation Option Value</label>
+                    {variationValues.length > 0 && (
+                      <select
+                        id="variation-value"
+                        value={variationValues.includes(form.variation_value) ? form.variation_value : ''}
+                        onChange={(e) => setField('variation_value', e.target.value)}
+                        className={optionFieldClass}
+                      >
+                        <option value="">Select a value or type below</option>
+                        {variationValues.map((value) => <option key={value} value={value}>{value}</option>)}
+                      </select>
+                    )}
+                    <Input
+                      id={variationValues.length ? undefined : 'variation-value'}
+                      aria-label="Custom variation value"
+                      placeholder="Or enter custom variation value (e.g. XL, Red, 500g)"
+                      value={form.variation_value}
+                      onChange={(e) => setField('variation_value', e.target.value)}
+                    />
                   </div>
                 )}
               </div>
@@ -825,48 +744,7 @@ export default function ProductFormPage() {
             </div>
           </div>
 
-          {/* Section 5: Image Upload */}
-          <div className="bg-white/85 backdrop-blur-md rounded-2xl border border-white/90 shadow-glass-sm p-6 space-y-4">
-            <h2 className="text-xs font-bold text-slate-500 uppercase tracking-wider">Product Image</h2>
-
-            <div className="flex items-start gap-4">
-              <div className="w-24 h-24 rounded-2xl border-2 border-dashed border-slate-200 overflow-hidden flex-shrink-0 flex items-center justify-center bg-slate-50/60 shadow-2xs">
-                {imagePreview ? (
-                  <img src={imagePreview} alt="Preview" className="w-full h-full object-cover" />
-                ) : (
-                  <svg className="w-8 h-8 text-slate-300" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
-                  </svg>
-                )}
-              </div>
-
-              <div className="flex-1">
-                <input ref={fileInputRef} type="file" accept="image/*" onChange={handleImageChange} className="hidden" />
-                <Button type="button" variant="secondary" size="sm" onClick={() => fileInputRef.current?.click()}>
-                  {imagePreview ? 'Change Image' : 'Upload Image'}
-                </Button>
-                {imagePreview && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="ml-2 text-rose-500 hover:text-rose-700"
-                    onClick={() => {
-                      setImageFile(null)
-                      setImagePreview(null)
-                      if (fileInputRef.current) fileInputRef.current.value = ''
-                    }}
-                  >
-                    Remove
-                  </Button>
-                )}
-                <p className="text-[11px] text-slate-400 mt-2">JPG, PNG, or WebP. Max 5 MB.</p>
-                {errors.image && <p className="text-xs text-rose-600 mt-1">{errors.image}</p>}
-              </div>
-            </div>
-          </div>
-
-          {/* Section 6: Status */}
+          {/* Section 5: Status */}
           <div className="bg-white/85 backdrop-blur-md rounded-2xl border border-white/90 shadow-glass-sm p-6">
             <div className="flex items-center justify-between">
               <div>
@@ -900,76 +778,53 @@ export default function ProductFormPage() {
           </div>
         </form>
 
-        {/* Category Modal (Create / Edit / Delete) */}
-        {categoryModal.open && (
-          <Modal
-            isOpen={categoryModal.open}
-            onClose={closeCategoryModal}
-            title={
-              categoryModal.mode === 'create'
-                ? 'Create New Category'
-                : categoryModal.mode === 'edit'
-                ? 'Edit Category'
-                : 'Delete Category'
-            }
-            size="sm"
-          >
-            {categoryModal.mode === 'delete' ? (
-              <div className="space-y-4">
+        <Modal
+          isOpen={Boolean(optionModal)}
+          onClose={() => { if (!optionModal?.saving) setOptionModal(null) }}
+          title={optionModal ? `${optionAction} ${optionLabel}` : ''}
+          size="sm"
+        >
+          {optionModal && (
+            <form onSubmit={handleOptionSubmit} className="space-y-4">
+              {optionModal.mode === 'delete' ? (
                 <p className="text-sm text-slate-700">
-                  Are you sure you want to delete category{' '}
-                  <strong className="text-slate-900">&quot;{categoryModal.category?.name}&quot;</strong>?
+                  Delete <strong>{optionModal.option.name}</strong>? Products linked to this {optionLabel.toLowerCase()} will lose that assignment.
                 </p>
-                <div className="bg-amber-50/90 border border-amber-200 rounded-xl p-3.5 text-xs text-amber-800">
-                  <p className="font-bold">Associated Products Protection:</p>
-                  <p className="mt-1 leading-relaxed">
-                    This category currently has{' '}
-                    <strong>{categoryModal.category?._count?.products || 0} product(s)</strong>.
-                    Deleting this category will <strong>NOT</strong> delete any products; their category will simply be set to Unassigned.
-                  </p>
-                </div>
-                {categoryModal.error && <p className="text-xs text-rose-600">{categoryModal.error}</p>}
-                <div className="flex justify-end gap-2.5 pt-2">
-                  <Button variant="secondary" onClick={closeCategoryModal} disabled={categoryModal.isSubmitting}>
-                    Cancel
-                  </Button>
-                  <Button variant="danger" onClick={handleCategorySubmit} isLoading={categoryModal.isSubmitting}>
-                    Delete Category
-                  </Button>
-                </div>
-              </div>
-            ) : (
-              <form onSubmit={handleCategorySubmit} className="space-y-4">
-                <Input
-                  label="Category Name *"
-                  value={categoryModal.name}
-                  onChange={(e) => setCategoryModal((prev) => ({ ...prev, name: e.target.value, error: '' }))}
-                  placeholder="e.g. Beverages, Snacks, Hardware"
-                  error={categoryModal.error}
-                  autoFocus
-                />
-                <div>
-                  <label className="text-xs font-semibold text-slate-700 block mb-1.5">Description (Optional)</label>
-                  <textarea
-                    value={categoryModal.description}
-                    onChange={(e) => setCategoryModal((prev) => ({ ...prev, description: e.target.value }))}
-                    placeholder="Short description for this category..."
-                    rows={2}
-                    className="block w-full rounded-xl border border-slate-200/90 bg-white/90 px-3.5 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-600 transition-all placeholder:text-slate-400"
+              ) : (
+                <>
+                  <Input
+                    label={`${optionLabel} Name`}
+                    value={optionModal.name}
+                    onChange={(e) => changeOptionModal('name', e.target.value)}
+                    disabled={optionModal.saving}
                   />
-                </div>
-                <div className="flex justify-end gap-2.5 pt-2">
-                  <Button variant="secondary" type="button" onClick={closeCategoryModal} disabled={categoryModal.isSubmitting}>
-                    Cancel
-                  </Button>
-                  <Button variant="primary" type="submit" isLoading={categoryModal.isSubmitting}>
-                    {categoryModal.mode === 'create' ? 'Create Category' : 'Save Changes'}
-                  </Button>
-                </div>
-              </form>
-            )}
-          </Modal>
-        )}
+                  <div>
+                    <label htmlFor="product-option-details" className="mb-1.5 block text-xs font-semibold text-slate-700">
+                      {optionModal.field === 'variation_id' ? 'Values (one per line)' : 'Description (Optional)'}
+                    </label>
+                    <textarea
+                      id="product-option-details"
+                      rows={3}
+                      value={optionModal.field === 'variation_id' ? optionModal.values : optionModal.description}
+                      onChange={(e) => changeOptionModal(optionModal.field === 'variation_id' ? 'values' : 'description', e.target.value)}
+                      disabled={optionModal.saving}
+                      className={optionFieldClass}
+                    />
+                  </div>
+                </>
+              )}
+              {optionModal.error && <p role="alert" className="text-xs text-danger-700">{optionModal.error}</p>}
+              <div className="flex justify-end gap-2.5 pt-2">
+                <Button type="button" variant="secondary" disabled={optionModal.saving} onClick={() => setOptionModal(null)}>
+                  Cancel
+                </Button>
+                <Button type="submit" variant={optionModal.mode === 'delete' ? 'danger' : 'primary'} isLoading={optionModal.saving}>
+                  {optionModal.mode === 'edit' ? 'Save Changes' : `${optionAction} ${optionLabel}`}
+                </Button>
+              </div>
+            </form>
+          )}
+        </Modal>
       </div>
     </DashboardLayout>
   )

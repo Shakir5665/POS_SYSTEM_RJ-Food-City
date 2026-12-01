@@ -2,6 +2,7 @@ import { fieldErrors, staffMessage } from '../utils/staffMessage'
 import { useState, useEffect, useRef } from 'react'
 import toast from 'react-hot-toast'
 import { DashboardLayout } from '../layouts/DashboardLayout'
+import { RefreshPageButton } from '../components/RefreshPageButton'
 import { Button } from '../components/Button'
 import { Input } from '../components/Input'
 import { settingsService } from '../services/settings'
@@ -227,9 +228,12 @@ export default function SettingsPage() {
   return (
     <DashboardLayout>
       <div className="max-w-2xl mx-auto space-y-6">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900">Settings</h1>
-          <p className="text-xs font-medium text-slate-500 mt-1">Configure store information, branding, tax, and currency settings.</p>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h1 className="text-2xl font-bold tracking-tight text-slate-900">Settings</h1>
+            <p className="text-xs font-medium text-slate-500 mt-1">Configure store information, branding, tax, and currency settings.</p>
+          </div>
+          <RefreshPageButton />
         </div>
 
         {/* Store Branding & Logo Card */}

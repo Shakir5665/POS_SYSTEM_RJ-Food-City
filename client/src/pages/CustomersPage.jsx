@@ -3,6 +3,7 @@ import { useState, useEffect, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import { DashboardLayout } from '../layouts/DashboardLayout'
+import { RefreshPageButton } from '../components/RefreshPageButton'
 import { Button } from '../components/Button'
 import { Input } from '../components/Input'
 import { Modal } from '../components/Modal'
@@ -177,12 +178,15 @@ export default function CustomersPage() {
             <h1 className="text-2xl font-bold tracking-tight text-slate-900">Customers</h1>
             <p className="text-xs font-medium text-slate-500 mt-1">Manage customer accounts, sales history, and credit balances.</p>
           </div>
-          <Button variant="primary" onClick={openAdd} className="flex items-center gap-2">
-            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M12 4v16m8-8H4" />
-            </svg>
-            Add Customer
-          </Button>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <RefreshPageButton />
+            <Button variant="primary" onClick={openAdd} className="flex items-center gap-2">
+              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M12 4v16m8-8H4" />
+              </svg>
+              Add Customer
+            </Button>
+          </div>
         </div>
 
         {/* Search */}

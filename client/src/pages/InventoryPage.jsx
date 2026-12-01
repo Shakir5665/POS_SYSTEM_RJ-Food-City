@@ -3,6 +3,7 @@ import { useState, useEffect, useCallback, useRef } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import { DashboardLayout } from '../layouts/DashboardLayout'
+import { RefreshPageButton } from '../components/RefreshPageButton'
 import { Button } from '../components/Button'
 import { Input } from '../components/Input'
 import { Table } from '../components/Table'
@@ -481,7 +482,8 @@ export default function InventoryPage() {
             </p>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <RefreshPageButton />
             <div className="bg-slate-100/80 p-1 rounded-2xl flex border border-slate-200/80 shadow-2xs">
               <button
                 type="button"

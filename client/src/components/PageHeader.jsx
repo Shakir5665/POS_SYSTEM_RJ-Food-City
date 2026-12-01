@@ -1,3 +1,5 @@
+import { RefreshPageButton } from './RefreshPageButton'
+
 export function PageHeader({
   title,
   subtitle,
@@ -18,11 +20,10 @@ export function PageHeader({
           <p className="text-sm text-slate-500 mt-1">{subtitle}</p>
         )}
       </div>
-      {headerActions && (
-        <div className="flex items-center gap-2.5 flex-wrap sm:flex-nowrap">
-          {headerActions}
-        </div>
-      )}
+      <div className="flex flex-wrap items-center gap-2.5">
+        <RefreshPageButton />
+        {headerActions}
+      </div>
     </div>
   )
 }

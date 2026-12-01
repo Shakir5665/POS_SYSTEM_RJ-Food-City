@@ -6,7 +6,7 @@ import { useCart } from '../hooks/useCart'
 import { productsService } from '../services/products'
 import { salesService } from '../services/sales'
 import { customersService } from '../services/customers'
-import { formatCurrency } from '../utils/formatCurrency'
+import { formatAmount, formatCurrency } from '../utils/formatCurrency'
 import { toPesewas, fromPesewas, lineTotalPesewas } from '../utils/money'
 import { formatQuantityWithUnit, getAvailableStockForItem, getUnitFactor } from '../utils/uom'
 import { Button } from '../components/Button'
@@ -15,11 +15,22 @@ import { Modal } from '../components/Modal'
 import { Badge } from '../components/Badge'
 import { Receipt } from '../components/Receipt'
 import { LogoutModal } from '../components/LogoutModal'
+import { RefreshPageButton } from '../components/RefreshPageButton'
 import { broadcastRealtimeEvent } from '../utils/realtime'
 import { useAuth } from '../hooks/useAuth'
 import { useSettings } from '../hooks/useSettings'
 import { useBarcodeScanner } from '../hooks/useBarcodeScanner'
 import { usePOSKeyboard } from '../hooks/usePOSKeyboard'
+
+function CostPrice({ value }) {
+  if (value == null || value === '') return null
+
+  return (
+    <span className="shrink-0 whitespace-nowrap text-[13px] font-bold leading-4 text-primary-900">
+      Cost: {formatAmount(value)}
+    </span>
+  )
+}
 
 // ─── Payment Modal (Cash, Credit & Partial Payments) ──────────────────────────
 function PaymentModal({ isOpen, onClose, total, customer, onConfirm, onOpenQuickCustomer, isLoading, paymentError }) {
@@ -998,7 +1009,10 @@ export function CartItem({
     >
       <div className="flex items-start justify-between gap-2">
         <div className="flex-1 min-w-0">
-          <p className="truncate text-sm font-extrabold tracking-tight text-slate-900">{item.name}</p>
+          <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
+            <p className="min-w-0 truncate text-sm font-extrabold tracking-tight text-slate-900">{item.name}</p>
+            <CostPrice value={item.cost_price} />
+          </div>
 
           <div className="mt-1.5 flex items-center justify-between gap-2 rounded-xl border border-blue-100/90 bg-gradient-to-r from-blue-50/85 via-white/70 to-indigo-50/65 px-2.5 py-1.5 text-xs shadow-[inset_0_1px_0_rgba(255,255,255,0.95)] backdrop-blur-sm">
             {/* Left: Discount Checkbox */}
@@ -1804,21 +1818,22 @@ export default function POSPage() {
       {/* ── LEFT PANEL: Product Search ── */}
       <div className="flex flex-col flex-1 min-w-0 p-4 gap-3 relative z-10">
         {/* Header */}
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-3">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-3">
             <img
               src={logoUrl || '/logo.png'}
               alt="Store Logo"
               className="h-9 w-auto object-contain hidden sm:block drop-shadow-xs"
             />
-            <div>
+            <div className="min-w-0">
               <h1 className="max-w-[260px] truncate text-lg font-extrabold text-slate-900 leading-tight tracking-tight" title={storeName || 'Store'}>
                 {storeName || 'Store'}
               </h1>
             </div>
            
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+            <RefreshPageButton size="sm" />
             {['ADMIN', 'MANAGER', 'SUPERADMIN'].includes(user?.role) && (
               <button
                 onClick={() => navigate('/dashboard')}
@@ -2034,15 +2049,18 @@ export default function POSPage() {
                         </div>
                       )}
                       <div className="min-w-0 flex-1">
-                        <div className="flex min-w-0 items-center gap-2">
-                          <span className="truncate text-[13px] font-bold leading-5 text-slate-900">
-                            {product.name}
-                          </span>
-                          {product.unit_category && (
-                            <span className="flex-shrink-0 rounded-full border border-white bg-white/75 px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-[0.12em] text-slate-500 shadow-[0_1px_3px_rgba(15,23,42,0.05)]">
-                              {product.base_unit || product.unit_category}
+                        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+                          <div className="flex min-w-0 items-center gap-2">
+                            <span className="truncate text-[13px] font-bold leading-5 text-slate-900">
+                              {product.name}
                             </span>
-                          )}
+                            {product.unit_category && (
+                              <span className="flex-shrink-0 rounded-full border border-white bg-white/75 px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-[0.12em] text-slate-500 shadow-[0_1px_3px_rgba(15,23,42,0.05)]">
+                                {product.base_unit || product.unit_category}
+                              </span>
+                            )}
+                          </div>
+                          <CostPrice value={product.cost_price} />
                         </div>
                         <div className="mt-0.5 flex min-w-0 items-center gap-2 truncate text-[10px] font-medium text-slate-400">
                           <span className="truncate font-mono tracking-wide">({product.sku || 'Product'})</span>
@@ -2071,11 +2089,6 @@ export default function POSPage() {
                         )}
                       </div>
                       <div className="min-w-[84px] sm:min-w-[102px]">
-                        {product.cost_price != null && product.cost_price !== '' && (
-                          <div className="text-[10px] font-medium leading-4 text-slate-400">
-                            Cost: {formatCurrency(product.cost_price)}
-                          </div>
-                        )}
                         <span className="text-sm font-extrabold tracking-tight text-blue-700">
                           {formatCurrency(currentPrice)}
                         </span>

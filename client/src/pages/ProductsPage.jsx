@@ -3,6 +3,7 @@ import { useState, useEffect, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import { DashboardLayout } from '../layouts/DashboardLayout'
+import { RefreshPageButton } from '../components/RefreshPageButton'
 import { Button } from '../components/Button'
 import { Input } from '../components/Input'
 import { Table } from '../components/Table'
@@ -272,12 +273,15 @@ export default function ProductsPage() {
               {meta.total} product{meta.total !== 1 ? 's' : ''} total in catalog
             </p>
           </div>
-          <Button variant="primary" onClick={() => navigate('/products/new')}>
-            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M12 4v16m8-8H4" />
-            </svg>
-            Add Product
-          </Button>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <RefreshPageButton />
+            <Button variant="primary" onClick={() => navigate('/products/new')}>
+              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M12 4v16m8-8H4" />
+              </svg>
+              Add Product
+            </Button>
+          </div>
         </div>
 
         {/* Filters */}

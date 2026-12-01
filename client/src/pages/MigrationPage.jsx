@@ -2,6 +2,7 @@ import { staffMessage } from '../utils/staffMessage'
 import { useState, useEffect, useCallback, useId } from 'react'
 import toast from 'react-hot-toast'
 import { DashboardLayout } from '../layouts/DashboardLayout'
+import { RefreshPageButton } from '../components/RefreshPageButton'
 import { Button } from '../components/Button'
 import { Badge } from '../components/Badge'
 import { Modal } from '../components/Modal'
@@ -407,7 +408,8 @@ export default function MigrationPage() {
               Choose an Excel file, check the rows, then confirm the import.
             </p>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <RefreshPageButton size="sm" />
             <span className="px-3 py-1.5 bg-emerald-50 text-emerald-700 border border-emerald-300 rounded-xl text-xs font-semibold flex items-center gap-1.5 shadow-2xs">
               <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span> Excel import
             </span>

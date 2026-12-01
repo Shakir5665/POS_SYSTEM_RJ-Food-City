@@ -2,6 +2,7 @@ import { staffMessage } from '../utils/staffMessage'
 import { useState, useEffect, useCallback } from 'react'
 import toast from 'react-hot-toast'
 import { DashboardLayout } from '../layouts/DashboardLayout'
+import { RefreshPageButton } from '../components/RefreshPageButton'
 import { Button } from '../components/Button'
 import { Input } from '../components/Input'
 import { Modal } from '../components/Modal'
@@ -227,12 +228,15 @@ export default function VariationsPage() {
               Configure product attributes and option matrices (e.g. Size, Color, Volume).
             </p>
           </div>
-          <Button onClick={openCreateModal} className="flex items-center gap-2">
-            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M12 4v16m8-8H4" />
-            </svg>
-            Create Variation
-          </Button>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <RefreshPageButton />
+            <Button onClick={openCreateModal} className="flex items-center gap-2">
+              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M12 4v16m8-8H4" />
+              </svg>
+              Create Variation
+            </Button>
+          </div>
         </div>
 
         {/* Search */}

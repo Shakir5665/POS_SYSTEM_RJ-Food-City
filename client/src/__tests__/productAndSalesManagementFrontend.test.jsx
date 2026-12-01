@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
-import { MemoryRouter } from 'react-router-dom'
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import ProductCategoriesPage from '../pages/ProductCategoriesPage'
+import ProductFormPage from '../pages/ProductFormPage'
 import VariationsPage from '../pages/VariationsPage'
 import BrandsPage from '../pages/BrandsPage'
 import SalesPage from '../pages/SalesPage'
@@ -89,6 +90,73 @@ vi.mock('../hooks/useSettings', () => ({
     site_title: 'NexTill POS',
   }),
 }))
+
+describe('Product form catalog options', () => {
+  it.each(['/products/new', '/products/product-1/edit'])('manages catalog options in %s without submitting the product', async (path) => {
+    vi.clearAllMocks()
+    const response = (data) => ({ data: { data } })
+    productsService.categories.mockResolvedValue(response([]))
+    brandsService.list.mockResolvedValue(response([]))
+    variationsService.list.mockResolvedValue(response([]))
+    productsService.get.mockResolvedValue(response({ id: 'product-1', name: 'Original name' }))
+
+    render(
+      <MemoryRouter initialEntries={[path]}>
+        <Routes>
+          <Route path="/products/new" element={<ProductFormPage />} />
+          <Route path="/products/:id/edit" element={<ProductFormPage />} />
+        </Routes>
+      </MemoryRouter>
+    )
+
+    const productName = await screen.findByLabelText(/Product Name/)
+    fireEvent.change(productName, { target: { value: 'Unsaved product name' } })
+
+    const optionTypes = [
+      ['Category', productsService.createCategory, productsService.updateCategory, productsService.deleteCategory],
+      ['Brand', brandsService.create, brandsService.update, brandsService.delete],
+      ['Variation', variationsService.create, variationsService.update, variationsService.delete],
+    ]
+    for (const [label, create, update, remove] of optionTypes) {
+      const option = { id: 'option-1', name: `New ${label}` }
+      if (label === 'Variation') option.values = [{ value: 'Small' }, { value: 'Large' }]
+      create.mockResolvedValue(response(option))
+      update.mockResolvedValue(response({ ...option, name: `Renamed ${label}` }))
+      remove.mockResolvedValue(response({ id: option.id }))
+
+      const add = screen.getByRole('button', { name: `+ New ${label}` })
+      await waitFor(() => expect(add).toBeEnabled())
+      fireEvent.click(add)
+      const createDialog = within(screen.getByRole('dialog', { name: `Create ${label}` }))
+      fireEvent.change(createDialog.getByLabelText(`${label} Name`), { target: { value: option.name } })
+      if (label === 'Variation') {
+        fireEvent.click(createDialog.getByRole('button', { name: 'Create Variation' }))
+        expect(createDialog.getByRole('alert')).toHaveTextContent('Enter at least one variation value.')
+        fireEvent.change(createDialog.getByLabelText('Values (one per line)'), { target: { value: 'Small\nLarge' } })
+      }
+      fireEvent.click(createDialog.getByRole('button', { name: `Create ${label}` }))
+      const select = screen.getByRole('combobox', { name: label, exact: true })
+      await waitFor(() => expect(select).toHaveValue(option.id))
+
+      fireEvent.click(screen.getByRole('button', { name: `Edit ${label}` }))
+      const editDialog = within(screen.getByRole('dialog', { name: `Edit ${label}` }))
+      fireEvent.change(editDialog.getByLabelText(`${label} Name`), { target: { value: `Renamed ${label}` } })
+      fireEvent.click(editDialog.getByRole('button', { name: 'Save Changes' }))
+      expect(await within(select).findByRole('option', { name: `Renamed ${label}`, selected: true })).toBeInTheDocument()
+
+      fireEvent.click(screen.getByRole('button', { name: `Delete ${label}` }))
+      expect(remove).not.toHaveBeenCalled()
+      const deleteDialog = within(screen.getByRole('dialog', { name: `Delete ${label}` }))
+      fireEvent.click(deleteDialog.getByRole('button', { name: `Delete ${label}` }))
+      await waitFor(() => expect(select).toHaveValue(''))
+      expect(remove).toHaveBeenCalledWith(option.id)
+    }
+
+    expect(productName).toHaveValue('Unsaved product name')
+    expect(productsService.create).not.toHaveBeenCalled()
+    expect(productsService.update).not.toHaveBeenCalled()
+  })
+})
 
 describe('Product Categories Page', () => {
   beforeEach(() => {
