@@ -44,6 +44,7 @@ export default function UsersPage() {
   const [users, setUsers] = useState([])
   const [meta, setMeta] = useState({ page: 1, total_pages: 1 })
   const [page, setPage] = useState(1)
+  const [showArchived, setShowArchived] = useState(false)
   const [loading, setLoading] = useState(true)
 
   // Modals
@@ -69,7 +70,7 @@ export default function UsersPage() {
     setUsersError('')
     setLoading(true)
     try {
-      const res = await usersService.list({ page, per_page: 20 })
+      const res = await usersService.list({ page, per_page: 20, archived: showArchived })
       setUsers(res.data?.data ?? res.data ?? [])
       setMeta(res.data?.meta ?? { page: 1, total_pages: 1 })
     } catch {
@@ -77,7 +78,7 @@ export default function UsersPage() {
     } finally {
       setLoading(false)
     }
-  }, [page])
+  }, [page, showArchived])
 
   useEffect(() => {
     fetchUsers()
@@ -218,17 +219,30 @@ export default function UsersPage() {
     }
   }
 
-  async function handleDeleteConfirm() {
+  async function handleArchiveConfirm() {
     setDeleting(true)
     try {
-      await usersService.delete(deleteTarget.id)
-      toast.success(`User ${deleteTarget.full_name} deleted`)
+      await usersService.archive(deleteTarget.id)
+      toast.success(`${deleteTarget.full_name} archived. Their records remain in history.`)
       setDeleteTarget(null)
       fetchUsers()
     } catch (err) {
-      toast.error(staffMessage(err, 'Could not delete user'))
+      toast.error(staffMessage(err, 'Could not archive user'))
     } finally {
       setDeleting(false)
+    }
+  }
+
+  async function handleRestore(user) {
+    setUnlocking(user.id)
+    try {
+      await usersService.restore(user.id)
+      toast.success(`${user.full_name} restored to active users`)
+      fetchUsers()
+    } catch (err) {
+      toast.error(staffMessage(err, 'Could not restore user'))
+    } finally {
+      setUnlocking(null)
     }
   }
 
@@ -262,6 +276,7 @@ export default function UsersPage() {
       key: 'is_active',
       label: 'Status',
       render: (val, row) => {
+        if (row.archived_at) return <Badge variant="default">Archived</Badge>
         const isLocked = row.locked_until && new Date(row.locked_until) > new Date()
         if (isLocked) return <Badge variant="danger">Locked</Badge>
         return <Badge variant={val ? 'success' : 'default'}>{val ? 'Active' : 'Inactive'}</Badge>
@@ -280,29 +295,39 @@ export default function UsersPage() {
         const isLocked = row.locked_until && new Date(row.locked_until) > new Date()
         return (
           <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
-            {isLocked && canManageUsers && (
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => handleUnlock(row)}
-                isLoading={unlocking === row.id}
-                className="text-amber-600 hover:text-amber-700"
-              >
-                Unlock
-              </Button>
-            )}
-            <Button size="sm" variant="secondary" onClick={() => openEdit(row)}>
-              Edit
-            </Button>
-            {canManageUsers && (
-              <Button size="sm" variant="ghost" onClick={() => openReset(row)}>
-                Reset Password
-              </Button>
-            )}
-            {canManageUsers && !isSelf && (
-              <Button size="sm" variant="ghost" className="text-rose-600 hover:text-rose-700 hover:bg-rose-50" onClick={() => setDeleteTarget(row)}>
-                Delete
-              </Button>
+            {showArchived ? (
+              canManageUsers && (
+                <Button size="sm" variant="secondary" onClick={() => handleRestore(row)} isLoading={unlocking === row.id}>
+                  Restore
+                </Button>
+              )
+            ) : (
+              <>
+                {isLocked && canManageUsers && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => handleUnlock(row)}
+                    isLoading={unlocking === row.id}
+                    className="text-amber-600 hover:text-amber-700"
+                  >
+                    Unlock
+                  </Button>
+                )}
+                <Button size="sm" variant="secondary" onClick={() => openEdit(row)}>
+                  Edit
+                </Button>
+                {canManageUsers && (
+                  <Button size="sm" variant="ghost" onClick={() => openReset(row)}>
+                    Reset Password
+                  </Button>
+                )}
+                {canManageUsers && !isSelf && (
+                  <Button size="sm" variant="ghost" className="text-rose-600 hover:text-rose-700 hover:bg-rose-50" onClick={() => setDeleteTarget(row)}>
+                    Archive
+                  </Button>
+                )}
+              </>
             )}
           </div>
         )
@@ -332,9 +357,30 @@ export default function UsersPage() {
           </div>
         </div>
 
+        <div className="inline-flex rounded-xl border border-slate-200 bg-white/70 p-1 shadow-sm" role="tablist" aria-label="User account status">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={!showArchived}
+            onClick={() => { setPage(1); setShowArchived(false) }}
+            className={`rounded-lg px-4 py-2 text-xs font-semibold transition ${!showArchived ? 'bg-primary-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-50'}`}
+          >
+            Active users
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={showArchived}
+            onClick={() => { setPage(1); setShowArchived(true) }}
+            className={`rounded-lg px-4 py-2 text-xs font-semibold transition ${showArchived ? 'bg-primary-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-50'}`}
+          >
+            Archived
+          </button>
+        </div>
+
         {/* Table */}
         <div className="rounded-2xl bg-white/45 p-1.5 ring-1 ring-white/70">
-          <Table columns={columns} data={users} isLoading={loading} error={usersError} onRetry={fetchUsers} emptyMessage="No users found." />
+          <Table columns={columns} data={users} isLoading={loading} error={usersError} onRetry={fetchUsers} emptyMessage={showArchived ? 'No archived users.' : 'No users found.'} />
         </div>
 
         {meta.total_pages > 1 && (
@@ -492,18 +538,18 @@ export default function UsersPage() {
         </form>
       </Modal>
 
-      {/* Delete User Modal */}
-      <Modal isOpen={!!deleteTarget} onClose={() => setDeleteTarget(null)} title="Delete User" size="sm">
+      {/* Archive User Modal */}
+      <Modal isOpen={!!deleteTarget} onClose={() => setDeleteTarget(null)} title="Archive User" size="sm">
         <div className="space-y-4">
           <p className="text-sm text-slate-600">
-            Are you sure you want to delete <span className="font-bold text-slate-900">{deleteTarget?.full_name}</span>? This action cannot be undone.
+            Archive <span className="font-bold text-slate-900">{deleteTarget?.full_name}</span>? They will lose access to sign in, and their existing records will remain linked to their account. You can restore them later.
           </p>
           <div className="flex justify-end gap-2.5 pt-2">
             <Button variant="secondary" onClick={() => setDeleteTarget(null)} disabled={deleting}>
               Cancel
             </Button>
-            <Button variant="danger" onClick={handleDeleteConfirm} isLoading={deleting}>
-              Delete User
+            <Button variant="danger" onClick={handleArchiveConfirm} isLoading={deleting}>
+              Archive User
             </Button>
           </div>
         </div>

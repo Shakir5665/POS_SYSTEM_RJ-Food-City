@@ -50,7 +50,8 @@ router.post(
 
 router.post('/:id/unlock', authorize(['ADMIN', 'SUPERADMIN']), [param('id').isString().trim().notEmpty().withMessage('Invalid user ID')], validate, userController.unlockUser)
 
-// Permanently delete staff user (Superadmin only)
-router.delete('/:id', authorize(['ADMIN', 'SUPERADMIN']), [param('id').isString().trim().notEmpty().withMessage('Invalid user ID')], validate, userController.deleteUser)
+// Archive staff without deleting their account or historical records.
+router.post('/:id/restore', authorize(['ADMIN', 'SUPERADMIN']), [param('id').isString().trim().notEmpty().withMessage('Invalid user ID')], validate, userController.restoreUser)
+router.delete('/:id', authorize(['ADMIN', 'SUPERADMIN']), [param('id').isString().trim().notEmpty().withMessage('Invalid user ID')], validate, userController.archiveUser)
 
 module.exports = router

@@ -7,5 +7,6 @@ export const usersService = {
   update: (id, data) => api.put(`/users/${id}`, data),
   resetPassword: (id, data) => api.post(`/users/${id}/reset-password`, data),
   unlock: (id) => api.post(`/users/${id}/unlock`),
-  delete: (id) => api.delete(`/users/${id}`),
+  archive: (id) => api.delete(`/users/${id}`),
+  restore: (id) => api.post(`/users/${id}/restore`),
 }

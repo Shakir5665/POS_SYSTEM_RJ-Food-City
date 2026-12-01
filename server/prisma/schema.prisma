@@ -18,6 +18,8 @@ model User {
   token_version          Int                @default(0)
   failed_login_attempts  Int                @default(0)
   locked_until           DateTime?
+  archived_at            DateTime?
+  archived_was_active    Boolean?
   created_at             DateTime           @default(now())
   updated_at             DateTime           @updatedAt
   auth_logs              AuthLog[]

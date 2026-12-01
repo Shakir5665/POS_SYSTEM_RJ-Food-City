@@ -12,19 +12,23 @@ const USER_FIELDS = {
   full_name: true,
   role: true,
   is_active: true,
+  archived_at: true,
   created_at: true,
 }
 
 async function findUserOrThrow(id) {
   const user = await prisma.user.findUnique({ where: { id } })
-  if (!user) throw new NotFoundError('User not found')
+  if (!user || user.archived_at) throw new NotFoundError('User not found')
   return user
 }
 
-/** All users, oldest first, with is_locked derived from locked_until. */
-async function listUsers() {
+/** List active or archived staff, oldest first, with is_locked derived from locked_until. */
+async function listUsers({ archived = false } = {}) {
   const users = await prisma.user.findMany({
-    where: { role: { not: 'SUPERADMIN' } },
+    where: {
+      role: { not: 'SUPERADMIN' },
+      archived_at: archived ? { not: null } : null,
+    },
     select: { ...USER_FIELDS, locked_until: true },
     orderBy: { created_at: 'asc' },
   })
@@ -103,25 +107,43 @@ async function unlockUser(id) {
   await prisma.user.update({ where: { id }, data: { failed_login_attempts: 0, locked_until: null } })
 }
 
-/** Permanently delete a staff account and reassign activity records to the acting Superadmin. */
-async function deleteUser(id, currentUserId) {
+/** Archive a staff account while keeping its transaction and audit history linked. */
+async function archiveUser(id, currentUserId) {
   if (id === currentUserId) {
-    throw new ValidationError('Cannot delete your own account')
+    throw new ValidationError('Cannot archive your own account')
   }
   const user = await findUserOrThrow(id)
-  if (user.role === 'SUPERADMIN') throw new ValidationError('The owner account cannot be deleted here')
+  if (user.role === 'SUPERADMIN') throw new ValidationError('The owner account cannot be archived here')
 
-  return prisma.$transaction(async (tx) => {
-    await tx.sale.updateMany({ where: { user_id: id }, data: { user_id: currentUserId } })
-    await tx.purchase.updateMany({ where: { user_id: id }, data: { user_id: currentUserId } })
-    await tx.expense.updateMany({ where: { user_id: id }, data: { user_id: currentUserId } })
-    await tx.customerPayment.updateMany({ where: { user_id: id }, data: { user_id: currentUserId } })
-    await tx.supplierPayment.updateMany({ where: { user_id: id }, data: { user_id: currentUserId } })
-    await tx.inventoryLog.updateMany({ where: { user_id: id }, data: { user_id: currentUserId } })
-    await tx.ownerTransaction.updateMany({ where: { user_id: id }, data: { user_id: currentUserId } })
-    await tx.authLog.deleteMany({ where: { user_id: id } })
-    return tx.user.delete({ where: { id } })
+  if (user.archived_at) throw new ValidationError('This account is already archived')
+
+  return prisma.user.update({
+    where: { id },
+    data: {
+      archived_at: new Date(),
+      archived_was_active: user.is_active,
+      is_active: false,
+      token_version: { increment: 1 },
+    },
+    select: USER_FIELDS,
   })
 }
 
-module.exports = { listUsers, createUser, updateUser, resetPassword, unlockUser, deleteUser }
+async function restoreUser(id) {
+  const user = await prisma.user.findUnique({ where: { id } })
+  if (!user || !user.archived_at) throw new NotFoundError('Archived user not found')
+  if (user.role === 'SUPERADMIN') throw new ValidationError('The owner account cannot be restored here')
+
+  return prisma.user.update({
+    where: { id },
+    data: {
+      archived_at: null,
+      is_active: user.archived_was_active ?? false,
+      archived_was_active: null,
+      token_version: { increment: 1 },
+    },
+    select: USER_FIELDS,
+  })
+}
+
+module.exports = { listUsers, createUser, updateUser, resetPassword, unlockUser, archiveUser, restoreUser }

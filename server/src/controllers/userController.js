@@ -2,7 +2,7 @@ const userService = require('../services/userService')
 
 async function listUsers(req, res, next) {
   try {
-    const data = await userService.listUsers()
+    const data = await userService.listUsers({ archived: req.query.archived === 'true' })
     res.json({ success: true, data })
   } catch (err) {
     next(err)
@@ -45,13 +45,22 @@ async function unlockUser(req, res, next) {
   }
 }
 
-async function deleteUser(req, res, next) {
+async function archiveUser(req, res, next) {
   try {
-    await userService.deleteUser(req.params.id, req.user.id)
-    res.json({ success: true, message: 'User permanently deleted successfully' })
+    await userService.archiveUser(req.params.id, req.user.id)
+    res.json({ success: true, message: 'User archived successfully; existing records were preserved' })
   } catch (err) {
     next(err)
   }
 }
 
-module.exports = { listUsers, createUser, updateUser, resetPassword, unlockUser, deleteUser }
+async function restoreUser(req, res, next) {
+  try {
+    const user = await userService.restoreUser(req.params.id)
+    res.json({ success: true, data: user, message: 'User restored successfully' })
+  } catch (err) {
+    next(err)
+  }
+}
+
+module.exports = { listUsers, createUser, updateUser, resetPassword, unlockUser, archiveUser, restoreUser }
