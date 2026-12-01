@@ -6,6 +6,7 @@ import SalesPage from '../pages/SalesPage'
 import PurchasesPage from '../pages/PurchasesPage'
 import ReportsPage from '../pages/ReportsPage'
 import InventoryPage from '../pages/InventoryPage'
+import FinancePage from '../pages/FinancePage'
 import { migrationService } from '../services/migration'
 import { returnsService } from '../services/returns'
 import { stockAdjustmentService } from '../services/stockAdjustment'
@@ -15,8 +16,18 @@ import { reportsService } from '../services/reports'
 import { inventoryService } from '../services/inventory'
 import { productsService } from '../services/products'
 import { suppliersService } from '../services/suppliers'
+import { financeService } from '../services/finance'
 
 // Mock services
+
+vi.mock('../services/finance', () => ({
+  financeService: {
+    categories: vi.fn(),
+    summary: vi.fn(),
+    expenses: vi.fn(),
+    createExpense: vi.fn(),
+  },
+}))
 
 vi.mock('../services/migration', () => ({
   migrationService: {
@@ -491,6 +502,38 @@ describe('Phase 5 Frontend Comprehensive Verification', () => {
         expect(screen.getByText('PENDING')).toBeInTheDocument()
       })
     })
+  })
+
+  it('suggests categories for filtering and recording expenses', async () => {
+    financeService.categories.mockResolvedValue({ data: { data: [
+      { id: 'rent', name: 'Rent' },
+      { id: 'utilities', name: 'Utilities' },
+    ] } })
+    financeService.summary.mockResolvedValue({ data: { data: null } })
+    financeService.expenses.mockResolvedValue({ data: { data: [] } })
+    financeService.createExpense.mockResolvedValue({})
+
+    render(<MemoryRouter><FinancePage /></MemoryRouter>)
+    fireEvent.click(screen.getByRole('button', { name: 'Operating Expenses' }))
+    const filter = screen.getByRole('combobox', { name: 'Filter expenses by category' })
+    fireEvent.change(filter, { target: { value: 'uti' } })
+    fireEvent.click(await screen.findByRole('option', { name: 'Utilities' }))
+    await waitFor(() => expect(financeService.expenses).toHaveBeenLastCalledWith(
+      expect.objectContaining({ category_id: 'utilities' }),
+    ))
+
+    fireEvent.click(screen.getByRole('button', { name: '+ Record Expense' }))
+    const dialog = within(screen.getByRole('dialog', { name: 'Record Operating Expense' }))
+    const picker = dialog.getByRole('combobox', { name: /Expense Category/ })
+    fireEvent.change(picker, { target: { value: 'uti' } })
+    expect(dialog.getByRole('option', { name: 'Utilities' })).toBeVisible()
+    fireEvent.keyDown(picker, { key: 'ArrowDown' })
+    fireEvent.keyDown(picker, { key: 'Enter' })
+    fireEvent.change(dialog.getByLabelText(/Amount/), { target: { value: '75' } })
+    fireEvent.click(dialog.getByRole('button', { name: 'Record Expense' }))
+    await waitFor(() => expect(financeService.createExpense).toHaveBeenCalledWith(
+      expect.objectContaining({ category_id: 'utilities', amount: 75 }),
+    ))
   })
 
   describe('5. Reports & Analytics (ReportsPage)', () => {

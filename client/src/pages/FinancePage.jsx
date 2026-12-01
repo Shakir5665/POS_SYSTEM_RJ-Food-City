@@ -11,6 +11,7 @@ import { Badge } from '../components/Badge'
 import { PageHeader } from '../components/PageHeader'
 import { GlassCard } from '../components/GlassCard'
 import { MetricCard } from '../components/MetricCard'
+import { SearchableSelect } from '../components/SearchableSelect'
 import { financeService } from '../services/finance'
 import { formatCurrency, formatCompactCurrency } from '../utils/formatCurrency'
 
@@ -20,6 +21,7 @@ const TABS = [
   { key: 'assets', label: 'Business Assets' },
   { key: 'equity', label: 'Owner Capital & Drawings' },
 ]
+const ALL_EXPENSE_CATEGORIES = { id: '', name: 'All Categories' }
 
 export default function FinancePage() {
   const [activeTab, setActiveTab] = useState('overview')
@@ -209,7 +211,7 @@ export default function FinancePage() {
       return
     }
 
-    const catId = expenseForm.category_id || categories[0]?.id
+    const catId = expenseForm.category_id
     if (!catId) {
       toast.error('Please select an expense category')
       return
@@ -620,29 +622,32 @@ export default function FinancePage() {
         {/* ----------------- TAB: EXPENSES ----------------- */}
         {activeTab === 'expenses' && (
           <div className="space-y-4">
-            <GlassCard className="p-4 flex flex-col sm:flex-row gap-3 justify-between items-center">
-              <div className="flex flex-wrap gap-2 w-full sm:w-auto">
+            <GlassCard className="relative z-30 p-4 flex flex-col lg:flex-row gap-3 justify-between items-stretch lg:items-end">
+              <div className="flex flex-col lg:flex-row gap-3 w-full lg:w-auto">
 
-                <select
-                  value={selectedCategory}
-                  onChange={(e) => setSelectedCategory(e.target.value)}
-                  className="px-3.5 py-2 text-sm border border-slate-200/80 rounded-xl bg-white/90 shadow-2xs font-medium text-slate-800 focus:ring-2 focus:ring-primary-500/20"
-                >
-                  <option value="">All Categories</option>
-                  {categories.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
+                <div className="w-full lg:w-56">
+                  <label htmlFor="expense-category-filter" className="mb-1 block text-xs font-semibold text-slate-600">Category</label>
+                  <SearchableSelect
+                    id="expense-category-filter"
+                    label="Expense category"
+                    placeholder="All Categories"
+                    options={[ALL_EXPENSE_CATEGORIES, ...categories]}
+                    selected={categories.find((category) => category.id === selectedCategory) || ALL_EXPENSE_CATEGORIES}
+                    onSelect={(category) => setSelectedCategory(category.id)}
+                  />
+                </div>
 
-                <input
-                  type="text"
-                  placeholder="Search payee or notes..."
-                  value={expenseSearch}
-                  onChange={(e) => setExpenseSearch(e.target.value)}
-                  className="px-3.5 py-2 text-sm border border-slate-200/80 rounded-xl bg-white/90 shadow-2xs font-medium text-slate-800 w-full sm:w-64 focus:ring-2 focus:ring-primary-500/20"
-                />
+                <div className="w-full lg:w-64">
+                  <label htmlFor="expense-search" className="mb-1 block text-xs font-semibold text-slate-600">Search expenses</label>
+                  <input
+                    id="expense-search"
+                    type="text"
+                    placeholder="Payee or notes..."
+                    value={expenseSearch}
+                    onChange={(e) => setExpenseSearch(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200/80 bg-white/90 px-3.5 py-2 text-sm font-medium text-slate-800 shadow-2xs focus:ring-2 focus:ring-primary-500/20"
+                  />
+                </div>
               </div>
 
               <div className="text-right">
@@ -764,7 +769,7 @@ export default function FinancePage() {
         <form onSubmit={handleAddExpense} className="space-y-4">
           <div>
             <div className="flex items-center justify-between mb-1">
-              <label className="text-sm font-medium text-gray-700">Expense Category *</label>
+              <label htmlFor="expense-category" className="text-sm font-medium text-gray-700">Expense Category *</label>
               <button
                 type="button"
                 onClick={() => setShowAddCategory(!showAddCategory)}
@@ -795,19 +800,16 @@ export default function FinancePage() {
               </div>
             ) : null}
 
-            <select
-              value={expenseForm.category_id}
-              onChange={(e) => setExpenseForm((f) => ({ ...f, category_id: e.target.value }))}
-              className="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg bg-white"
+            <SearchableSelect
+              id="expense-category"
+              label="Expense category"
+              placeholder="Search expense categories"
+              options={categories}
+              selected={categories.find((category) => category.id === expenseForm.category_id)}
+              onSelect={(category) => setExpenseForm((form) => ({ ...form, category_id: category?.id || '' }))}
               required
-            >
-              {categories.length === 0 && <option value="">No categories available</option>}
-              {categories.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
+              clearSelectionOnType
+            />
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
