@@ -13,6 +13,7 @@ import { PageHeader } from '../components/PageHeader'
 import { GlassCard } from '../components/GlassCard'
 import { MetricCard } from '../components/MetricCard'
 import { PurchaseSupplierForm } from '../components/PurchaseSupplierForm'
+import { PurchaseSupplierPicker } from '../components/PurchaseSupplierPicker'
 import { purchasesService } from '../services/purchases'
 import { suppliersService } from '../services/suppliers'
 import { productsService } from '../services/products'
@@ -849,20 +850,19 @@ export default function PurchasesPage() {
                   )}
                 </div>
               </div>
-              <select
+              <PurchaseSupplierPicker
                 id="purchase-supplier"
-                value={selectedSupplierId}
-                onChange={(e) => setSelectedSupplierId(e.target.value)}
-                className="w-full px-3 py-2 text-xs border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500 bg-white"
-                required
-              >
-                <option value="">Select a supplier</option>
-                {suppliersList.map((sup) => (
-                  <option key={sup.id} value={sup.id}>
-                    {sup.name}{sup.phone ? ` (${sup.phone})` : ''}
-                  </option>
-                ))}
-              </select>
+                suppliers={suppliersList}
+                selected={selectedSupplier}
+                onSelect={(supplier) => {
+                  if (supplier) {
+                    setSuppliersList((list) => list.some((entry) => entry.id === supplier.id)
+                      ? list.map((entry) => entry.id === supplier.id ? supplier : entry)
+                      : [...list, supplier])
+                  }
+                  setSelectedSupplierId(supplier?.id || '')
+                }}
+              />
             </div>
 
             <div>

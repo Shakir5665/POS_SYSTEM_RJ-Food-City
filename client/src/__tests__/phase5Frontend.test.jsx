@@ -327,7 +327,7 @@ describe('Phase 5 Frontend Comprehensive Verification', () => {
       fireEvent.change(screen.getByLabelText(/Supplier Name/), { target: { value: supplier.name } })
       fireEvent.click(screen.getByRole('button', { name: 'Add Supplier' }))
       const selectSupplier = () => within(purchase).getByRole('combobox', { name: /Supplier/ })
-      await waitFor(() => expect(selectSupplier()).toHaveValue(supplier.id))
+      await waitFor(() => expect(selectSupplier()).toHaveValue(supplier.name))
       expect(suppliersService.create).toHaveBeenCalledWith(expect.objectContaining({ name: supplier.name }))
 
       fireEvent.click(within(purchase).getByRole('button', { name: 'Edit supplier' }))
@@ -342,9 +342,36 @@ describe('Phase 5 Frontend Comprehensive Verification', () => {
       fireEvent.click(within(confirm).getByRole('button', { name: 'Delete Supplier' }))
       await waitFor(() => expect(selectSupplier()).toHaveValue(''))
       expect(suppliersService.update).toHaveBeenLastCalledWith(supplier.id, { is_active: false })
-      expect(within(selectSupplier()).queryByRole('option', { name: 'Renamed Supplier' })).not.toBeInTheDocument()
+      fireEvent.focus(selectSupplier())
+      expect(within(purchase).queryByRole('option', { name: 'Renamed Supplier' })).not.toBeInTheDocument()
       expect(notes).toBeVisible()
       expect(notes).toHaveValue('Keep the order draft')
+      expect(purchasesService.create).not.toHaveBeenCalled()
+    })
+
+    it('suggests suppliers beyond the initial list and selects by keyboard', async () => {
+      const response = (data) => ({ data: { data } })
+      purchasesService.list.mockResolvedValueOnce(response([]))
+      productsService.list.mockResolvedValueOnce(response([]))
+      suppliersService.list
+        .mockResolvedValueOnce(response([{ id: 'supplier-1', name: 'Lanka Stores', phone: '0771112222' }]))
+        .mockResolvedValueOnce(response([{ id: 'supplier-201', name: 'Lanka Stores', email: 'east@example.com' }]))
+
+      render(<MemoryRouter><PurchasesPage /></MemoryRouter>)
+      fireEvent.click(screen.getByRole('button', { name: /New Purchase Order/i }))
+      const order = await screen.findByRole('dialog', { name: 'Create New Purchase Order' })
+      const picker = within(order).getByRole('combobox', { name: /Supplier/ })
+      fireEvent.change(picker, { target: { value: 'east@example.com' } })
+      expect(await within(order).findByRole('option', { name: /east@example.com/ })).toBeVisible()
+      expect(suppliersService.list).toHaveBeenLastCalledWith(
+        { search: 'east@example.com', per_page: 10, is_active: true },
+        expect.any(AbortSignal),
+      )
+      fireEvent.keyDown(picker, { key: 'ArrowDown' })
+      fireEvent.keyDown(picker, { key: 'Enter' })
+      expect(picker).toHaveValue('Lanka Stores')
+      fireEvent.click(within(order).getByRole('button', { name: 'Edit supplier' }))
+      expect(screen.getByLabelText('Email')).toHaveValue('east@example.com')
       expect(purchasesService.create).not.toHaveBeenCalled()
     })
 
