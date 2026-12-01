@@ -20,7 +20,7 @@ async function createUser(req, res, next) {
 
 async function updateUser(req, res, next) {
   try {
-    const updated = await userService.updateUser(req.params.id, req.body)
+    const updated = await userService.updateUser(req.params.id, req.body, req.user.role)
     res.json({ success: true, data: updated, message: 'User updated successfully' })
   } catch (err) {
     next(err)

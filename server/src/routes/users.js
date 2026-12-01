@@ -24,12 +24,13 @@ router.post(
   userController.createUser
 )
 
-// Update role, active status, full_name, email
+// Update username, role, active status, full_name, and email. Sensitive fields are Superadmin-only.
 router.put(
   '/:id',
   authorize(['ADMIN', 'SUPERADMIN']),
   [
     param('id').isString().trim().notEmpty().withMessage('Invalid user ID'),
+    body('username').optional().trim().notEmpty().withMessage('Username is required'),
     body('role').optional().isIn(['ADMIN', 'MANAGER', 'CASHIER']),
     body('is_active').optional().isBoolean(),
     body('full_name').optional().notEmpty().trim(),

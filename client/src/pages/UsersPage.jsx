@@ -23,13 +23,16 @@ const ROLES = ['ADMIN', 'MANAGER', 'CASHIER']
 const EMPTY_CREATE = { username: '', email: '', password: '', full_name: '', role: 'CASHIER' }
 const EMPTY_EDIT = { full_name: '', email: '', role: 'CASHIER', is_active: true }
 
-function validate(form, mode) {
+function validate(form, mode, canEditStaffAccess = false) {
   const errors = {}
   if (!form.full_name?.trim()) errors.full_name = 'Full name is required'
-  if (!form.email?.trim()) errors.email = 'Email is required'
-  else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email)) errors.email = 'Invalid email address'
-  if (mode === 'create') {
+  const canEditCredentials = mode === 'create' || (mode === 'edit' && canEditStaffAccess)
+  if (canEditCredentials) {
     if (!form.username?.trim()) errors.username = 'Username is required'
+    if (!form.email?.trim()) errors.email = 'Email is required'
+    else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email)) errors.email = 'Invalid email address'
+  }
+  if (mode === 'create') {
     if (!form.password?.trim()) errors.password = 'Password is required'
     else if (form.password.length < 6) errors.password = 'Password must be at least 6 characters'
   }
@@ -40,6 +43,7 @@ export default function UsersPage() {
   const { user: currentUser } = useAuth()
   const canManageUsers = ['ADMIN', 'SUPERADMIN'].includes(currentUser?.role)
   const canCreateUsers = currentUser?.role === 'SUPERADMIN'
+  const canEditStaffAccess = currentUser?.role === 'SUPERADMIN'
 
   const [users, setUsers] = useState([])
   const [meta, setMeta] = useState({ page: 1, total_pages: 1 })
@@ -131,6 +135,7 @@ export default function UsersPage() {
   function openEdit(user) {
     setEditTarget(user)
     setEditForm({
+      username: user.username ?? '',
       full_name: user.full_name ?? '',
       email: user.email ?? '',
       role: user.role ?? 'CASHIER',
@@ -153,7 +158,7 @@ export default function UsersPage() {
 
   async function handleEditSubmit(e) {
     e.preventDefault()
-    const errs = validate(editForm, 'edit')
+    const errs = validate(editForm, 'edit', canEditStaffAccess)
     if (Object.keys(errs).length) {
       setEditErrors(errs)
       return
@@ -162,9 +167,12 @@ export default function UsersPage() {
     try {
       await usersService.update(editTarget.id, {
         full_name: editForm.full_name.trim(),
-        email: editForm.email.trim(),
-        role: editForm.role,
-        is_active: editForm.is_active,
+        ...(canEditStaffAccess && {
+          username: editForm.username.trim(),
+          email: editForm.email.trim(),
+          role: editForm.role,
+          is_active: editForm.is_active,
+        }),
       })
       toast.success('User updated successfully')
       setEditOpen(false)
@@ -196,7 +204,7 @@ export default function UsersPage() {
     }
     setSaving(true)
     try {
-      await usersService.resetPassword(editTarget.id, newPassword)
+      await usersService.resetPassword(editTarget.id, { password: newPassword })
       toast.success(`Password reset for ${editTarget.full_name}`)
       setResetOpen(false)
     } catch (err) {
@@ -468,39 +476,51 @@ export default function UsersPage() {
             error={editErrors.full_name}
             autoFocus
           />
-          <Input
-            label="Email *"
-            name="email"
-            type="email"
-            value={editForm.email}
-            onChange={handleEditChange}
-            error={editErrors.email}
-          />
-          <div>
-            <label className="text-xs font-semibold text-slate-700 block mb-1.5">Role *</label>
-            <select
-              name="role"
-              value={editForm.role}
-              onChange={handleEditChange}
-              className="w-full rounded-xl border border-slate-200/90 bg-white/90 px-3.5 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-600"
-            >
-              {ROLES.map((r) => (
-                <option key={r} value={r}>
-                  {r}
-                </option>
-              ))}
-            </select>
-          </div>
-          <label className="flex items-center gap-2 cursor-pointer text-xs font-semibold text-slate-700 pt-1">
-            <input
-              type="checkbox"
-              name="is_active"
-              checked={editForm.is_active}
-              onChange={handleEditChange}
-              className="rounded border-slate-300 text-primary-600 focus:ring-primary-500 h-4 w-4"
-            />
-            Account Active
-          </label>
+          {canEditStaffAccess && (
+            <>
+              <Input
+                label="Username *"
+                name="username"
+                value={editForm.username}
+                onChange={handleEditChange}
+                error={editErrors.username}
+                autoComplete="username"
+              />
+              <Input
+                label="Email *"
+                name="email"
+                type="email"
+                value={editForm.email}
+                onChange={handleEditChange}
+                error={editErrors.email}
+              />
+              <div>
+                <label className="text-xs font-semibold text-slate-700 block mb-1.5">Role *</label>
+                <select
+                  name="role"
+                  value={editForm.role}
+                  onChange={handleEditChange}
+                  className="w-full rounded-xl border border-slate-200/90 bg-white/90 px-3.5 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-600"
+                >
+                  {ROLES.map((r) => (
+                    <option key={r} value={r}>
+                      {r}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <label className="flex items-center gap-2 cursor-pointer text-xs font-semibold text-slate-700 pt-1">
+                <input
+                  type="checkbox"
+                  name="is_active"
+                  checked={editForm.is_active}
+                  onChange={handleEditChange}
+                  className="rounded border-slate-300 text-primary-600 focus:ring-primary-500 h-4 w-4"
+                />
+                Account Active
+              </label>
+            </>
+          )}
           <div className="flex justify-end gap-2.5 pt-2">
             <Button variant="secondary" type="button" onClick={() => setEditOpen(false)} disabled={saving}>
               Cancel

@@ -1,6 +1,6 @@
 const bcrypt = require('bcrypt')
 const prisma = require('../utils/prismaClient')
-const { NotFoundError, ConflictError, ValidationError } = require('../utils/errors')
+const { NotFoundError, ConflictError, ValidationError, ForbiddenError } = require('../utils/errors')
 
 const BCRYPT_COST = 12
 
@@ -67,11 +67,26 @@ async function createUser({ username, email, password, full_name, role }) {
   })
 }
 
-/** Update role, active status, full name, and email. */
-async function updateUser(id, { role, is_active, full_name, email }) {
+/** Update staff details. Only Superadmins may change login/access details. */
+async function updateUser(id, { username, role, is_active, full_name, email }, actorRole) {
   const existing = await findUserOrThrow(id)
   if (existing.role === 'SUPERADMIN') {
     throw new ValidationError('Use the owner account controls to update the Superadmin account')
+  }
+  if (actorRole === 'ADMIN' && (username !== undefined || role !== undefined || email !== undefined || is_active !== undefined)) {
+    throw new ForbiddenError('Only the Superadmin can change a staff member’s username, role, email, or account status')
+  }
+  const normalizedUsername = username?.trim()
+  if (normalizedUsername !== undefined) {
+    if (!normalizedUsername) throw new ValidationError('Username is required')
+    const duplicate = await prisma.user.findFirst({
+      where: {
+        id: { not: id },
+        username: { equals: normalizedUsername, mode: 'insensitive' },
+      },
+      select: { id: true },
+    })
+    if (duplicate) throw new ConflictError('Username already exists')
   }
   if (role !== undefined && !['ADMIN', 'MANAGER', 'CASHIER'].includes(role)) {
     throw new ValidationError('Only staff roles can be assigned here')
@@ -79,6 +94,7 @@ async function updateUser(id, { role, is_active, full_name, email }) {
   return prisma.user.update({
     where: { id },
     data: {
+      ...(normalizedUsername !== undefined && { username: normalizedUsername }),
       ...(role !== undefined && { role }),
       ...(is_active !== undefined && { is_active }),
       ...(full_name && { full_name }),
