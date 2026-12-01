@@ -1831,9 +1831,6 @@ export default function POSPage() {
               </button>
             )}
 
-            
-
-            <a href="/till-guide.html" target="_blank" rel="noreferrer" className="text-xs font-semibold text-blue-700 underline">Till guide</a>
             <button
               onClick={() => { setLogoutError(''); setShowLogoutModal(true) }}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-white/90 bg-white/80 backdrop-blur-md hover:border-danger-200 hover:bg-danger-50/60 text-slate-600 hover:text-danger-600 transition-all text-xs font-bold shadow-glass-sm hover:shadow-glass"

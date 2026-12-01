@@ -6,8 +6,6 @@ Follow this guide step-by-step to learn how to bill customers in seconds, manage
 
 ---
 
-Open **Till guide** at the top of the POS for the one-page printable instructions.
-
 ## Table of Contents
 1. [What is NexTill?](#1-what-is-nextill)
 2. [Getting Started & Logging In](#2-getting-started--logging-in)

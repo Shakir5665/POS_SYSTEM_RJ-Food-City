@@ -717,13 +717,6 @@ test.describe('NexTill POS — Phase 6 Browser End-to-End Workflows', () => {
     })
   }
 
-  test('the printable till guide fits on A4', async ({ page }, testInfo) => {
-    await page.goto('/till-guide.html')
-    await page.emulateMedia({ media: 'print' })
-    await expect(page.getByText('Finish your shift')).toBeVisible()
-    await page.pdf({ path: testInfo.outputPath('guide.pdf'), preferCSSPageSize: true })
-  })
-
   test('Scenario 1 & 2: Login and navigation across authenticated routes', async ({ page }) => {
     await setupMockRoutes(page, MOCK_ADMIN_USER, { initialAuth: false })
 
