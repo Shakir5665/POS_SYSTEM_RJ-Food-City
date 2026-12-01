@@ -31,12 +31,12 @@ const systemAdminRoutes = require('./routes/systemAdmin')
 
 const app = express()
 
-// Keep Helmet's default protections while permitting store logos from Cloudinary.
+// Allow Cloudinary images and local image previews in Settings.
 app.use(helmet({
   contentSecurityPolicy: {
     directives: {
       ...helmet.contentSecurityPolicy.getDefaultDirectives(),
-      'img-src': ["'self'", 'data:', 'https://res.cloudinary.com'],
+      'img-src': ["'self'", 'data:', 'blob:', 'https://res.cloudinary.com'],
     },
   },
 }))
@@ -158,6 +158,9 @@ if (require.main === module) {
   const PORT = process.env.PORT || 3001
   app.listen(PORT, () => {
     logger.info(`Server running on port ${PORT} in ${process.env.NODE_ENV || 'development'} mode`)
+    const { retryProductImageCleanup } = require('./services/productImageService')
+    retryProductImageCleanup()
+    setInterval(retryProductImageCleanup, 60_000).unref()
   })
 }
 

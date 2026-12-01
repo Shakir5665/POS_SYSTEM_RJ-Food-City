@@ -1,3 +1,4 @@
+import { staffMessage } from '../utils/staffMessage'
 import { useState, useEffect, useCallback } from 'react'
 import toast from 'react-hot-toast'
 import { DashboardLayout } from '../layouts/DashboardLayout'
@@ -28,7 +29,9 @@ export default function VariationsPage() {
   const [deleteTarget, setDeleteTarget] = useState(null)
   const [isDeleting, setIsDeleting] = useState(false)
 
+  const [variationsError, setVariationsError] = useState('')
   const fetchVariations = useCallback(async () => {
+    setVariationsError('')
     setLoading(true)
     try {
       const res = await variationsService.list({
@@ -45,7 +48,7 @@ export default function VariationsPage() {
         setMeta({ page: 1, total_pages: 1, total: all.length })
       }
     } catch {
-      toast.error('Failed to load variations')
+      setVariationsError('Couldn’t load variations. Check the connection and try again.')
     } finally {
       setLoading(false)
     }
@@ -130,7 +133,7 @@ export default function VariationsPage() {
       setModalOpen(false)
       fetchVariations()
     } catch (err) {
-      const msg = err.response?.data?.error?.message || err.message || 'Failed to save variation'
+      const msg = staffMessage(err, 'Could not save variation')
       setFormError(msg)
     } finally {
       setIsSubmitting(false)
@@ -149,7 +152,7 @@ export default function VariationsPage() {
       setDeleteTarget(null)
       fetchVariations()
     } catch (err) {
-      toast.error(err.response?.data?.error?.message || 'Failed to delete variation')
+      toast.error(staffMessage(err, 'Could not delete variation'))
     } finally {
       setIsDeleting(false)
     }
@@ -253,7 +256,7 @@ export default function VariationsPage() {
           columns={columns}
           data={variations}
           isLoading={loading}
-          emptyMessage="No product variations configured."
+          error={variationsError} onRetry={fetchVariations} emptyMessage="No product variations configured."
         />
 
         {meta.total_pages > 1 && (

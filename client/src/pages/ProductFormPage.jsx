@@ -1,3 +1,4 @@
+import { fieldErrors, staffMessage } from '../utils/staffMessage'
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import toast from 'react-hot-toast'
@@ -122,7 +123,7 @@ export default function ProductFormPage() {
         closeCategoryModal()
         await loadCategories()
       } catch (err) {
-        const msg = err.response?.data?.error?.message || err.message || 'Failed to delete category'
+        const msg = staffMessage(err, 'Could not delete category')
         setCategoryModal((prev) => ({ ...prev, isSubmitting: false, error: msg }))
       }
       return
@@ -155,7 +156,7 @@ export default function ProductFormPage() {
         await loadCategories()
       }
     } catch (err) {
-      const msg = err.response?.data?.error?.message || err.message || 'Failed to save category'
+      const msg = staffMessage(err, 'Could not save category')
       setCategoryModal((prev) => ({ ...prev, isSubmitting: false, error: msg }))
     }
   }
@@ -250,7 +251,7 @@ export default function ProductFormPage() {
   function validate() {
     const errs = {}
     if (!form.name.trim()) errs.name = 'Product name is required'
-    if (!form.sku.trim()) errs.sku = 'SKU is required'
+    if (!form.sku.trim()) errs.sku = 'Enter an item code.'
     if (!form.base_unit.trim()) errs.base_unit = 'Base inventory unit is required'
     if (!form.pricing_unit.trim()) errs.pricing_unit = 'Pricing unit is required'
 
@@ -351,7 +352,8 @@ export default function ProductFormPage() {
 
       navigate('/products')
     } catch (err) {
-      const msg = err.response?.data?.error?.message || 'Failed to save product'
+      setErrors(previous => ({ ...previous, ...fieldErrors(err) }))
+      const msg = staffMessage(err, 'Could not save product')
       toast.error(msg)
       if (msg.toLowerCase().includes('sku')) {
         setErrors((prev) => ({ ...prev, sku: msg }))
@@ -427,7 +429,7 @@ export default function ProductFormPage() {
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <Input
-                label="SKU (Stock Keeping Unit) *"
+                label="Item code (SKU) *"
                 value={form.sku}
                 onChange={(e) => setField('sku', e.target.value)}
                 placeholder="e.g. COKE-500ML"
@@ -567,9 +569,9 @@ export default function ProductFormPage() {
             </div>
           </div>
 
-          {/* Section 2: Unit of Measure (UOM) */}
+          {/* Section 2: How this item is measured */}
           <div className="bg-white/85 backdrop-blur-md rounded-2xl border border-white/90 shadow-glass-sm p-6 space-y-4">
-            <h2 className="text-xs font-bold text-slate-500 uppercase tracking-wider">Unit of Measure (UOM)</h2>
+            <h2 className="text-xs font-bold text-slate-500 uppercase tracking-wider">How this item is measured</h2>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               <div>
                 <label className="text-xs font-semibold text-slate-700 block mb-1.5">Quantity Type *</label>

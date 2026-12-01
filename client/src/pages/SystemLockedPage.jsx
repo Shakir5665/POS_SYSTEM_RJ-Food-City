@@ -10,9 +10,9 @@ export default function SystemLockedPage({ onRetry }) {
             <path strokeLinecap="round" strokeLinejoin="round" d="M12 8v4m0 4h.01M10.3 3.86 2.57 17.25A2 2 0 004.3 20.25h15.4a2 2 0 001.73-3L13.7 3.86a2 2 0 00-3.46 0Z" />
           </svg>
         </div>
-        <h1 className="text-xl font-bold tracking-tight text-slate-900">System access is paused</h1>
-        <p className="mt-2 text-sm text-slate-500">Contact your system administrator for access.</p>
-        <Button className="mt-6 w-full" onClick={onRetry}>Try again</Button>
+        <h1 className="text-xl font-bold tracking-tight text-slate-900">Staff access is paused</h1>
+        <p className="mt-2 text-sm text-slate-500">Ask the system owner to turn staff access back on.</p>
+        <Button className="mt-6 w-full" onClick={onRetry}>Check again</Button>
       </div>
     </AuthLayout>
   )

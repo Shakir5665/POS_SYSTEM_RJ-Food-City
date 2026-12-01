@@ -248,12 +248,13 @@ export default function DashboardPage() {
         reportsService.salesSummary({ start_date: '2000-01-01', end_date: today }),
         reportsService.purchasesSummary({ start_date: '2000-01-01', end_date: today }),
       ])
+      setError(null)
       setSummary(sumRes.data?.data ?? sumRes.data)
       setDashboardMetrics(dashRes.data?.data ?? dashRes.data)
       setAllTimeSales(allSalesRes.data?.data ?? allSalesRes.data)
       setAllTimePurchases(allPurchasesRes.data?.data ?? allPurchasesRes.data)
     } catch {
-      if (!isBackground) setError('Failed to load summary data.')
+      setError('The latest totals couldn’t be loaded. Check again before using these figures.')
     } finally {
       if (!isBackground) setLoadingSummary(false)
     }
@@ -394,7 +395,7 @@ export default function DashboardPage() {
 
         {error && (
           <div className="bg-rose-50/90 border border-rose-200/80 text-rose-700 rounded-2xl px-4 py-3 text-xs font-medium shadow-2xs">
-            {error}
+            {error} <button className="underline" onClick={() => fetchSummary()}>Try again</button>
           </div>
         )}
 

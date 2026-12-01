@@ -25,6 +25,7 @@ function authReducer(state, action) {
       }
     case 'LOGOUT':
       return {
+        signInNotice: action.notice,
         user: null,
         isAuthenticated: false,
         isLoading: false,
@@ -78,8 +79,18 @@ export function AuthProvider({ children }) {
       dispatch({ type: 'SYSTEM_LOCKED' })
     }
 
+    function handleExpiry() {
+      const notice = window.location.pathname === '/pos'
+        ? 'Please sign in again. If you were taking payment, ask a manager to check Sales before charging again.'
+        : 'Please sign in again to continue.'
+      dispatch({ type: 'LOGOUT', notice })
+    }
+    window.addEventListener('sign-in-expired', handleExpiry)
     window.addEventListener('system-access-paused', handleSystemPaused)
-    return () => window.removeEventListener('system-access-paused', handleSystemPaused)
+    return () => {
+      window.removeEventListener('system-access-paused', handleSystemPaused)
+      window.removeEventListener('sign-in-expired', handleExpiry)
+    }
   }, [])
 
   // On app load: try silent refresh using the httpOnly cookie.
@@ -141,7 +152,7 @@ export function AuthProvider({ children }) {
   }
 
   async function login(username, password) {
-    const { data } = await api.post('/auth/login', { username, password })
+    const { data } = await api.post('/auth/login', { username, password }, { timeout: 15000 })
     const { accessToken, user } = data.data
     setAccessToken(accessToken)
     dispatch({ type: 'LOGIN_SUCCESS', payload: { user } })
@@ -154,12 +165,9 @@ export function AuthProvider({ children }) {
   }
 
   async function logout() {
-    try {
-      await api.post('/auth/logout')
-    } finally {
-      clearAccessToken()
-      dispatch({ type: 'LOGOUT' })
-    }
+    await api.post('/auth/logout', {}, { timeout: 15000 })
+    clearAccessToken()
+    dispatch({ type: 'LOGOUT' })
   }
 
   return (

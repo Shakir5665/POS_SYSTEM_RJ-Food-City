@@ -1,3 +1,4 @@
+import { staffMessage } from '../utils/staffMessage'
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import toast from 'react-hot-toast'
@@ -102,7 +103,9 @@ export default function InventoryPage() {
   }, [searchQuery])
 
   // Fetch products
+  const [productsError, setProductsError] = useState('')
   const fetchProducts = useCallback(async () => {
+    setProductsError('')
     setIsLoading(true)
     try {
       let res
@@ -124,7 +127,7 @@ export default function InventoryPage() {
         setMeta(res.data?.meta || { page: 1, total_pages: 1, total: 0 })
       }
     } catch {
-      toast.error('Failed to load inventory')
+      setProductsError('Couldn’t load inventory. Check the connection and try again.')
     } finally {
       setIsLoading(false)
     }
@@ -141,15 +144,17 @@ export default function InventoryPage() {
       inventoryService.lowStock(),
       inventoryService.list({ per_page: 1, status: 'out' }),
     ]).then(([allRes, lowRes, outRes]) => {
-      const total = allRes.status === 'fulfilled' ? allRes.value?.data?.meta?.total || 0 : 0
-      const low = lowRes.status === 'fulfilled' ? lowRes.value?.data?.data?.length || 0 : 0
-      const out = outRes.status === 'fulfilled' ? outRes.value?.data?.meta?.total || 0 : 0
+      const total = allRes.status === 'fulfilled' ? allRes.value?.data?.meta?.total || 0 : '—'
+      const low = lowRes.status === 'fulfilled' ? lowRes.value?.data?.data?.length || 0 : '—'
+      const out = outRes.status === 'fulfilled' ? outRes.value?.data?.meta?.total || 0 : '—'
       setStats({ total, low, out })
     })
   }, [])
 
   // Fetch Adjustments History
+  const [adjustmentError, setAdjustmentError] = useState('')
   const fetchAdjustments = useCallback(async () => {
+    setAdjustmentError('')
     setLoadingAdjustments(true)
     try {
       const params = {
@@ -166,7 +171,7 @@ export default function InventoryPage() {
       setAdjustments(res.data?.data || [])
       setAdjMeta(res.data?.meta || { page: 1, total_pages: 1, total: 0 })
     } catch (err) {
-      toast.error(err.response?.data?.message || 'Failed to load stock adjustments')
+      setAdjustmentError(staffMessage(err, 'Couldn’t load stock changes.'))
     } finally {
       setLoadingAdjustments(false)
     }
@@ -329,7 +334,7 @@ export default function InventoryPage() {
       fetchAdjustments()
       fetchProducts()
     } catch (err) {
-      toast.error(err.response?.data?.message || err.response?.data?.error?.message || 'Failed to submit stock adjustment')
+      toast.error(staffMessage(err, 'Could not submit stock adjustment'))
     } finally {
       setCreatingAdjustment(false)
     }
@@ -389,7 +394,7 @@ export default function InventoryPage() {
       setAdjustTarget(null)
       fetchProducts()
     } catch (err) {
-      const msg = err.response?.data?.error?.message || 'Failed to adjust stock'
+      const msg = staffMessage(err, 'Could not adjust stock')
       toast.error(msg)
     } finally {
       setIsAdjusting(false)
@@ -589,6 +594,7 @@ export default function InventoryPage() {
 
             {/* Balances Table */}
             <Table
+              error={productsError} onRetry={fetchProducts}
               columns={columns}
               data={products}
               isLoading={isLoading}
@@ -680,7 +686,7 @@ export default function InventoryPage() {
 
             {/* Adjustments Table */}
             <div className="overflow-x-auto rounded-2xl border border-slate-200/80 bg-white/85 backdrop-blur-md shadow-2xs">
-              {loadingAdjustments ? (
+              {adjustmentError ? <p role="alert">{adjustmentError} <button className="underline" onClick={fetchAdjustments}>Try again</button></p> : loadingAdjustments ? (
                 <div className="p-12 text-center text-slate-500">
                   <svg className="animate-spin h-8 w-8 text-primary-600 mx-auto mb-3" fill="none" viewBox="0 0 24 24">
                     <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
@@ -1020,7 +1026,7 @@ export default function InventoryPage() {
             <div className="bg-amber-50/90 border border-amber-200/80 p-3.5 rounded-xl text-xs text-amber-900">
               <p className="font-bold">Review before applying changes</p>
               <p className="mt-1">
-                Check each current balance, quantity change, and new stock level before committing this adjustment.
+                Check each current balance, quantity change, and new stock level before saving this stock change.
               </p>
             </div>
 

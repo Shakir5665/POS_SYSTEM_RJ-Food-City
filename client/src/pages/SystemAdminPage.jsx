@@ -1,3 +1,4 @@
+import { staffMessage } from '../utils/staffMessage'
 import { useCallback, useEffect, useState } from 'react'
 import toast from 'react-hot-toast'
 import { useAuth } from '../hooks/useAuth'
@@ -29,7 +30,7 @@ export default function SystemAdminPage() {
       const response = await systemAdminService.getStatus()
       setStatus(response.data.data)
     } catch (error) {
-      toast.error(error.response?.data?.error?.message || 'Unable to load system status')
+      toast.error(staffMessage(error, 'Unable to load system status'))
     } finally {
       setStatusLoading(false)
     }
@@ -46,7 +47,7 @@ export default function SystemAdminPage() {
       toast.success(confirmAccess ? 'System access restored' : 'System access paused')
       setConfirmAccess(null)
     } catch (error) {
-      toast.error(error.response?.data?.error?.message || 'Unable to update system access')
+      toast.error(staffMessage(error, 'Unable to update system access'))
     } finally {
       setSavingAccess(false)
     }
@@ -101,7 +102,7 @@ export default function SystemAdminPage() {
       })
       toast.success('Account updated. Other signed-in sessions were ended.')
     } catch (error) {
-      toast.error(error.response?.data?.error?.message || 'Unable to update account')
+      toast.error(staffMessage(error, 'Unable to update account'))
     } finally {
       setAccountSaving(false)
     }

@@ -3,6 +3,15 @@ const request = require('supertest')
 const app = require('../app')
 const prisma = require('../utils/prismaClient')
 const bcrypt = require('bcrypt')
+const jwt = require('jsonwebtoken')
+const { uploadToCloudinary, deleteFromCloudinary } = require('../utils/cloudinary')
+const { retryProductImageCleanup } = require('../services/productImageService')
+
+jest.mock('../utils/cloudinary', () => ({
+  cloudinary: { config: () => ({ cloud_name: 'test', api_key: 'test', api_secret: 'test' }) },
+  uploadToCloudinary: jest.fn(),
+  deleteFromCloudinary: jest.fn(),
+}))
 
 let adminUser, cashierUser, adminToken, cashierToken
 let originalRows
@@ -86,5 +95,74 @@ describe('PUT /api/settings', () => {
   it('is admin only', async () => {
     const res = await request(app).put('/api/settings').set('Authorization', `Bearer ${cashierToken}`).send({ receipt_footer: 'x' })
     expect(res.status).toBe(403)
+  })
+})
+
+describe('POST /api/settings/unified-product-image', () => {
+  const route = '/api/settings/unified-product-image'
+  const imageSetting = 'unified_product_image_url'
+
+  function upload(token, name = 'product.png') {
+    return request(app).post(route)
+      .set('Authorization', `Bearer ${token}`)
+      .attach('image', Buffer.from('mock image'), name)
+  }
+
+  it('rejects unauthorized uploads and invalid file types before calling Cloudinary', async () => {
+    expect((await request(app).post(route)).status).toBe(401)
+    expect((await upload(cashierToken)).status).toBe(403)
+    expect((await upload(adminToken, 'product.txt')).status).toBe(400)
+    expect(uploadToCloudinary).not.toHaveBeenCalled()
+  })
+
+  it('publishes one image, preserves it on upload failure, and retries deletion after a replacement', async () => {
+    const owner = await prisma.user.create({
+      data: {
+        username: 'settings_test_owner',
+        email: 'settings_owner@test.com',
+        password_hash: adminUser.password_hash,
+        full_name: 'Settings Owner',
+        role: 'SUPERADMIN',
+      },
+    })
+    const ownerToken = jwt.sign({ userId: owner.id }, process.env.JWT_ACCESS_SECRET)
+    const imageRows = { key: { startsWith: 'unified_product_image_' } }
+    const saved = await prisma.settings.findMany({ where: imageRows })
+    const first = { secure_url: 'https://res.cloudinary.com/test/image/upload/first.png', public_id: 'first' }
+    const second = { secure_url: 'https://res.cloudinary.com/test/image/upload/second.png', public_id: 'second' }
+
+    try {
+      await prisma.settings.deleteMany({ where: imageRows })
+      uploadToCloudinary.mockResolvedValueOnce(first)
+        .mockRejectedValueOnce(new Error('Cloudinary unavailable'))
+        .mockResolvedValueOnce(second)
+      deleteFromCloudinary.mockResolvedValue({ result: 'error' })
+
+      expect((await upload(adminToken)).body.data[imageSetting]).toBe(first.secure_url)
+      await retryProductImageCleanup()
+
+      expect((await upload(ownerToken)).status).toBe(502)
+      expect(deleteFromCloudinary).not.toHaveBeenCalled()
+      const read = () => request(app).get('/api/settings').set('Authorization', `Bearer ${cashierToken}`)
+      expect((await read()).body.data[imageSetting]).toBe(first.secure_url)
+
+      expect((await upload(ownerToken)).body.data[imageSetting]).toBe(second.secure_url)
+      await retryProductImageCleanup()
+      const updated = await read()
+      expect(updated.body.data[imageSetting]).toBe(second.secure_url)
+      expect(updated.body.data).not.toHaveProperty('unified_product_image_public_id')
+      expect(deleteFromCloudinary).toHaveBeenCalledWith('first')
+      const cleanupKey = { key: 'unified_product_image_cleanup:first' }
+      expect(await prisma.settings.findUnique({ where: cleanupKey })).not.toBeNull()
+
+      deleteFromCloudinary.mockClear().mockResolvedValue({ result: 'ok' })
+      await retryProductImageCleanup()
+      expect(deleteFromCloudinary.mock.calls).toEqual([['first']])
+      expect(await prisma.settings.findUnique({ where: cleanupKey })).toBeNull()
+    } finally {
+      await prisma.settings.deleteMany({ where: imageRows })
+      if (saved.length) await prisma.settings.createMany({ data: saved })
+      await prisma.user.delete({ where: { id: owner.id } })
+    }
   })
 })

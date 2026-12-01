@@ -1,3 +1,4 @@
+import { staffMessage } from '../utils/staffMessage'
 import { useState, useEffect, useCallback, useId } from 'react'
 import toast from 'react-hot-toast'
 import { DashboardLayout } from '../layouts/DashboardLayout'
@@ -148,7 +149,7 @@ export default function MigrationPage() {
         toast.error('Could not automatically determine table. Please select target table manually.')
       }
     } catch (err) {
-      toast.error(err.response?.data?.error?.message || 'Failed to inspect Excel file')
+      toast.error(staffMessage(err, 'Could not inspect Excel file'))
     } finally {
       setIsUploading(false)
     }
@@ -168,7 +169,7 @@ export default function MigrationPage() {
       setValidationReport(res.data?.data)
       setPreviewPage(1)
     } catch (err) {
-      toast.error(err.response?.data?.error?.message || 'Validation failed')
+      toast.error(staffMessage(err, 'Validation failed'))
     } finally {
       setIsValidating(false)
     }
@@ -262,7 +263,7 @@ export default function MigrationPage() {
 
       setJobPollInterval(interval)
     } catch (err) {
-      toast.error(err.response?.data?.error?.message || 'Failed to start import job')
+      toast.error(staffMessage(err, 'Could not start import job'))
     }
   }
 
@@ -272,7 +273,7 @@ export default function MigrationPage() {
       await migrationService.cancelJob(activeJob.jobId)
       toast('Cancellation requested. Halting at next batch...')
     } catch (err) {
-      toast.error(err.response?.data?.error?.message || 'Failed to cancel job')
+      toast.error(staffMessage(err, 'Could not cancel job'))
     }
   }
 
@@ -324,13 +325,13 @@ export default function MigrationPage() {
 
   // Batch & Issue Management Handlers
   const handleDeleteBatch = async (batchId) => {
-    if (!window.confirm('Are you sure you want to delete this migration batch and its associated audit logs?')) return
+    if (!window.confirm('Delete this import history entry and its activity log?')) return
     try {
       await migrationService.deleteBatch(batchId)
       toast.success('Migration batch deleted successfully')
       fetchData()
     } catch (err) {
-      toast.error(err.response?.data?.error?.message || 'Failed to delete batch')
+      toast.error(staffMessage(err, 'Could not delete batch'))
     }
   }
 
@@ -341,7 +342,7 @@ export default function MigrationPage() {
       toast.success('All migration batches and logs cleared')
       fetchData()
     } catch (err) {
-      toast.error(err.response?.data?.error?.message || 'Failed to clear batches')
+      toast.error(staffMessage(err, 'Could not clear batches'))
     }
   }
 
@@ -351,18 +352,18 @@ export default function MigrationPage() {
       toast.success('Migration issue dismissed')
       fetchData()
     } catch (err) {
-      toast.error(err.response?.data?.error?.message || 'Failed to delete issue')
+      toast.error(staffMessage(err, 'Could not delete issue'))
     }
   }
 
   const handleClearAllIssues = async () => {
-    if (!window.confirm('Are you sure you want to clear ALL migration issues?')) return
+    if (!window.confirm('Clear the full list of import problems?')) return
     try {
       await migrationService.clearAllIssues()
       toast.success('All migration issues cleared')
       fetchData()
     } catch (err) {
-      toast.error(err.response?.data?.error?.message || 'Failed to clear issues')
+      toast.error(staffMessage(err, 'Could not clear issues'))
     }
   }
 
@@ -380,7 +381,7 @@ export default function MigrationPage() {
       handleClearFile()
       fetchData()
     } catch (err) {
-      toast.error(err.response?.data?.error?.message || 'Failed to clear database')
+      toast.error(staffMessage(err, 'Could not clear database'))
     } finally {
       setIsClearingDb(false)
     }
@@ -400,15 +401,15 @@ export default function MigrationPage() {
         {/* Main Page Header */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
-            <span className="text-xs font-bold text-slate-500 uppercase tracking-wider block">Legacy Migration Engine</span>
-            <h1 className="text-2xl font-black text-slate-900">Database Migration</h1>
+            <span className="text-xs font-bold text-slate-500 uppercase tracking-wider block">Store records</span>
+            <h1 className="text-2xl font-black text-slate-900">Import from Excel</h1>
             <p className="text-sm text-slate-500 mt-1">
-              Import or update database records using Excel files that match your database structure.
+              Choose an Excel file, check the rows, then confirm the import.
             </p>
           </div>
           <div className="flex items-center gap-3">
             <span className="px-3 py-1.5 bg-emerald-50 text-emerald-700 border border-emerald-300 rounded-xl text-xs font-semibold flex items-center gap-1.5 shadow-2xs">
-              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span> Schema-Aware Importer Active
+              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span> Excel import
             </span>
             <Button
               variant="danger"
@@ -454,7 +455,7 @@ export default function MigrationPage() {
                 : 'text-slate-600 hover:text-slate-900 hover:bg-white/50'
             }`}
           >
-            Download Templates &amp; Schema
+            Templates and column guide
           </button>
           <button
             onClick={() => setActiveTab('batches')}
@@ -1157,11 +1158,11 @@ export default function MigrationPage() {
                 <div className="flex items-center justify-between">
                   <div>
                     <h3 className="text-base font-bold text-gray-900">
-                      Physical Schema Specification: &quot;{schemaGuide.tableName}&quot;
+                      Columns for &quot;{schemaGuide.tableName}&quot;
                     </h3>
                     <p className="text-xs text-gray-500">{schemaGuide.description}</p>
                   </div>
-                  <Badge variant="primary">{schemaGuide.columns?.length || 0} Physical Columns</Badge>
+                  <Badge variant="primary">{schemaGuide.columns?.length || 0} columns</Badge>
                 </div>
 
                 <div className="overflow-x-auto border border-gray-200 rounded-lg">

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Routes, Route, Navigate } from 'react-router-dom'
+import { Routes, Route, Navigate, Link } from 'react-router-dom'
 import { useAuth } from './hooks/useAuth'
 import AppSplashScreen from './components/loading/AppSplashScreen'
 import SystemLockedPage from './pages/SystemLockedPage'
@@ -31,7 +31,13 @@ function ProtectedRoute({ children, roles }) {
 
   if (isLoading || initializationError) return null
   if (!isAuthenticated) return <Navigate to="/login" replace />
-  if (roles && user.role !== 'SUPERADMIN' && !roles.includes(user.role)) return <Navigate to="/pos" replace />
+  if (roles && user.role !== 'SUPERADMIN' && !roles.includes(user.role)) return (
+    <main className="mx-auto mt-16 max-w-md rounded-xl bg-white p-6">
+      <h1 className="font-bold">This page is for other staff roles</h1>
+      <p className="my-3">Ask your store admin if you need access.</p>
+      <Link className="text-blue-700 underline" to="/pos">Back to the till</Link>
+    </main>
+  )
 
   return children
 }

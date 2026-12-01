@@ -1,6 +1,10 @@
 const prisma = require('../utils/prismaClient')
 
-// Returned for any key that hasn't been saved yet; also the list of keys PUT accepts
+const PRODUCT_IMAGE_URL_KEY = 'unified_product_image_url'
+const PRODUCT_IMAGE_ID_KEY = 'unified_product_image_public_id'
+const PRODUCT_IMAGE_CLEANUP_PREFIX = 'unified_product_image_cleanup:'
+
+// Public defaults for keys that haven't been saved yet.
 const DEFAULT_SETTINGS = {
   store_name: 'My POS Store',
   store_address: '',
@@ -10,6 +14,7 @@ const DEFAULT_SETTINGS = {
   currency_symbol: 'LKR',
   receipt_footer: 'Thank you for your business!',
   logo_url: '',
+  [PRODUCT_IMAGE_URL_KEY]: '',
 }
 
 let settingsCache = null
@@ -30,7 +35,11 @@ async function getAllSettings() {
 
   const rows = await prisma.settings.findMany()
   const settings = { ...DEFAULT_SETTINGS }
-  rows.forEach((r) => { settings[r.key] = r.value })
+  for (const { key, value } of rows) {
+    if (key !== PRODUCT_IMAGE_ID_KEY && !key.startsWith(PRODUCT_IMAGE_CLEANUP_PREFIX)) {
+      settings[key] = value
+    }
+  }
   settingsCache = settings
   cacheTimestamp = now
   return { ...settings }
@@ -49,7 +58,7 @@ async function getSettingValue(key, defaultValue) {
 /** Save the known keys from `values` (as strings) and return all settings. Unknown keys are ignored. */
 async function updateSettings(values) {
   const allowed = Object.keys(DEFAULT_SETTINGS)
-  const updates = Object.entries(values).filter(([k]) => allowed.includes(k))
+  const updates = Object.entries(values).filter(([k]) => allowed.includes(k) && k !== PRODUCT_IMAGE_URL_KEY)
   await Promise.all(
     updates.map(([key, value]) =>
       prisma.settings.upsert({
@@ -63,10 +72,35 @@ async function updateSettings(values) {
   return getAllSettings()
 }
 
+async function saveUnifiedProductImage(url, publicId) {
+  await prisma.$transaction(async (tx) => {
+    // Serialize replacements across server instances before reading the previous ID.
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(168364114, 1)`
+    const previous = await tx.settings.findUnique({ where: { key: PRODUCT_IMAGE_ID_KEY } })
+    for (const [key, value] of [[PRODUCT_IMAGE_URL_KEY, url], [PRODUCT_IMAGE_ID_KEY, publicId]]) {
+      await tx.settings.upsert({ where: { key }, update: { value }, create: { key, value } })
+    }
+    if (previous?.value && previous.value !== publicId) {
+      await tx.settings.create({
+        data: { key: PRODUCT_IMAGE_CLEANUP_PREFIX + previous.value, value: previous.value },
+      })
+    }
+  })
+  invalidateCache()
+}
+
+async function getUnifiedProductImageId() {
+  const row = await prisma.settings.findUnique({ where: { key: PRODUCT_IMAGE_ID_KEY } })
+  return row?.value
+}
+
 module.exports = {
   DEFAULT_SETTINGS,
   getAllSettings,
   getSettingValue,
   updateSettings,
+  saveUnifiedProductImage,
+  getUnifiedProductImageId,
+  PRODUCT_IMAGE_CLEANUP_PREFIX,
   invalidateCache,
 }

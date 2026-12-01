@@ -6,6 +6,8 @@ Follow this guide step-by-step to learn how to bill customers in seconds, manage
 
 ---
 
+Open **Till guide** at the top of the POS for the one-page printable instructions.
+
 ## Table of Contents
 1. [What is NexTill?](#1-what-is-nextill)
 2. [Getting Started & Logging In](#2-getting-started--logging-in)
@@ -44,9 +46,9 @@ With NexTill, you can:
 
 ### User Roles Explained:
 NexTill has four levels of access:
-- **Cashier**: Can bill customers, search products, print receipts, and view their own shift sales.
+- **Cashier**: Can bill customers, search products, print receipts, and take cash or credit sales.
 - **Manager**: Can do everything a cashier does, plus add new products, restock inventory, process refunds, and view all sales.
-- **Admin**: Can manage business features and store settings. Staff accounts and migration tools are reserved for the Superadmin.
+- **Admin**: Can manage business features and store settings. Admins can reset staff passwords and unlock accounts. The Superadmin creates accounts and manages imports.
 - **Superadmin (System Owner)**: Has access to all POS features, manages staff accounts and migration tools, and can pause or restore staff access.
 
 ---
@@ -82,13 +84,15 @@ Each product added to the bill will show up in your cart on the right side:
 - **Total Bill Discount**: At the bottom of the cart, you can enter a discount for the entire bill.
 
 #### Step 3.4: Cash Payment & Change Calculation
-1. Click the green **Charge** button (or press **F2** on your keyboard).
+1. Click **Charge** button (or press **F2** on your keyboard).
 2. The payment window will appear showing the total bill.
 3. Enter the cash amount handed by the customer:
    - *Example*: Total bill is `850.00` and customer hands you `1,000.00`. Type `1000`.
-   - *Quick Button*: If the customer gave the exact amount, just click the **Exact Cash** button.
-4. NexTill instantly displays the **Change** in green text: `Change: 150.00`.
+   - *Quick Button*: If the customer gave the exact amount, just click the **Exact Amount** button.
+4. NexTill instantly displays the **change to give**: `150.00`.
 5. Click **Confirm Payment** (or press **Enter**).
+
+For a part payment, select the customer and enter what they paid today. Read the balance aloud before confirming. If the till stops responding after you confirm, ask a manager to check Sales for the amount, time, and customer before collecting payment again.
 
 #### Step 3.5: Printing the Receipt
 - As soon as payment is confirmed, the **Receipt** appears on screen.
@@ -167,7 +171,7 @@ When new stock arrives at your shop:
    - For example: if you received `5 boxes` of soap, choose `box` and type `5`.
    - Or if you received `50 kg` of sugar, choose `kg` and type `50`.
 4. Enter any supplier notes or invoice reference if you like.
-5. Click **Confirm Restock**. NexTill will automatically add this to your existing inventory.
+5. Click **Restock**. NexTill will automatically add this to your existing inventory.
 
 ---
 
@@ -200,7 +204,7 @@ Click **Sales** on the left menu to view your sales log.
 - **Process a Refund**:
   - If a customer returns a product, a manager can click **Refund**.
   - Confirm the refund amount.
-  - The money is logged as returned and the item is put back into stock.
+  - Check the refund method. Only items marked for restocking go back into stock.
 
 ---
 
@@ -210,7 +214,7 @@ Click **Sales** on the left menu to view your sales log.
 
 Click **Dashboard** or **Reports** to understand how your business is performing without doing any manual math:
 
-- **Today's Total Sales**: Total cash collected today.
+- **Today's Total Sales**: The value of sales recorded today, including sales on credit.
 - **Total Orders**: How many customers were served.
 - **Total Profit**: Your net profit after subtracting item cost prices.
 - **Top Selling Products**: Discover which items sell the most so you can order more of them in advance.

@@ -1,3 +1,4 @@
+import { staffMessage } from '../utils/staffMessage'
 import { useState, useEffect, useCallback} from 'react'
 import { createPortal } from 'react-dom'
 import { useSearchParams } from 'react-router-dom'
@@ -117,7 +118,9 @@ export default function SalesPage() {
   }, [searchParams, startDate, endDate])
 
   // Fetch sales
+  const [salesError, setSalesError] = useState('')
   const fetchSales = useCallback(async () => {
+    setSalesError('')
     setLoading(true)
     try {
       const res = await salesService.list({
@@ -130,14 +133,16 @@ export default function SalesPage() {
       setSales(res.data?.data ?? [])
       setMeta(res.data?.meta ?? { page: 1, total_pages: 1 })
     } catch {
-      toast.error('Failed to load sales')
+      setSalesError('Couldn’t load sales. Check the connection and try again.')
     } finally {
       setLoading(false)
     }
   }, [page, startDate, endDate, search])
 
   // Fetch returns
+  const [returnsError, setReturnsError] = useState('')
   const fetchReturns = useCallback(async () => {
+    setReturnsError('')
     setReturnsLoading(true)
     try {
       const res = await returnsService.listSalesReturns({
@@ -150,7 +155,7 @@ export default function SalesPage() {
       setReturnsList(res.data?.data ?? [])
       setReturnsMeta(res.data?.meta ?? { page: 1, total_pages: 1 })
     } catch {
-      toast.error('Failed to load sales returns')
+      setReturnsError('Couldn’t load sales returns. Check the connection and try again.')
     } finally {
       setReturnsLoading(false)
     }
@@ -337,7 +342,7 @@ export default function SalesPage() {
       setEditSaleTarget(null)
       fetchSales()
     } catch (err) {
-      toast.error(err?.response?.data?.error?.message || 'Failed to update sale')
+      toast.error(staffMessage(err, 'Could not update sale'))
     } finally {
       setIsUpdatingSale(false)
     }
@@ -370,7 +375,7 @@ export default function SalesPage() {
       setDeleteSaleTarget(null)
       fetchSales()
     } catch (err) {
-      toast.error(err?.response?.data?.error?.message || 'Failed to cancel sale')
+      toast.error(staffMessage(err, 'Could not cancel sale'))
     } finally {
       setIsCancellingSale(false)
     }
@@ -417,7 +422,7 @@ export default function SalesPage() {
       })
       setReturnItemsState(items)
     } catch (err) {
-      toast.error(err.response?.data?.error?.message || 'Failed to check return eligibility')
+      toast.error(staffMessage(err, 'Could not check return eligibility'))
       setReturnSaleTarget(null)
     } finally {
       setEligibilityLoading(false)
@@ -480,7 +485,7 @@ export default function SalesPage() {
       fetchSales()
       if (activeTab === 'RETURNS') fetchReturns()
     } catch (err) {
-      toast.error(err?.response?.data?.error?.message || 'Failed to process sales return')
+      toast.error(staffMessage(err, 'Could not process sales return'))
     } finally {
       setIsSubmittingReturn(false)
     }
@@ -661,7 +666,7 @@ export default function SalesPage() {
       <div className="space-y-6">
         <PageHeader
           title="Sales & Customer Returns"
-          subtitle="Audit past transactions, issue line-item sales returns, and download invoices."
+          subtitle="Find a bill, return an item, or print a receipt."
         />
 
         <UnmatchedPayments />
@@ -746,7 +751,7 @@ export default function SalesPage() {
                 columns={salesColumns}
                 data={sales}
                 isLoading={loading}
-                emptyMessage="No sales found."
+                error={salesError} onRetry={fetchSales} emptyMessage="No sales found."
                 onRowClick={(row) => handleOpenSaleDetails(row)}
               />
             </GlassCard>
@@ -759,7 +764,7 @@ export default function SalesPage() {
                 columns={returnsColumns}
                 data={returnsList}
                 isLoading={returnsLoading}
-                emptyMessage="No sales returns found."
+                error={returnsError} onRetry={fetchReturns} emptyMessage="No sales returns found."
                 onRowClick={(row) => setSelectedReturnDetails(row)}
               />
             </GlassCard>
@@ -1641,7 +1646,7 @@ export default function SalesPage() {
       <Modal
         isOpen={showConfirmReturnModal}
         onClose={() => setShowConfirmReturnModal(false)}
-        title="Confirm Return Submission"
+        title="Check this return"
         size="sm"
       >
         <div className="space-y-4">
@@ -1676,7 +1681,7 @@ export default function SalesPage() {
               onClick={handleSubmitReturn}
               isLoading={isSubmittingReturn}
             >
-              Confirm & Commit Return
+              Confirm return
             </Button>
           </div>
         </div>

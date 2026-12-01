@@ -1,3 +1,4 @@
+import { staffMessage } from '../utils/staffMessage'
 import { useState, useEffect, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
 import toast from 'react-hot-toast'
@@ -36,7 +37,9 @@ export default function ProductsPage() {
       .catch(() => {})
   }, [])
 
+  const [productsError, setProductsError] = useState('')
   const fetchProducts = useCallback(async () => {
+    setProductsError('')
     setIsLoading(true)
     try {
       const params = { page, per_page: 20 }
@@ -46,7 +49,7 @@ export default function ProductsPage() {
       setProducts(res.data?.data || [])
       setMeta(res.data?.meta || { page: 1, total_pages: 1, total: 0 })
     } catch {
-      toast.error('Failed to load products')
+      setProductsError('Couldn’t load products. Check the connection and try again.')
     } finally {
       setIsLoading(false)
     }
@@ -69,7 +72,7 @@ export default function ProductsPage() {
       setDeleteTarget(null)
       fetchProducts()
     } catch (err) {
-      toast.error(err.response?.data?.error?.message || 'Failed to delete product')
+      toast.error(staffMessage(err, 'Could not delete product'))
     } finally {
       setIsDeleting(false)
     }
@@ -310,7 +313,7 @@ export default function ProductsPage() {
           data={products}
           isLoading={isLoading}
           onRowClick={(row) => navigate(`/products/${row.id}/edit`)}
-          emptyMessage="No products found. Try adjusting your search or filters."
+          error={productsError} onRetry={fetchProducts} emptyMessage="No products found. Try adjusting your search or filters."
         />
 
         {/* Pagination */}

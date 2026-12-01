@@ -1,3 +1,4 @@
+import { staffMessage } from '../utils/staffMessage'
 import { useState, useEffect, useCallback } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import toast from 'react-hot-toast'
@@ -70,7 +71,7 @@ function DebtRepaymentModal({ isOpen, onClose, customer, onSuccess }) {
       onSuccess()
       onClose()
     } catch (err) {
-      const msg = err.response?.data?.error?.message || err.response?.data?.message || 'Failed to record repayment'
+      const msg = staffMessage(err, 'Could not record repayment')
       setError(msg)
     } finally {
       setIsLoading(false)

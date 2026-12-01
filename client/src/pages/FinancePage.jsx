@@ -1,3 +1,4 @@
+import { staffMessage } from '../utils/staffMessage'
 import { useState, useEffect, useCallback } from 'react'
 import toast from 'react-hot-toast'
 import { DashboardLayout } from '../layouts/DashboardLayout'
@@ -78,20 +79,24 @@ export default function FinancePage() {
   const [equitySubmitting, setEquitySubmitting] = useState(false)
 
   // Fetch summary
+  const [summaryError, setSummaryError] = useState(false)
   const fetchSummary = useCallback(async () => {
     setLoading(true)
     try {
       const res = await financeService.summary()
       setSummary(res.data?.data)
+      setSummaryError(false)
     } catch {
-      // ignore
+      setSummaryError(true)
     } finally {
       setLoading(false)
     }
   }, [])
 
   // Fetch expenses
+  const [expensesError, setExpensesError] = useState('')
   const fetchExpenses = useCallback(async () => {
+    setExpensesError('')
     setLoading(true)
     try {
       const res = await financeService.expenses({
@@ -103,35 +108,39 @@ export default function FinancePage() {
       setExpenses(res.data?.data || [])
       setExpenseMeta(res.data?.meta || {})
     } catch {
-      toast.error('Failed to load expenses')
+      setExpensesError('Couldn’t load expenses. Check the connection and try again.')
     } finally {
       setLoading(false)
     }
   }, [expensePage, selectedCategory, expenseSearch])
 
   // Fetch assets
+  const [assetsError, setAssetsError] = useState('')
   const fetchAssets = useCallback(async () => {
+    setAssetsError('')
     setLoading(true)
     try {
       const res = await financeService.assets({ page: assetPage, per_page: 20 })
       setAssets(res.data?.data || [])
       setAssetMeta(res.data?.meta || {})
     } catch {
-      toast.error('Failed to load assets')
+      setAssetsError('Couldn’t load assets. Check the connection and try again.')
     } finally {
       setLoading(false)
     }
   }, [assetPage])
 
   // Fetch owner equity transactions
+  const [equityError, setEquityError] = useState('')
   const fetchEquity = useCallback(async () => {
+    setEquityError('')
     setLoading(true)
     try {
       const res = await financeService.ownerTransactions({ page: equityPage, per_page: 20 })
       setTransactions(res.data?.data || [])
       setEquityMeta(res.data?.meta || {})
     } catch {
-      toast.error('Failed to load equity records')
+      setEquityError('Couldn’t load equity records. Check the connection and try again.')
     } finally {
       setLoading(false)
     }
@@ -185,7 +194,7 @@ export default function FinancePage() {
         setExpenseForm((f) => ({ ...f, category_id: newCat.id }))
       }
     } catch (err) {
-      toast.error(err.response?.data?.error?.message || 'Failed to create category')
+      toast.error(staffMessage(err, 'Could not create category'))
     } finally {
       setCreatingCat(false)
     }
@@ -233,7 +242,7 @@ export default function FinancePage() {
       fetchExpenses()
       fetchSummary()
     } catch (err) {
-      toast.error(err.response?.data?.error?.message || 'Failed to record expense')
+      toast.error(staffMessage(err, 'Could not record expense'))
     } finally {
       setExpenseSubmitting(false)
     }
@@ -269,7 +278,7 @@ export default function FinancePage() {
       fetchAssets()
       fetchSummary()
     } catch (err) {
-      toast.error(err.response?.data?.error?.message || 'Failed to register asset')
+      toast.error(staffMessage(err, 'Could not register asset'))
     } finally {
       setAssetSubmitting(false)
     }
@@ -306,7 +315,7 @@ export default function FinancePage() {
       fetchEquity()
       fetchSummary()
     } catch (err) {
-      toast.error(err.response?.data?.error?.message || 'Failed to record transaction')
+      toast.error(staffMessage(err, 'Could not record transaction'))
     } finally {
       setEquitySubmitting(false)
     }
@@ -439,7 +448,7 @@ export default function FinancePage() {
         {/* Page Header */}
         <PageHeader
           title="Business Finance Management"
-          subtitle="Track operating expenses, equipment & assets, and owner equity"
+          subtitle="Track expenses, equipment, and money the owner puts in or takes out."
           action={
             <div className="flex items-center gap-2">
               {(activeTab === 'overview' || activeTab === 'expenses') && (
@@ -479,7 +488,8 @@ export default function FinancePage() {
         </div>
 
         {/* ----------------- TAB: OVERVIEW ----------------- */}
-        {activeTab === 'overview' && summary && (
+        {activeTab === 'overview' && summaryError && <p role="alert">Couldn’t load the finance totals. <button className="underline" onClick={fetchSummary}>Try again</button></p>}
+        {activeTab === 'overview' && !summaryError && summary && (
           <div className="space-y-6">
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
               <MetricCard
@@ -648,7 +658,7 @@ export default function FinancePage() {
                 columns={expenseColumns}
                 data={expenses}
                 isLoading={loading}
-                emptyMessage="No expenses recorded."
+                error={expensesError} onRetry={fetchExpenses} emptyMessage="No expenses recorded."
               />
             </GlassCard>
           </div>
@@ -675,7 +685,7 @@ export default function FinancePage() {
                 columns={assetColumns}
                 data={assets}
                 isLoading={loading}
-                emptyMessage="No business assets registered."
+                error={assetsError} onRetry={fetchAssets} emptyMessage="No business assets registered."
               />
             </GlassCard>
           </div>
@@ -737,7 +747,7 @@ export default function FinancePage() {
                 columns={equityColumns}
                 data={transactions}
                 isLoading={loading}
-                emptyMessage="No owner transactions recorded."
+                error={equityError} onRetry={fetchEquity} emptyMessage="No owner transactions recorded."
               />
             </GlassCard>
           </div>

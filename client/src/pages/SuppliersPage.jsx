@@ -1,3 +1,4 @@
+import { fieldErrors, staffMessage } from '../utils/staffMessage'
 import { useState, useEffect, useCallback } from 'react'
 import toast from 'react-hot-toast'
 import { DashboardLayout } from '../layouts/DashboardLayout'
@@ -46,14 +47,16 @@ export default function SuppliersPage() {
   const [statementData, setStatementData] = useState(null)
   const [statementLoading, setStatementLoading] = useState(false)
 
+  const [suppliersError, setSuppliersError] = useState('')
   const fetchSuppliers = useCallback(async () => {
+    setSuppliersError('')
     setLoading(true)
     try {
       const res = await suppliersService.list({ page, search: search.trim() || undefined, per_page: 20 })
       setSuppliers(res.data?.data || [])
       setMeta(res.data?.meta || { page: 1, total_pages: 1, total: 0 })
     } catch {
-      toast.error('Failed to load suppliers')
+      setSuppliersError('Couldn’t load suppliers. Check the connection and try again.')
     } finally {
       setLoading(false)
     }
@@ -122,7 +125,8 @@ export default function SuppliersPage() {
       setSupplierModalOpen(false)
       fetchSuppliers()
     } catch (err) {
-      toast.error(err.response?.data?.error?.message || 'Failed to save supplier')
+      setErrors(previous => ({ ...previous, ...fieldErrors(err) }))
+      toast.error(staffMessage(err, 'Could not save supplier'))
     } finally {
       setSaving(false)
     }
@@ -156,7 +160,7 @@ export default function SuppliersPage() {
       setRepaymentSupplier(null)
       fetchSuppliers()
     } catch (err) {
-      toast.error(err.response?.data?.error?.message || 'Failed to record repayment')
+      toast.error(staffMessage(err, 'Could not record repayment'))
     } finally {
       setRepaymentSubmitting(false)
     }
@@ -272,7 +276,7 @@ export default function SuppliersPage() {
           columns={columns}
           data={suppliers}
           isLoading={loading}
-          emptyMessage="No suppliers found."
+          error={suppliersError} onRetry={fetchSuppliers} emptyMessage="No suppliers found."
         />
 
         {meta.total_pages > 1 && (

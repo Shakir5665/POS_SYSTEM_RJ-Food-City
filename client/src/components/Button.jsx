@@ -31,8 +31,8 @@ export function Button({
   return (
     <button
       className={`${base} ${variants[variant] || variants.primary} ${sizes[size] || sizes.md} ${className}`}
-      disabled={isLoading || props.disabled}
       {...props}
+      disabled={isLoading || props.disabled}
     >
       {isLoading && (
         <svg className="animate-spin h-4 w-4" fill="none" viewBox="0 0 24 24">

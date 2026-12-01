@@ -1,3 +1,4 @@
+import { fieldErrors, staffMessage } from '../utils/staffMessage'
 import { useState, useEffect, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
 import toast from 'react-hot-toast'
@@ -33,14 +34,16 @@ export default function CustomersPage() {
   const [errors, setErrors] = useState({})
   const [saving, setSaving] = useState(false)
 
+  const [customersError, setCustomersError] = useState('')
   const fetchCustomers = useCallback(async () => {
+    setCustomersError('')
     setLoading(true)
     try {
       const res = await customersService.list({ page, search: search || undefined, per_page: 20 })
       setCustomers(res.data?.data ?? res.data ?? [])
       setMeta(res.data?.meta ?? { page: 1, total_pages: 1 })
     } catch {
-      toast.error('Failed to load customers')
+      setCustomersError('Couldn’t load customers. Check the connection and try again.')
     } finally {
       setLoading(false)
     }
@@ -115,7 +118,8 @@ export default function CustomersPage() {
       closeModal()
       fetchCustomers()
     } catch (err) {
-      toast.error(err.response?.data?.error?.message ?? 'Failed to save customer')
+      setErrors(previous => ({ ...previous, ...fieldErrors(err) }))
+      toast.error(staffMessage(err, 'Could not save customer'))
     } finally {
       setSaving(false)
     }
@@ -200,7 +204,7 @@ export default function CustomersPage() {
           data={customers}
           isLoading={loading}
           onRowClick={(row) => navigate(`/customers/${row.id}`)}
-          emptyMessage="No customers found. Try adjusting your search."
+          error={customersError} onRetry={fetchCustomers} emptyMessage="No customers found. Try adjusting your search."
         />
 
         {meta.total_pages > 1 && (

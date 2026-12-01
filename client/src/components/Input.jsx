@@ -1,4 +1,4 @@
-import { useId, forwardRef } from 'react'
+import { useId, useEffect, forwardRef } from 'react'
 
 export const Input = forwardRef(function Input(
   { label, error, className = '', id, type, step, ...props },
@@ -6,6 +6,13 @@ export const Input = forwardRef(function Input(
 ) {
   const generatedId = useId()
   const inputId = id ?? generatedId
+
+  useEffect(() => {
+    if (!error) return
+    const field = document.getElementById(inputId)
+    const container = field?.closest('form, [role="dialog"]')
+    if (container?.querySelector('[aria-invalid="true"]') === field) field.focus()
+  }, [error, inputId])
 
   return (
     <div className="flex flex-col gap-1.5">
@@ -29,8 +36,10 @@ export const Input = forwardRef(function Input(
           ${type === 'number' ? '[appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none' : ''}
           ${className}`}
         {...props}
+        aria-invalid={error ? true : props['aria-invalid']}
+        aria-describedby={[props['aria-describedby'], error && `${inputId}-error`].filter(Boolean).join(' ') || undefined}
       />
-      {error && <p className="text-xs font-medium text-rose-600">{error}</p>}
+      {error && <p id={`${inputId}-error`} role="alert" className="text-xs font-medium text-rose-600">{error}</p>}
     </div>
   )
 })

@@ -2,6 +2,7 @@ const express = require('express')
 const multer = require('multer')
 const { authenticate, authorize } = require('../middleware/auth')
 const settingsController = require('../controllers/settingsController')
+const { AppError } = require('../utils/errors')
 
 const router = express.Router()
 
@@ -19,11 +20,28 @@ const upload = multer({
   },
 })
 
+const productImageUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 10 * 1024 * 1024, files: 1 },
+  fileFilter: (req, file, cb) => {
+    if (['image/jpeg', 'image/png', 'image/webp'].includes(file.mimetype)) return cb(null, true)
+    cb(new AppError('Choose a JPEG, PNG, or WebP image.', 400, 'INVALID_IMAGE'))
+  },
+}).single('image')
+
 router.use(authenticate)
 
 router.get('/', settingsController.getSettings)
 router.put('/', authorize(['ADMIN']), settingsController.updateSettings)
 router.post('/logo', authorize(['ADMIN']), upload.single('logo'), settingsController.uploadLogo)
 router.delete('/logo', authorize(['ADMIN']), settingsController.removeLogo)
+router.post('/unified-product-image', authorize(['ADMIN']), (req, res, next) => {
+  productImageUpload(req, res, (err) => {
+    if (err?.code === 'LIMIT_FILE_SIZE') {
+      return next(new AppError('Image must be 10 MB or smaller.', 413, 'FILE_TOO_LARGE'))
+    }
+    next(err)
+  })
+}, settingsController.uploadUnifiedProductImage)
 
 module.exports = router

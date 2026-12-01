@@ -1,3 +1,4 @@
+import { staffMessage } from '../utils/staffMessage'
 import { useState, useEffect, useCallback } from 'react'
 import toast from 'react-hot-toast'
 import { Button } from './Button'
@@ -22,12 +23,14 @@ export function UnmatchedPayments() {
   const [refundTarget, setRefundTarget] = useState(null)
   const [refunding, setRefunding] = useState(false)
 
+  const [loadError, setLoadError] = useState(false)
   const fetchPayments = useCallback(async () => {
     try {
       const res = await paymentsService.unmatched()
+      setLoadError(false)
       setPayments(res.data?.data ?? [])
     } catch {
-      toast.error('Failed to load unmatched Paystack payments')
+      setLoadError(true)
     }
   }, [])
 
@@ -43,12 +46,13 @@ export function UnmatchedPayments() {
       setRefundTarget(null)
       fetchPayments()
     } catch (err) {
-      toast.error(err?.response?.data?.error?.message ?? 'Refund failed')
+      toast.error(staffMessage(err, 'Refund failed'))
     } finally {
       setRefunding(false)
     }
   }
 
+  if (loadError) return <p role="alert" className="rounded-xl bg-amber-50 p-4 text-sm">Couldn’t check for payments without a bill. <button className="underline" onClick={fetchPayments}>Try again</button></p>
   if (payments.length === 0) return null
 
   return (
@@ -56,8 +60,7 @@ export function UnmatchedPayments() {
       <div>
         <h2 className="text-sm font-bold text-amber-800 tracking-tight">Paystack payments without a sale ({payments.length})</h2>
         <p className="text-xs text-slate-600 mt-1">
-          These customers paid, but no sale was recorded (for example, the browser closed after payment). Ring the sale up again
-          and take payment another way, or refund the payment.
+          These customers paid, but no sale was recorded (for example, the browser closed after payment). Check the amount, time, and payment reference before taking any action. Do not charge the customer again. If the money should be returned, choose Refund.
         </p>
       </div>
 
@@ -67,7 +70,7 @@ export function UnmatchedPayments() {
             <div className="space-y-0.5">
               <p className="font-mono text-xs font-semibold text-slate-900">{p.reference}</p>
               <p className="text-xs text-slate-500">
-                {[CHANNEL_LABELS[p.channel] ?? p.channel, p.customer_email, p.paid_at && new Date(p.paid_at).toLocaleString('en-GH')]
+                {[CHANNEL_LABELS[p.channel] ?? p.channel, p.customer_email, p.paid_at && new Date(p.paid_at).toLocaleString()]
                   .filter(Boolean)
                   .join(' · ')}
               </p>

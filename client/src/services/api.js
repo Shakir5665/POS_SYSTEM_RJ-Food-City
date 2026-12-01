@@ -56,7 +56,8 @@ api.interceptors.response.use(
       return Promise.reject(error)
     }
 
-    if (error.response?.status === 401 && !originalRequest._retry) {
+    if (error.response?.status === 401 && originalRequest.url !== '/auth/login' && !originalRequest._retry) {
+      originalRequest._retry = true
       if (isRefreshing) {
         return new Promise((resolve, reject) => {
           failedQueue.push({ resolve, reject })
@@ -68,23 +69,22 @@ api.interceptors.response.use(
           .catch((err) => Promise.reject(err))
       }
 
-      originalRequest._retry = true
       isRefreshing = true
 
       try {
-        const { data } = await axios.post('/api/auth/refresh', {}, { withCredentials: true })
+        const { data } = await axios.post('/api/auth/refresh', {}, { withCredentials: true, timeout: 15000 })
         const newToken = data.data.accessToken
         setAccessToken(newToken)
-        api.defaults.headers.common.Authorization = `Bearer ${newToken}`
         processQueue(null, newToken)
         originalRequest.headers.Authorization = `Bearer ${newToken}`
         return api(originalRequest)
       } catch (refreshError) {
         processQueue(refreshError, null)
-        clearAccessToken()
-        // Redirect to login if refresh fails
-        if (typeof window !== 'undefined' && window.location.pathname !== '/login') {
-          window.location.href = '/login'
+        if (refreshError.response?.status === 423) {
+          window.dispatchEvent(new Event('system-access-paused'))
+        } else if (refreshError.response?.status === 401) {
+          clearAccessToken()
+          window.dispatchEvent(new Event('sign-in-expired'))
         }
         return Promise.reject(refreshError)
       } finally {

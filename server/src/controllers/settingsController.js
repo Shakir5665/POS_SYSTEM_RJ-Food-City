@@ -1,4 +1,6 @@
 const settingsService = require('../services/settingsService')
+const { replaceUnifiedProductImage } = require('../services/productImageService')
+const { BadRequestError } = require('../utils/errors')
 const { uploadToCloudinary, deleteFromCloudinary } = require('../utils/cloudinary')
 const path = require('path')
 const fs = require('fs')
@@ -131,4 +133,14 @@ async function removeLogo(req, res, next) {
   }
 }
 
-module.exports = { getSettings, updateSettings, uploadLogo, removeLogo }
+async function uploadUnifiedProductImage(req, res, next) {
+  try {
+    if (!req.file?.size) throw new BadRequestError('Choose an image to upload.')
+    const url = await replaceUnifiedProductImage(req.file.buffer)
+    res.json({ success: true, data: { unified_product_image_url: url } })
+  } catch (err) {
+    next(err)
+  }
+}
+
+module.exports = { getSettings, updateSettings, uploadLogo, removeLogo, uploadUnifiedProductImage }

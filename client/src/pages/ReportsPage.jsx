@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import {
   ResponsiveContainer,
   BarChart,
@@ -12,7 +12,6 @@ import {
   Cell,
   Legend,
 } from 'recharts'
-import toast from 'react-hot-toast'
 import { DashboardLayout } from '../layouts/DashboardLayout'
 import { Button } from '../components/Button'
 import { PageHeader } from '../components/PageHeader'
@@ -87,6 +86,8 @@ export default function ReportsPage() {
   const { currency_symbol: currencySymbol = 'LKR' } = useSettings()
   const fmt = (v) => formatCurrency(v, currencySymbol)
 
+  const latestRequest = useRef(0)
+  const [reportError, setReportError] = useState('')
   const [activeTab, setActiveTab] = useState('summary')
   const [startDate, setStartDate] = useState(formatDate(-29))
   const [endDate, setEndDate] = useState(formatDate(0))
@@ -105,7 +106,13 @@ export default function ReportsPage() {
 
   const fetchTab = useCallback(
     async (tab) => {
-      if (!startDate || !endDate) return
+      const request = ++latestRequest.current
+      if (!startDate || !endDate || startDate > endDate) {
+        setReportError('Choose a start date and an end date in order.')
+        setLoading(false)
+        return
+      }
+      setReportError('')
       setLoading(true)
       const params = {
         start_date: startDate,
@@ -114,39 +121,49 @@ export default function ReportsPage() {
       try {
         if (tab === 'summary') {
           const res = await reportsService.salesSummary(params)
+          if (request !== latestRequest.current) return
           setSummaryData(res.data?.data ?? res.data)
         } else if (tab === 'purchases-summary') {
           const res = await reportsService.purchasesSummary(params)
+          if (request !== latestRequest.current) return
           setPurchasesSummaryData(res.data?.data ?? res.data)
         } else if (tab === 'sales-returns') {
           const res = await reportsService.salesReturns(params)
+          if (request !== latestRequest.current) return
           setSalesReturnsData(res.data?.data ?? res.data)
         } else if (tab === 'purchase-returns') {
           const res = await reportsService.purchaseReturns(params)
+          if (request !== latestRequest.current) return
           setPurchaseReturnsData(res.data?.data ?? res.data)
         } else if (tab === 'daily') {
           const res = await reportsService.salesByDay(params)
+          if (request !== latestRequest.current) return
           setDailyData(res.data?.data ?? res.data ?? [])
         } else if (tab === 'top-products') {
           const res = await reportsService.topProducts({ ...params, limit: 50 })
+          if (request !== latestRequest.current) return
           setTopData(res.data?.data ?? res.data ?? [])
         } else if (tab === 'category') {
           const res = await reportsService.categoryPerformance(params)
+          if (request !== latestRequest.current) return
           setCatData(res.data?.data ?? res.data ?? [])
         } else if (tab === 'cashier') {
           const res = await reportsService.cashierPerformance(params)
+          if (request !== latestRequest.current) return
           setCashierData(res.data?.data ?? res.data ?? [])
         } else if (tab === 'profit') {
           const res = await reportsService.profit(params)
+          if (request !== latestRequest.current) return
           setProfitData(res.data?.data ?? res.data ?? [])
         } else if (tab === 'financial-statement') {
           const res = await reportsService.financialStatement(params)
+          if (request !== latestRequest.current) return
           setFinancialData(res.data?.data ?? res.data)
         }
       } catch {
-        toast.error('Failed to load report data.')
+        if (request === latestRequest.current) setReportError('This report couldn’t be loaded for the selected dates.')
       } finally {
-        setLoading(false)
+        if (request === latestRequest.current) setLoading(false)
       }
     },
     [startDate, endDate]
@@ -275,7 +292,7 @@ export default function ReportsPage() {
         {/* Header */}
         <PageHeader
           title="Reports & Business Analytics"
-          subtitle="Financial performance, net revenue accounting, customer & supplier returns, and profitability"
+          subtitle="Choose dates to see sales, purchases, returns, and profit."
         />
 
         {/* Filters */}
@@ -323,7 +340,7 @@ export default function ReportsPage() {
         </div>
 
         {/* Tab content */}
-        <div>
+        {reportError ? <section role="alert" className="space-y-3 rounded-xl bg-amber-50 p-4"><p>{reportError}</p><Button onClick={handleApply}>Try again</Button></section> : loading ? <p role="status">Loading report…</p> : <div>
           {/* 1. Sales Summary */}
           {activeTab === 'summary' && (
             <div className="space-y-4">
@@ -335,7 +352,7 @@ export default function ReportsPage() {
               {loading ? (
                 <Spinner />
               ) : !summaryData ? (
-                <p className="text-center text-gray-400 py-10">No data available</p>
+                <p className="text-center text-gray-400 py-10">No records for these dates.</p>
               ) : (
                 <div className="space-y-4">
                   {/* Top Net Sales Breakdown */}
@@ -594,7 +611,7 @@ export default function ReportsPage() {
               {loading ? (
                 <Spinner />
               ) : dailyData.length === 0 ? (
-                <p className="text-center text-gray-400 py-10">No data available</p>
+                <p className="text-center text-gray-400 py-10">No records for these dates.</p>
               ) : (
                 <div className="bg-white border border-gray-100 rounded-xl p-6 shadow-sm">
                   <h2 className="text-base font-semibold text-gray-900 mb-4">Daily Revenue</h2>
@@ -623,7 +640,7 @@ export default function ReportsPage() {
               {loading ? (
                 <Spinner />
               ) : topData.length === 0 ? (
-                <p className="text-center text-gray-400 py-10">No data available</p>
+                <p className="text-center text-gray-400 py-10">No records for these dates.</p>
               ) : (
                 <div className="bg-white border border-gray-100 rounded-xl shadow-sm overflow-hidden">
                   <table className="min-w-full divide-y divide-gray-200">
@@ -663,7 +680,7 @@ export default function ReportsPage() {
               {loading ? (
                 <Spinner />
               ) : catData.length === 0 ? (
-                <p className="text-center text-gray-400 py-10">No data available</p>
+                <p className="text-center text-gray-400 py-10">No records for these dates.</p>
               ) : (
                 <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
                   <div className="bg-white border border-gray-100 rounded-xl shadow-sm overflow-hidden">
@@ -716,7 +733,7 @@ export default function ReportsPage() {
               {loading ? (
                 <Spinner />
               ) : cashierData.length === 0 ? (
-                <p className="text-center text-gray-400 py-10">No data available</p>
+                <p className="text-center text-gray-400 py-10">No records for these dates.</p>
               ) : (
                 <div className="bg-white border border-gray-100 rounded-xl shadow-sm overflow-hidden">
                   <table className="min-w-full divide-y divide-gray-200">
@@ -755,7 +772,7 @@ export default function ReportsPage() {
               {loading ? (
                 <Spinner />
               ) : profitData.length === 0 ? (
-                <p className="text-center text-gray-400 py-10">No data available</p>
+                <p className="text-center text-gray-400 py-10">No records for these dates.</p>
               ) : (
                 <div className="bg-white border border-gray-100 rounded-xl shadow-sm overflow-hidden">
                   <table className="min-w-full divide-y divide-gray-200">
@@ -946,7 +963,7 @@ export default function ReportsPage() {
               )}
             </div>
           )}
-        </div>
+        </div>}
       </div>
     </DashboardLayout>
   )

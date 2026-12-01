@@ -1,3 +1,4 @@
+import { fieldErrors, staffMessage } from '../utils/staffMessage'
 import { useState, useEffect, useRef } from 'react'
 import toast from 'react-hot-toast'
 import { DashboardLayout } from '../layouts/DashboardLayout'
@@ -35,14 +36,22 @@ const getFields = (symbol = 'LKR') => [
 export default function SettingsPage() {
   const { updateSettings } = useSettings()
   const [settings, setSettings] = useState({})
+  const [loadError, setLoadError] = useState(false)
+  const [loadAttempt, setLoadAttempt] = useState(0)
   const [isLoading, setIsLoading] = useState(true)
   const [isSaving, setIsSaving] = useState(false)
   const [isUploadingLogo, setIsUploadingLogo] = useState(false)
   const [logoPreview, setLogoPreview] = useState('')
+  const [productImageFile, setProductImageFile] = useState(null)
+  const [productImagePreview, setProductImagePreview] = useState('')
+  const [isUploadingProductImage, setIsUploadingProductImage] = useState(false)
   const [errors, setErrors] = useState({})
   const fileInputRef = useRef(null)
+  const productImageInputRef = useRef(null)
 
   useEffect(() => {
+    setIsLoading(true)
+    setLoadError(false)
     settingsService.get()
       .then((settingsRes) => {
         const data = settingsRes.data?.data || {}
@@ -53,9 +62,50 @@ export default function SettingsPage() {
         if (updateSettings) updateSettings(data)
 
       })
-      .catch(() => toast.error('Failed to load settings'))
+      .catch(() => setLoadError(true))
       .finally(() => setIsLoading(false))
-  }, [updateSettings])
+  }, [updateSettings, loadAttempt])
+
+  useEffect(() => {
+    if (!productImagePreview) return
+    return () => URL.revokeObjectURL(productImagePreview)
+  }, [productImagePreview])
+
+  function handleProductImageSelect(event) {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file) return
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+      toast.error('Choose a JPEG, PNG, or WebP image.')
+      return
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      toast.error('Image must be 10 MB or smaller.')
+      return
+    }
+    setProductImageFile(file)
+    setProductImagePreview(URL.createObjectURL(file))
+  }
+
+  function clearProductImageSelection() {
+    setProductImageFile(null)
+    setProductImagePreview('')
+  }
+
+  async function handleProductImageUpload() {
+    setIsUploadingProductImage(true)
+    try {
+      const { data: { data: imageSetting } } = await settingsService.uploadUnifiedProductImage(productImageFile)
+      setSettings((previous) => ({ ...previous, ...imageSetting }))
+      updateSettings(imageSetting)
+      clearProductImageSelection()
+      toast.success('Unified product image saved')
+    } catch (err) {
+      toast.error(staffMessage(err, 'Could not upload the unified product image'))
+    } finally {
+      setIsUploadingProductImage(false)
+    }
+  }
 
   async function handleLogoSelect(e) {
     const file = e.target.files?.[0]
@@ -88,7 +138,7 @@ export default function SettingsPage() {
         toast.success('Store logo updated successfully!', { id: toastId })
       }
     } catch (err) {
-      toast.error(err.response?.data?.error?.message || 'Failed to upload logo', { id: toastId })
+      toast.error(staffMessage(err, 'Could not upload logo'), { id: toastId })
       // Revert preview on failure
       setLogoPreview(settings.logo_url || '')
     } finally {
@@ -116,7 +166,7 @@ export default function SettingsPage() {
         if (updateSettings) updateSettings({ logo_url: '' })
         toast.success('Logo reset to default', { id: toastId })
       } catch (err) {
-        toast.error(err.response?.data?.error?.message || 'Failed to remove logo', { id: toastId })
+        toast.error(staffMessage(err, 'Could not remove logo'), { id: toastId })
       }
     }
   }
@@ -156,7 +206,8 @@ export default function SettingsPage() {
       if (updateSettings) updateSettings(updated)
       toast.success('Settings saved successfully')
     } catch (err) {
-      toast.error(err.response?.data?.error?.message || 'Failed to save settings')
+      setErrors(previous => ({ ...previous, ...fieldErrors(err) }))
+      toast.error(staffMessage(err, 'Could not save settings'))
     } finally {
       setIsSaving(false)
     }
@@ -167,7 +218,11 @@ export default function SettingsPage() {
     if (errors[key]) setErrors((prev) => ({ ...prev, [key]: undefined }))
   }
 
+  if (loadError) return <DashboardLayout><section role="alert" className="rounded-xl bg-amber-50 p-4"><p>Couldn’t load your store settings.</p><Button onClick={() => setLoadAttempt(n => n + 1)}>Try again</Button></section></DashboardLayout>
+
   const fields = getFields(settings.currency_symbol)
+  const savedProductImage = settings.unified_product_image_url
+  const displayedProductImage = productImagePreview || savedProductImage
 
   return (
     <DashboardLayout>
@@ -250,6 +305,52 @@ export default function SettingsPage() {
           </div>
         </div>
 
+        <section aria-labelledby="unified-product-image-heading" className="bg-white/85 backdrop-blur-md rounded-2xl border border-white/90 shadow-glass-sm p-6 sm:p-8 space-y-4">
+          <div className="pb-3 border-b border-slate-100">
+            <h2 id="unified-product-image-heading" className="text-sm font-bold text-slate-900">Unified Product Image</h2>
+            <p className="mt-1 text-sm text-slate-500">Shown for every product on the POS.</p>
+          </div>
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
+            <div className="flex h-24 w-36 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-slate-200 bg-slate-50">
+              {displayedProductImage ? (
+                <img src={displayedProductImage} alt="Unified product image preview" className="h-full w-full object-cover" />
+              ) : (
+                <span className="text-xs text-slate-500">{isLoading ? 'Loading…' : 'No image set'}</span>
+              )}
+            </div>
+            <div className="space-y-2">
+              <input
+                ref={productImageInputRef}
+                type="file"
+                aria-label="Unified product image file"
+                accept="image/jpeg,image/png,image/webp"
+                onChange={handleProductImageSelect}
+                className="hidden"
+              />
+              <div className="flex flex-wrap items-center gap-2">
+                <Button type="button" variant={productImageFile ? 'ghost' : 'primary'} size="sm"
+                  onClick={() => productImageInputRef.current?.click()}
+                  disabled={isLoading || isUploadingProductImage}>
+                  Choose Image
+                </Button>
+                {productImageFile && (
+                  <>
+                    <Button type="button" size="sm" variant="primary" onClick={handleProductImageUpload}
+                      disabled={isSaving || isUploadingProductImage} isLoading={isUploadingProductImage}>
+                      {savedProductImage ? 'Replace Image' : 'Upload Image'}
+                    </Button>
+                    <Button type="button" size="sm" variant="ghost" onClick={clearProductImageSelection}
+                      disabled={isUploadingProductImage}>
+                      Cancel
+                    </Button>
+                  </>
+                )}
+              </div>
+              <p className="text-xs text-slate-500">JPEG, PNG, or WebP up to 10 MB</p>
+            </div>
+          </div>
+        </section>
+
         {/* Store Settings Form */}
         <form onSubmit={handleSubmit} noValidate>
           <div className="bg-white/85 backdrop-blur-md rounded-2xl border border-white/90 shadow-glass-sm p-6 sm:p-8 space-y-5">
@@ -271,7 +372,7 @@ export default function SettingsPage() {
                 ))}
 
             <div className="pt-4 border-t border-slate-100 flex justify-end">
-              <Button type="submit" variant="primary" isLoading={isSaving} disabled={isLoading}>
+              <Button type="submit" variant="primary" isLoading={isSaving} disabled={isLoading || isUploadingProductImage}>
                 Save Settings
               </Button>
             </div>

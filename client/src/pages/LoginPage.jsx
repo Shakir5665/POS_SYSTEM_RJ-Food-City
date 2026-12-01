@@ -5,7 +5,7 @@ import { useAuth } from '../hooks/useAuth'
 import { AuthLayout } from '../layouts/AuthLayout'
 
 export default function LoginPage() {
-  const { login } = useAuth()
+  const { login, signInNotice } = useAuth()
   const navigate = useNavigate()
   const [form, setForm] = useState({ username: '', password: '' })
   const [errors, setErrors] = useState({})
@@ -15,8 +15,8 @@ export default function LoginPage() {
 
   function validate() {
     const errs = {}
-    if (!form.username.trim()) errs.username = 'Username is required'
-    if (!form.password) errs.password = 'Password is required'
+    if (!form.username.trim()) errs.username = 'Enter your username.'
+    if (!form.password) errs.password = 'Enter your password.'
     return errs
   }
 
@@ -24,7 +24,9 @@ export default function LoginPage() {
     e.preventDefault()
     const errs = validate()
     if (Object.keys(errs).length > 0) {
+      setApiError('')
       setErrors(errs)
+      e.currentTarget.elements.namedItem(Object.keys(errs)[0])?.focus()
       return
     }
     setErrors({})
@@ -41,7 +43,10 @@ export default function LoginPage() {
         navigate('/pos', { replace: true })
       }
     } catch (err) {
-      const msg = err.response?.data?.error?.message || 'Login failed. Please try again.'
+      const status = err.response?.status
+      const msg = status === 429 ? 'Please wait a minute before trying to sign in again.'
+        : status === 401 ? err.response.data?.error?.message || 'Check your username and password.'
+        : 'This till couldn’t connect to NexTill. Check the connection and try again.'
       setApiError(msg)
     } finally {
       setIsLoading(false)
@@ -49,6 +54,7 @@ export default function LoginPage() {
   }
 
   function handleChange(e) {
+    setApiError('')
     const { name, value } = e.target
     setForm((prev) => ({ ...prev, [name]: value }))
     if (errors[name]) setErrors((prev) => ({ ...prev, [name]: '' }))
@@ -66,13 +72,13 @@ export default function LoginPage() {
           />
         </div>
         <h1 className="text-2xl font-bold tracking-tight text-slate-900">Sign in to NexTill</h1>
-        <p className="text-slate-500 text-xs mt-1.5 font-medium">Enter your credentials to access the terminal</p>
+        <p className="text-slate-500 text-xs mt-1.5 font-medium">Enter your staff username and password.</p>
       </div>
 
       {/* API Error */}
-      {apiError && (
-        <div className="mb-5 p-3.5 bg-rose-50/90 border border-rose-200/80 rounded-xl text-rose-700 text-xs font-medium">
-          {apiError}
+      {(apiError || signInNotice) && (
+        <div role="alert" className="mb-5 p-3.5 bg-rose-50/90 border border-rose-200/80 rounded-xl text-rose-700 text-xs font-medium">
+          {apiError || signInNotice}
         </div>
       )}
 
@@ -85,6 +91,8 @@ export default function LoginPage() {
           <input
             id="username"
             name="username"
+            aria-invalid={Boolean(errors.username)}
+            aria-describedby={errors.username ? 'username-error' : undefined}
             type="text"
             autoComplete="username"
             autoFocus
@@ -99,7 +107,7 @@ export default function LoginPage() {
             }`}
           />
           {errors.username && (
-            <p className="mt-1 text-xs font-medium text-rose-600">{errors.username}</p>
+            <p id="username-error" role="alert" className="mt-1 text-xs font-medium text-rose-600">{errors.username}</p>
           )}
         </div>
 
@@ -112,6 +120,8 @@ export default function LoginPage() {
             <input
               id="password"
               name="password"
+            aria-invalid={Boolean(errors.password)}
+            aria-describedby={errors.password ? 'password-error' : undefined}
               type={showPassword ? 'text' : 'password'}
               autoComplete="current-password"
               value={form.password}
@@ -128,7 +138,7 @@ export default function LoginPage() {
               type="button"
               onClick={() => setShowPassword((v) => !v)}
               className="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-600"
-              tabIndex={-1}
+              aria-label={showPassword ? 'Hide password' : 'Show password'}
             >
               {showPassword ? (
                 <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -149,7 +159,7 @@ export default function LoginPage() {
             </button>
           </div>
           {errors.password && (
-            <p className="mt-1 text-xs font-medium text-rose-600">{errors.password}</p>
+            <p id="password-error" role="alert" className="mt-1 text-xs font-medium text-rose-600">{errors.password}</p>
           )}
         </div>
 
@@ -172,6 +182,7 @@ export default function LoginPage() {
           )}
         </button>
       </form>
+      <p className="mt-4 text-sm text-slate-600">Forgot your password? Ask your store admin to reset it.</p>
 
     </AuthLayout>
   )

@@ -1,3 +1,4 @@
+import { fieldErrors, staffMessage } from '../utils/staffMessage'
 import { useState, useEffect, useCallback } from 'react'
 import toast from 'react-hot-toast'
 import { DashboardLayout } from '../layouts/DashboardLayout'
@@ -62,14 +63,16 @@ export default function UsersPage() {
   const [saving, setSaving] = useState(false)
   const [unlocking, setUnlocking] = useState(null)
 
+  const [usersError, setUsersError] = useState('')
   const fetchUsers = useCallback(async () => {
+    setUsersError('')
     setLoading(true)
     try {
       const res = await usersService.list({ page, per_page: 20 })
       setUsers(res.data?.data ?? res.data ?? [])
       setMeta(res.data?.meta ?? { page: 1, total_pages: 1 })
     } catch {
-      toast.error('Failed to load users')
+      setUsersError('Couldn’t load staff accounts. Check the connection and try again.')
     } finally {
       setLoading(false)
     }
@@ -116,7 +119,8 @@ export default function UsersPage() {
       setCreateOpen(false)
       fetchUsers()
     } catch (err) {
-      toast.error(err.response?.data?.error?.message ?? 'Failed to create user')
+      setCreateErrors(previous => ({ ...previous, ...fieldErrors(err) }))
+      toast.error(staffMessage(err, 'Could not create user'))
     } finally {
       setSaving(false)
     }
@@ -164,7 +168,8 @@ export default function UsersPage() {
       setEditOpen(false)
       fetchUsers()
     } catch (err) {
-      toast.error(err.response?.data?.error?.message ?? 'Failed to update user')
+      setEditErrors(previous => ({ ...previous, ...fieldErrors(err) }))
+      toast.error(staffMessage(err, 'Could not update user'))
     } finally {
       setSaving(false)
     }
@@ -193,7 +198,7 @@ export default function UsersPage() {
       toast.success(`Password reset for ${editTarget.full_name}`)
       setResetOpen(false)
     } catch (err) {
-      toast.error(err.response?.data?.error?.message ?? 'Failed to reset password')
+      toast.error(staffMessage(err, 'Could not reset password'))
     } finally {
       setSaving(false)
     }
@@ -206,7 +211,7 @@ export default function UsersPage() {
       toast.success(`Account unlocked for ${user.full_name}`)
       fetchUsers()
     } catch (err) {
-      toast.error(err.response?.data?.error?.message ?? 'Failed to unlock user')
+      toast.error(staffMessage(err, 'Could not unlock user'))
     } finally {
       setUnlocking(null)
     }
@@ -220,7 +225,7 @@ export default function UsersPage() {
       setDeleteTarget(null)
       fetchUsers()
     } catch (err) {
-      toast.error(err.response?.data?.error?.message ?? 'Failed to delete user')
+      toast.error(staffMessage(err, 'Could not delete user'))
     } finally {
       setDeleting(false)
     }
@@ -325,7 +330,7 @@ export default function UsersPage() {
 
         {/* Table */}
         <div className="rounded-2xl bg-white/45 p-1.5 ring-1 ring-white/70">
-          <Table columns={columns} data={users} isLoading={loading} emptyMessage="No users found." />
+          <Table columns={columns} data={users} isLoading={loading} error={usersError} onRetry={fetchUsers} emptyMessage="No users found." />
         </div>
 
         {meta.total_pages > 1 && (

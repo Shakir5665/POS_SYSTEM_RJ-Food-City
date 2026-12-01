@@ -1,3 +1,4 @@
+import { staffMessage } from '../utils/staffMessage'
 import { useState, useEffect, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
 import toast from 'react-hot-toast'
@@ -35,7 +36,9 @@ export default function SalesReturnsPage() {
   const [cancelReason, setCancelReason] = useState('')
   const [isCancelling, setIsCancelling] = useState(false)
 
+  const [returnsError, setReturnsError] = useState('')
   const fetchReturns = useCallback(async () => {
+    setReturnsError('')
     setLoading(true)
     try {
       const res = await returnsService.listSalesReturns({
@@ -48,7 +51,7 @@ export default function SalesReturnsPage() {
       setReturnsList(res.data?.data || [])
       setMeta(res.data?.meta || { page: 1, total_pages: 1, total: 0 })
     } catch {
-      toast.error('Failed to load sales returns')
+      setReturnsError('Couldn’t load sales returns. Check the connection and try again.')
     } finally {
       setLoading(false)
     }
@@ -94,7 +97,7 @@ export default function SalesReturnsPage() {
       setCancelReason('')
       fetchReturns()
     } catch (err) {
-      toast.error(err.response?.data?.error?.message || 'Failed to cancel sales return')
+      toast.error(staffMessage(err, 'Could not cancel sales return'))
     } finally {
       setIsCancelling(false)
     }
@@ -256,7 +259,7 @@ export default function SalesReturnsPage() {
             columns={columns}
             data={returnsList}
             loading={loading}
-            emptyMessage="No sales returns found."
+            error={returnsError} onRetry={fetchReturns} emptyMessage="No sales returns found."
           />
           {meta.total_pages > 1 && (
             <div className="p-4 border-t border-slate-100">

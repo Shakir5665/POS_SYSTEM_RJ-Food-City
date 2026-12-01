@@ -1,3 +1,4 @@
+import { staffMessage } from '../utils/staffMessage'
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
 import toast from 'react-hot-toast'
@@ -21,7 +22,7 @@ import { useBarcodeScanner } from '../hooks/useBarcodeScanner'
 import { usePOSKeyboard } from '../hooks/usePOSKeyboard'
 
 // ─── Payment Modal (Cash, Credit & Partial Payments) ──────────────────────────
-function PaymentModal({ isOpen, onClose, total, customer, onConfirm, onOpenQuickCustomer, isLoading }) {
+function PaymentModal({ isOpen, onClose, total, customer, onConfirm, onOpenQuickCustomer, isLoading, paymentError }) {
   const { currency_symbol: currencySymbol = 'LKR' } = useSettings()
   const [paymentMethod, setPaymentMethod] = useState('CASH')
   const [amountPaid, setAmountPaid] = useState('')
@@ -41,7 +42,7 @@ function PaymentModal({ isOpen, onClose, total, customer, onConfirm, onOpenQuick
 
   const cashVal = parseFloat(amountPaid) || 0
   const paidEnough = amountPaid !== '' && toPesewas(amountPaid) >= toPesewas(total)
-  const isPartial = customer && amountPaid !== '' && toPesewas(amountPaid) > 0 && toPesewas(amountPaid) < toPesewas(total)
+  const isPartial = customer && amountPaid !== '' && toPesewas(amountPaid) >= 0 && toPesewas(amountPaid) < toPesewas(total)
   const change = paidEnough ? fromPesewas(toPesewas(amountPaid) - toPesewas(total)) : 0
   const balanceDue = isPartial ? fromPesewas(toPesewas(total) - toPesewas(amountPaid)) : 0
 
@@ -49,7 +50,13 @@ function PaymentModal({ isOpen, onClose, total, customer, onConfirm, onOpenQuick
   const creditBalanceDue = Math.max(0, fromPesewas(toPesewas(total) - toPesewas(depositVal)))
 
   const handleConfirm = useCallback(() => {
+    if (isLoading) return
     if (paymentMethod === 'CASH') {
+      if (amountPaid === '') {
+        setErrors({ amountPaid: 'Enter the cash received or choose Exact Amount.' })
+        amountPaidInputRef.current?.focus()
+        return
+      }
       if (!customer && (!amountPaid || !paidEnough)) {
         setErrors({ amountPaid: `Amount must be at least ${formatCurrency(total)}. Select a customer for partial or credit payments.` })
         return
@@ -60,7 +67,7 @@ function PaymentModal({ isOpen, onClose, total, customer, onConfirm, onOpenQuick
       }
       onConfirm({
         payment_method: 'CASH',
-        amount_paid: amountPaid === '' ? total : cashVal,
+        amount_paid: cashVal,
       })
     } else if (paymentMethod === 'CREDIT') {
       if (!customer) {
@@ -80,7 +87,7 @@ function PaymentModal({ isOpen, onClose, total, customer, onConfirm, onOpenQuick
         amount_paid: depositVal,
       })
     }
-  }, [paymentMethod, customer, amountPaid, paidEnough, total, cashVal, onConfirm, depositVal])
+  }, [paymentMethod, customer, amountPaid, paidEnough, total, cashVal, onConfirm, depositVal, isLoading])
 
   useEffect(() => {
     function onKeyDown(e) {
@@ -94,7 +101,7 @@ function PaymentModal({ isOpen, onClose, total, customer, onConfirm, onOpenQuick
   }, [handleConfirm])
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title="Complete Payment" size="md">
+    <Modal isOpen={isOpen} onClose={isLoading ? undefined : onClose} title="Complete Payment" size="md">
       <div className="space-y-4">
         {/* Total Due & Customer Badge */}
         <div className="relative flex items-center justify-between gap-3 overflow-hidden rounded-2xl border border-white/90 bg-gradient-to-br from-white/90 via-primary-50/85 to-indigo-100/70 p-4 shadow-[0_14px_32px_-22px_rgba(37,99,235,0.5),inset_0_1px_0_rgba(255,255,255,0.95)] ring-1 ring-primary-100/70 backdrop-blur-md">
@@ -185,7 +192,7 @@ function PaymentModal({ isOpen, onClose, total, customer, onConfirm, onOpenQuick
             {/* Change banner */}
             {paidEnough && (
               <div className="flex justify-between items-center bg-emerald-50/80 border border-emerald-200/80 rounded-xl px-3.5 py-2.5 shadow-2xs">
-                <span className="text-sm text-emerald-800 font-semibold">Change Returned</span>
+                <span className="text-sm text-emerald-800 font-semibold">Change to give</span>
                 <span className="font-extrabold text-emerald-700 text-xl tracking-tight">{formatCurrency(change)}</span>
               </div>
             )}
@@ -198,7 +205,7 @@ function PaymentModal({ isOpen, onClose, total, customer, onConfirm, onOpenQuick
                   <span>{formatCurrency(cashVal)}</span>
                 </div>
                 <div className="flex justify-between text-danger-700 font-bold border-t border-amber-200/60 pt-1">
-                  <span>Balance Due (added to {customer.name}):</span>
+                  <span>{customer.name} still owes:</span>
                   <span>{formatCurrency(balanceDue)}</span>
                 </div>
               </div>
@@ -237,7 +244,7 @@ function PaymentModal({ isOpen, onClose, total, customer, onConfirm, onOpenQuick
                 </div>
 
                 <Input
-                  label={`Initial Deposit / Down Payment (${currencySymbol})`}
+                  label={`Amount paid today (${currencySymbol})`}
                   type="number"
                   step="any"
                   value={deposit}
@@ -248,11 +255,11 @@ function PaymentModal({ isOpen, onClose, total, customer, onConfirm, onOpenQuick
 
                 <div className="bg-danger-50/80 border border-danger-200/80 rounded-xl p-3 shadow-2xs">
                   <div className="flex justify-between text-sm font-bold text-danger-800">
-                    <span>Outstanding Debt to Record:</span>
+                    <span>Customer still owes:</span>
                     <span>{formatCurrency(creditBalanceDue)}</span>
                   </div>
                   <p className="text-3xs text-danger-600 mt-1 font-medium">
-                    This amount will be added to {customer.name}&apos;s ledger balance.
+                    This amount will be added to {customer.name}&apos;s account.
                   </p>
                 </div>
               </div>
@@ -260,6 +267,7 @@ function PaymentModal({ isOpen, onClose, total, customer, onConfirm, onOpenQuick
           </div>
         )}
 
+        {paymentError && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-800">{paymentError}</p>}
         {/* Action buttons */}
         <div className="flex gap-3 pt-2">
           <Button variant="secondary" className="flex-1" onClick={onClose} disabled={isLoading}>
@@ -309,7 +317,7 @@ function QuickCustomerModal({ isOpen, onClose, onCustomerCreated }) {
       onCustomerCreated(newCust)
       onClose()
     } catch (err) {
-      const msg = err.response?.data?.error?.message || err.response?.data?.message || 'Failed to register customer'
+      const msg = staffMessage(err, 'Could not register customer')
       setError(msg)
     } finally {
       setIsLoading(false)
@@ -1288,12 +1296,14 @@ export function CartItem({
 // ─── Main POSPage ──────────────────────────────────────────────────────────────
 export default function POSPage() {
   const { user, logout } = useAuth()
-  const { logo_url: logoUrl, store_name: storeName } = useSettings()
+  const { logo_url: logoUrl, store_name: storeName, unified_product_image_url: unifiedProductImageUrl } = useSettings()
   const navigate = useNavigate()
   const [showLogoutModal, setShowLogoutModal] = useState(false)
+  const [logoutError, setLogoutError] = useState('')
   const [isLoggingOut, setIsLoggingOut] = useState(false)
 
   async function handleConfirmLogout() {
+    setLogoutError('')
     setIsLoggingOut(true)
     try {
       await logout()
@@ -1301,7 +1311,7 @@ export default function POSPage() {
       navigate('/login')
       toast.success('Logged out successfully')
     } catch {
-      toast.error('Failed to log out cleanly')
+      setLogoutError('Sign-out could not be confirmed. Stay at this till and try signing out again.')
     } finally {
       setIsLoggingOut(false)
     }
@@ -1340,6 +1350,8 @@ export default function POSPage() {
   const [showQuickCustomerModal, setShowQuickCustomerModal] = useState(false)
   const [showClearConfirm, setShowClearConfirm] = useState(false)
   const [completedSale, setCompletedSale] = useState(null)
+  const paymentPending = useRef(false)
+  const [paymentError, setPaymentError] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
   const isAnyModalOpen = showPaymentModal || showReceiptModal || showClearConfirm || showQuickCustomerModal
 
@@ -1349,11 +1361,14 @@ export default function POSPage() {
   const [lastAddedId, setLastAddedId] = useState(null)
   const lastScanRef = useRef({ code: '', time: 0 })
 
+  const [catalogError, setCatalogError] = useState(false)
+  const [catalogAttempt, setCatalogAttempt] = useState(0)
   // Load all products, categories, and customers on mount
   useEffect(() => {
     searchRef.current?.focus()
 
     async function loadInitialData() {
+      setCatalogError(false)
       setIsLoadingProducts(true)
       try {
         const [productsRes, categoriesRes, customersRes] = await Promise.all([
@@ -1365,14 +1380,14 @@ export default function POSPage() {
         setCategories(categoriesRes.data?.data || [])
         setAllCustomers(customersRes.data?.data || [])
       } catch {
-        toast.error('Failed to load products')
+        setCatalogError(true)
       } finally {
         setIsLoadingProducts(false)
       }
     }
 
     loadInitialData()
-  }, [])
+  }, [catalogAttempt])
 
   // Background search to discover uncached products across all database records
   useEffect(() => {
@@ -1489,10 +1504,10 @@ export default function POSPage() {
         handleAddProduct(product)
         setSearchQuery('')
       } else {
-        toast.error('Product not found. Please register the product or search manually.')
+        toast.error('No item uses this barcode. Search by item name.')
       }
-    } catch {
-      toast.error('Product not found. Please register the product or search manually.')
+    } catch (err) {
+      toast.error(err.response?.status === 404 ? 'No item uses this barcode. Search by item name.' : 'Couldn’t check this barcode. Check the connection and scan again.')
     }
   }
 
@@ -1711,7 +1726,7 @@ export default function POSPage() {
       return i.our_price === '' || isNaN(p) || p < 0
     })
     if (badPrice) {
-      toast.error(`Please enter a valid our price for ${badPrice.name}`)
+      toast.error(`Enter the selling price for ${badPrice.name}`)
       return
     }
 
@@ -1731,6 +1746,9 @@ export default function POSPage() {
   }
 
   async function handlePaymentConfirm({ amount_paid, payment_method = 'CASH' }) {
+    if (paymentPending.current) return
+    paymentPending.current = true
+    setPaymentError('')
     setIsSubmitting(true)
     try {
       const payload = {
@@ -1763,8 +1781,9 @@ export default function POSPage() {
         console.warn('Failed to refresh products:', e)
       }
     } catch (err) {
-      const msg = err.response?.data?.error?.message || err.response?.data?.message || 'Failed to process sale'
-      toast.error(msg)
+      setPaymentError(!err.response || err.response.status >= 500
+        ? 'We couldn’t confirm whether this bill was saved. Ask a manager to check Sales before taking payment again.'
+        : err.response.data?.error?.message || 'Check the items and payment amount before confirming.')
       try {
         const productsRes = await productsService.list({ per_page: 100, is_active: true })
         setAllProducts(productsRes.data?.data || [])
@@ -1772,6 +1791,7 @@ export default function POSPage() {
         console.warn('Failed to refresh products:', e)
       }
     } finally {
+      paymentPending.current = false
       setIsSubmitting(false)
     }
   }
@@ -1813,15 +1833,16 @@ export default function POSPage() {
 
             
 
+            <a href="/till-guide.html" target="_blank" rel="noreferrer" className="text-xs font-semibold text-blue-700 underline">Till guide</a>
             <button
-              onClick={() => setShowLogoutModal(true)}
+              onClick={() => { setLogoutError(''); setShowLogoutModal(true) }}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-white/90 bg-white/80 backdrop-blur-md hover:border-danger-200 hover:bg-danger-50/60 text-slate-600 hover:text-danger-600 transition-all text-xs font-bold shadow-glass-sm hover:shadow-glass"
               title="Sign out of POS"
             >
               <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                 <path strokeLinecap="round" strokeLinejoin="round" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
               </svg>
-              <span>Logout</span>
+              <span>Sign Out</span>
             </button>
              <div className="text-right">
               <p className="text-sm font-bold uppercase tracking-wider text-primary-600 leading-tight">{user?.role === 'CASHIER' ? 'Cashier' : user?.role}</p>
@@ -2002,9 +2023,9 @@ export default function POSPage() {
                   >
                     {/* Left: Thumbnail/Icon + Product Info */}
                     <div className="flex min-w-0 flex-1 items-center gap-3">
-                      {product.image_url ? (
+                      {unifiedProductImageUrl || product.image_url ? (
                         <img
-                          src={product.image_url}
+                          src={unifiedProductImageUrl || product.image_url}
                           alt=""
                           className="h-11 w-11 flex-shrink-0 rounded-xl border border-white object-cover shadow-sm"
                         />
@@ -2113,7 +2134,8 @@ export default function POSPage() {
             </div>
           )}
 
-          {!isLoadingProducts && products.length === 0 && (
+          {catalogError && <section role="alert" className="rounded-xl bg-amber-50 p-4">Couldn’t load the product list. <button type="button" className="underline" onClick={() => setCatalogAttempt(n => n + 1)}>Try again</button></section>}
+          {!catalogError && !isLoadingProducts && products.length === 0 && (
             <div className="flex flex-col items-center justify-center py-16 text-slate-400">
               <svg className="w-12 h-12 mb-2 text-slate-300" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1}>
                 <path strokeLinecap="round" strokeLinejoin="round" d="M9.172 16.172a4 4 0 015.656 0M9 10h.01M15 10h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
@@ -2143,8 +2165,8 @@ export default function POSPage() {
                     }`}
                   >
                     <div className="pos-product-image relative w-full h-24 sm:h-28 overflow-hidden rounded-xl mb-3 border border-white shadow-inner">
-                      {product.image_url ? (
-                        <img src={product.image_url} alt={product.name} className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]" />
+                      {unifiedProductImageUrl || product.image_url ? (
+                        <img src={unifiedProductImageUrl || product.image_url} alt={unifiedProductImageUrl ? '' : product.name} className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]" />
                       ) : (
                         <div className="w-full h-full bg-gradient-to-br from-blue-50 via-slate-50 to-indigo-100/80 flex items-center justify-center">
                           <div className="w-12 h-12 rounded-2xl border border-white/90 bg-white/70 shadow-sm flex items-center justify-center">
@@ -2340,6 +2362,7 @@ export default function POSPage() {
           total={total}
           customer={customer}
           onConfirm={handlePaymentConfirm}
+          paymentError={paymentError}
           onOpenQuickCustomer={() => setShowQuickCustomerModal(true)}
           isLoading={isSubmitting}
         />
@@ -2369,18 +2392,18 @@ export default function POSPage() {
       <Modal
         isOpen={showClearConfirm}
         onClose={() => setShowClearConfirm(false)}
-        title="Clear Cart"
+        title="Clear this bill?"
         size="sm"
       >
-        <p className="text-sm text-slate-600 mb-4 font-medium">Are you sure you want to clear all items from the cart? This cannot be undone.</p>
+        <p className="text-sm text-slate-600 mb-4 font-medium">This removes every item from the current bill.</p>
         <div className="flex gap-3">
-          <Button variant="secondary" className="flex-1" onClick={() => setShowClearConfirm(false)}>Cancel</Button>
+          <Button variant="secondary" className="flex-1" onClick={() => setShowClearConfirm(false)}>Keep bill</Button>
           <Button
             variant="danger"
             className="flex-1"
-            onClick={() => { clearCart(); setShowClearConfirm(false); toast.success('Cart cleared') }}
+            onClick={() => { clearCart(); setPaymentError(''); setShowClearConfirm(false); toast.success('Cart cleared') }}
           >
-            Clear Cart
+            Clear bill
           </Button>
         </div>
       </Modal>
@@ -2388,6 +2411,7 @@ export default function POSPage() {
       {/* Glassmorphic Logout Confirmation Modal */}
       <LogoutModal
         isOpen={showLogoutModal}
+        error={logoutError}
         onClose={() => setShowLogoutModal(false)}
         onConfirm={handleConfirmLogout}
         isLoading={isLoggingOut}

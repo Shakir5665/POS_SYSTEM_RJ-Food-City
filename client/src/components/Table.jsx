@@ -1,5 +1,11 @@
-export function Table({ columns, data, isLoading, loading, emptyMessage = 'No data found.', onRowClick }) {
+export function Table({ columns, data, isLoading, loading, emptyMessage = 'No records found.', error, onRetry, onRowClick }) {
   const isTableLoading = isLoading || loading
+  if (error && !isTableLoading) {
+    return <div role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm">
+      <p>{error}</p>
+      <button type="button" onClick={onRetry} className="mt-2 font-semibold text-blue-700 underline">Try again</button>
+    </div>
+  }
   if (isTableLoading) {
     return (
       <div className="overflow-x-auto rounded-2xl border border-slate-200/80 bg-white/80 backdrop-blur-md shadow-2xs">

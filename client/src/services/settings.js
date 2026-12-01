@@ -8,4 +8,11 @@ export const settingsService = {
       headers: { 'Content-Type': 'multipart/form-data' },
     }),
   removeLogo: () => api.delete('/settings/logo'),
+  uploadUnifiedProductImage: (file) => {
+    const formData = new FormData()
+    formData.append('image', file)
+    return api.post('/settings/unified-product-image', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    })
+  },
 }

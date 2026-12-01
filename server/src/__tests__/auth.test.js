@@ -176,9 +176,10 @@ describe('Account lockout', () => {
   it('locks account for 30 minutes after 5 failed attempts', async () => {
     const before = Date.now()
     for (let i = 0; i < 5; i++) {
-      await request(app)
+      const response = await request(app)
         .post('/api/auth/login')
         .send({ username: 'locktest_user_xyz', password: 'wrongpassword' })
+      if (i === 4) expect(response.body.error.message).toMatch(/locked.*30 minutes/i)
     }
 
     const locked = await prisma.user.findUnique({ where: { id: lockTestUser.id } })
@@ -193,7 +194,7 @@ describe('Account lockout', () => {
       .send({ username: 'locktest_user_xyz', password: 'correctpass' })
 
     expect(res.status).toBe(401)
-    expect(res.body.error.message).toMatch(/locked\. try again in 30 minutes/i)
+    expect(res.body.error.message).toMatch(/locked.*try again in 30 minutes/i)
   })
 
   it('starts counting again after a lock expires, so one typo does not relock', async () => {
@@ -207,7 +208,7 @@ describe('Account lockout', () => {
       .send({ username: 'locktest_user_xyz', password: 'wrongpassword' })
 
     expect(res.status).toBe(401)
-    expect(res.body.error.message).toMatch(/invalid credentials/i)
+    expect(res.body.error.message).toMatch(/username and password don’t match/i)
     const user = await prisma.user.findUnique({ where: { id: lockTestUser.id } })
     expect(user.failed_login_attempts).toBe(1)
     expect(user.locked_until).toBeNull()

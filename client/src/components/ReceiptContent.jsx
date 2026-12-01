@@ -55,11 +55,11 @@ export function ReceiptContent({ sale, settings = {}, isPrint = false, paperWidt
         </div>
         <div className="flex justify-between items-baseline gap-2">
           <div className="truncate">
-            <span className="text-gray-600">CASH: </span>
+            <span className="text-gray-600">Cashier: </span>
             <span className="font-medium">{user?.full_name || '—'}</span>
           </div>
           <div className="text-right truncate text-gray-700">
-            <span className="text-gray-600">CUS: </span>
+            <span className="text-gray-600">Customer: </span>
             <span className="font-medium">{customer?.name || 'Walk-in'}</span>
           </div>
         </div>
@@ -169,7 +169,7 @@ export function ReceiptContent({ sale, settings = {}, isPrint = false, paperWidt
         {/* Payment Breakdown */}
         <div className="flex justify-between pt-1">
           <span className="text-gray-600">Payment:</span>
-          <span className="font-medium">{payment_method === 'CREDIT' ? 'Credit Sale' : payment_method?.replace('_', ' ') || 'CASH'}</span>
+          <span className="font-medium">{payment_method === 'CREDIT' ? 'Credit Sale' : ({ CASH: 'Cash', CARD: 'Card', MOBILE_MONEY: 'Mobile money' }[payment_method] || payment_method || 'Cash')}</span>
         </div>
         {paymentObj && (
           <>
@@ -185,7 +185,7 @@ export function ReceiptContent({ sale, settings = {}, isPrint = false, paperWidt
             )}
             {summary.outstandingBalance > 0 ? (
               <div className="flex justify-between font-bold text-danger-600 print:text-black">
-                <span>Outstanding Balance:</span>
+                <span>Still to pay:</span>
                 <span>{fmt(summary.outstandingBalance)}</span>
               </div>
             ) : (

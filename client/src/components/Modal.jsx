@@ -1,6 +1,7 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useId } from 'react'
 
 export function Modal({ isOpen, onClose, title, children, size = 'md' }) {
+  const titleId = useId()
   const modalRef = useRef(null)
   const previousActiveElementRef = useRef(null)
   const onCloseRef = useRef(onClose)
@@ -102,14 +103,16 @@ export function Modal({ isOpen, onClose, title, children, size = 'md' }) {
         {/* Floating Glass Dialog */}
         <div
           ref={modalRef}
+          role="dialog" aria-modal="true" aria-labelledby={titleId}
           className={`relative bg-white/95 backdrop-blur-xl rounded-2xl border border-white/90 shadow-glass-xl w-full ${sizes[size]} ${isFullSize ? 'flex max-h-[92vh] flex-col' : ''} z-10 transition-all duration-200 overflow-hidden`}
         >
           <div className="flex shrink-0 items-center justify-between px-6 py-4 border-b border-slate-100/90 bg-white/50">
-            <h2 className="text-base font-bold text-slate-900 tracking-tight">{title}</h2>
+            <h2 id={titleId} className="text-base font-bold text-slate-900 tracking-tight">{title}</h2>
             <button
               onClick={onClose}
               className="p-1.5 rounded-xl hover:bg-slate-100 text-slate-400 hover:text-slate-600 transition"
               aria-label="Close"
+              disabled={!onClose}
             >
               <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />

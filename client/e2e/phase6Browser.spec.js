@@ -637,6 +637,93 @@ function setupMockRoutes(page, user = MOCK_ADMIN_USER, options = { initialAuth: 
 }
 
 test.describe('NexTill POS — Phase 6 Browser End-to-End Workflows', () => {
+  test('sign-in errors stay on the form and the password toggle works by keyboard', async ({ page }) => {
+    await setupMockRoutes(page, MOCK_CASHIER_USER, { initialAuth: false })
+    await page.goto('/login')
+    await page.getByRole('button', { name: 'Sign In', exact: true }).click()
+    await expect(page.getByLabel('Username')).toBeFocused()
+    await page.getByLabel('Username').fill('cashier')
+    await page.getByLabel('Password', { exact: true }).fill('incorrect')
+    await page.keyboard.press('Tab')
+    await page.keyboard.press('Enter')
+    await expect(page.getByRole('button', { name: 'Hide password' })).toBeVisible()
+    const message = 'The username and password don’t match. Check both and try again.'
+    await page.route('**/api/auth/login', route => route.fulfill({ status: 401, json: { error: { message } } }))
+    await page.getByRole('button', { name: 'Sign In', exact: true }).click()
+    await expect(page.getByRole('alert')).toHaveText(message)
+    await page.route('**/api/auth/login', route => route.abort())
+    await page.getByRole('button', { name: 'Sign In', exact: true }).click()
+    await expect(page.getByRole('alert')).toContainText('Check the connection')
+  })
+
+  test('a manager can retry a report after a connection failure', async ({ page }) => {
+    await setupMockRoutes(page, { ...MOCK_ADMIN_USER, role: 'MANAGER' })
+    await page.route('**/api/reports/sales-summary*', route => route.abort(), { times: 1 })
+    await page.goto('/reports')
+    await expect(page.getByRole('alert')).toContainText('selected dates')
+    await page.getByRole('button', { name: 'Try again' }).click()
+    await expect(page.getByText('Gross Sales', { exact: true })).toBeVisible()
+  })
+
+  test('cash confirmation requires an amount and preserves the bill after a lost reply', async ({ page }) => {
+    await setupMockRoutes(page, MOCK_CASHIER_USER)
+    await page.goto('/pos')
+    await page.getByTestId('product-card-prod-001').click()
+    await page.getByTestId('cart-qty-prod-001').fill('1')
+    await page.getByTestId('customer-search-inline-input').fill('Standard')
+    await page.getByTestId('customer-search-item-cust-001').click()
+    await page.getByTestId('pos-charge-button').click()
+    await page.getByRole('button', { name: 'Confirm Payment' }).click()
+    await expect(page.getByText('Enter the cash received or choose Exact Amount.')).toBeVisible()
+    await page.getByRole('button', { name: /Exact Amount/ }).click()
+    let submissions = 0
+    await page.route('**/api/sales', async route => {
+      submissions++
+      await new Promise(resolve => setTimeout(resolve, 300))
+      await route.abort()
+    })
+    await page.getByTestId('amount-paid-input').focus()
+    await page.keyboard.press('Enter')
+    await page.keyboard.press('Enter')
+    await expect(page.getByRole('alert')).toContainText('before taking payment again')
+    expect(submissions).toBe(1)
+    await expect(page.getByTestId('cart-qty-prod-001')).toHaveValue('1')
+  })
+
+  for (const width of ['58mm', '80mm']) {
+    test(`the ${width} receipt prints a long item name, payment and change`, async ({ page }, testInfo) => {
+      await setupMockRoutes(page, MOCK_CASHIER_USER)
+      await page.route('**/api/settings', route => route.fulfill({
+        json: { data: { ...MOCK_SETTINGS, receipt_printer_paper_width: width } },
+      }))
+      const name = 'රතු සහල් · Long grain red rice, family pack 5 kg'
+      await page.route('**/api/sales', route => route.fulfill({ status: 201, json: { data: {
+        transaction_id: 'TEST-RECEIPT', payment_method: 'CASH', total_amount: 150,
+        sale_items: [{ product_name: name, quantity: 1, unit: 'pcs', unit_price: 150, total: 150 }],
+        payment: { amount_paid: 200, change_given: 50 },
+      } } }))
+      await page.goto('/pos')
+      await page.getByTestId('product-card-prod-001').click()
+      await page.getByTestId('cart-qty-prod-001').fill('1')
+      await page.getByTestId('pos-charge-button').click()
+      await page.getByTestId('amount-paid-input').fill('200')
+      await page.getByRole('button', { name: 'Confirm Payment' }).click()
+      await expect(page.getByRole('button', { name: 'Print Receipt' })).toBeVisible()
+      await page.emulateMedia({ media: 'print' })
+      const receipt = page.locator('#print-root')
+      await expect(receipt.getByText(name)).toBeVisible()
+      await expect(receipt.getByText('50.00', { exact: true })).toBeVisible()
+      await page.pdf({ path: testInfo.outputPath('receipt.pdf'), width, height: '160mm' })
+    })
+  }
+
+  test('the printable till guide fits on A4', async ({ page }, testInfo) => {
+    await page.goto('/till-guide.html')
+    await page.emulateMedia({ media: 'print' })
+    await expect(page.getByText('Finish your shift')).toBeVisible()
+    await page.pdf({ path: testInfo.outputPath('guide.pdf'), preferCSSPageSize: true })
+  })
+
   test('Scenario 1 & 2: Login and navigation across authenticated routes', async ({ page }) => {
     await setupMockRoutes(page, MOCK_ADMIN_USER, { initialAuth: false })
 
@@ -737,7 +824,7 @@ test.describe('NexTill POS — Phase 6 Browser End-to-End Workflows', () => {
     // Open New Adjustment Modal
     await page.getByRole('button', { name: 'Stock Balances' }).click()
     await page.getByRole('button', { name: 'New Adjustment' }).click()
-    await expect(page.getByText('Create Transactional Stock Adjustment')).toBeVisible()
+    await expect(page.getByRole('dialog', { name: 'New Stock Adjustment' })).toBeVisible()
   })
 
 
@@ -759,7 +846,7 @@ test.describe('NexTill POS — Phase 6 Browser End-to-End Workflows', () => {
     await setupMockRoutes(page, MOCK_OWNER_USER, { initialAuth: true })
     await page.goto('/migration')
 
-    await expect(page.locator('text=Legacy Migration Engine')).toBeVisible({ timeout: 10000 })
+    await expect(page.getByRole('heading', { name: 'Import from Excel' })).toBeVisible({ timeout: 10000 })
     await page.getByRole('button', { name: /Migration Batches/ }).click()
     await expect(page.locator('text=BATCH-20261121-001')).toBeVisible()
     await page.click('button:has-text("Issues & Unresolved Mappings")')
@@ -783,6 +870,7 @@ test.describe('NexTill POS — Phase 6 Browser End-to-End Workflows', () => {
 
     // Cashiers cannot access stock adjustment management.
     await page.goto('/inventory')
+    await page.getByRole('link', { name: 'Back to the till' }).click()
     await page.waitForURL(/\/pos/)
   })
 })

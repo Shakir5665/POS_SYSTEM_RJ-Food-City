@@ -230,9 +230,11 @@ export function DashboardLayout({ children }) {
   const navigate = useNavigate()
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [showLogoutModal, setShowLogoutModal] = useState(false)
+  const [logoutError, setLogoutError] = useState('')
   const [isLoggingOut, setIsLoggingOut] = useState(false)
 
   async function handleConfirmLogout() {
+    setLogoutError('')
     setIsLoggingOut(true)
     try {
       await logout()
@@ -240,7 +242,7 @@ export function DashboardLayout({ children }) {
       navigate('/login')
       toast.success('Logged out successfully')
     } catch {
-      toast.error('Failed to log out cleanly')
+      setLogoutError('Sign-out could not be confirmed. Stay at this till and try signing out again.')
     } finally {
       setIsLoggingOut(false)
     }
@@ -442,7 +444,7 @@ export function DashboardLayout({ children }) {
               </div>
             </div>
             <button
-              onClick={() => setShowLogoutModal(true)}
+              onClick={() => { setLogoutError(''); setShowLogoutModal(true) }}
               title="Sign out"
               className="p-1.5 rounded-xl hover:bg-rose-50 text-slate-400 hover:text-rose-600 transition-colors"
             >
@@ -485,6 +487,7 @@ export function DashboardLayout({ children }) {
       {/* Glassmorphic Logout Confirmation Modal */}
       <LogoutModal
         isOpen={showLogoutModal}
+        error={logoutError}
         onClose={() => setShowLogoutModal(false)}
         onConfirm={handleConfirmLogout}
         isLoading={isLoggingOut}

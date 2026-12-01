@@ -33,6 +33,10 @@ function generateRefreshToken(userId, tokenVersion = 0) {
   })
 }
 
+function lockedAccount(minutes) {
+  return new UnauthorizedError(`Sign-in is locked for this account. Try again in ${minutes} minute${minutes === 1 ? '' : 's'}, or ask your store admin to unlock it.`)
+}
+
 async function login(username, password, ipAddress, userAgent) {
   const user = await prisma.user.findFirst({
     where: {
@@ -42,7 +46,7 @@ async function login(username, password, ipAddress, userAgent) {
 
   if (!user) {
     await logAuthEvent(null, 'LOGIN_FAILED', ipAddress, userAgent, `Unknown username: ${username}`)
-    throw new UnauthorizedError('Invalid credentials')
+    throw new UnauthorizedError('The username and password don’t match. Check both and try again.')
   }
 
   // Check account lock
@@ -50,9 +54,7 @@ async function login(username, password, ipAddress, userAgent) {
   if (user.locked_until && user.locked_until > now) {
     await logAuthEvent(user.id, 'LOGIN_BLOCKED', ipAddress, userAgent, 'Account locked')
     const minutesLeft = Math.ceil((user.locked_until - now) / 60000)
-    throw new UnauthorizedError(
-      `Account locked. Try again in ${minutesLeft} minute${minutesLeft === 1 ? '' : 's'} or contact an administrator.`
-    )
+    throw lockedAccount(minutesLeft)
   }
 
   const passwordValid = await bcrypt.compare(password, user.password_hash)
@@ -67,16 +69,17 @@ async function login(username, password, ipAddress, userAgent) {
       updateData.locked_until = new Date(Date.now() + LOCKOUT_MINUTES * 60 * 1000)
       await prisma.user.update({ where: { id: user.id }, data: updateData })
       await logAuthEvent(user.id, 'ACCOUNT_LOCKED', ipAddress, userAgent, `Locked after ${newFailCount} failed attempts`)
+      throw lockedAccount(LOCKOUT_MINUTES)
     } else {
       await prisma.user.update({ where: { id: user.id }, data: updateData })
       await logAuthEvent(user.id, 'LOGIN_FAILED', ipAddress, userAgent, `Failed attempt ${newFailCount}`)
     }
 
-    throw new UnauthorizedError('Invalid credentials')
+    throw new UnauthorizedError('The username and password don’t match. Check both and try again.')
   }
 
   if (!user.is_active) {
-    throw new UnauthorizedError('Account is deactivated')
+    throw new UnauthorizedError('This staff account is turned off. Ask your store admin to check it.')
   }
 
   await assertAccessEnabled(user)

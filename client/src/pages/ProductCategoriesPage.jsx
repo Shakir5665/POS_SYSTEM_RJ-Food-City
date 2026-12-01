@@ -1,3 +1,4 @@
+import { staffMessage } from '../utils/staffMessage'
 import { useState, useEffect, useCallback } from 'react'
 import toast from 'react-hot-toast'
 import { DashboardLayout } from '../layouts/DashboardLayout'
@@ -27,7 +28,9 @@ export default function ProductCategoriesPage() {
   const [deleteTarget, setDeleteTarget] = useState(null)
   const [isDeleting, setIsDeleting] = useState(false)
 
+  const [categoriesError, setCategoriesError] = useState('')
   const fetchCategories = useCallback(async () => {
+    setCategoriesError('')
     setLoading(true)
     try {
       const res = await productsService.categories({
@@ -44,7 +47,7 @@ export default function ProductCategoriesPage() {
         setMeta({ page: 1, total_pages: 1, total: all.length })
       }
     } catch {
-      toast.error('Failed to load categories')
+      setCategoriesError('Couldn’t load categories. Check the connection and try again.')
     } finally {
       setLoading(false)
     }
@@ -97,7 +100,7 @@ export default function ProductCategoriesPage() {
       setModalOpen(false)
       fetchCategories()
     } catch (err) {
-      const msg = err.response?.data?.error?.message || err.message || 'Failed to save category'
+      const msg = staffMessage(err, 'Could not save category')
       setFormError(msg)
     } finally {
       setIsSubmitting(false)
@@ -116,7 +119,7 @@ export default function ProductCategoriesPage() {
       setDeleteTarget(null)
       fetchCategories()
     } catch (err) {
-      toast.error(err.response?.data?.error?.message || 'Failed to delete category')
+      toast.error(staffMessage(err, 'Could not delete category'))
     } finally {
       setIsDeleting(false)
     }
@@ -220,7 +223,7 @@ export default function ProductCategoriesPage() {
           columns={columns}
           data={categories}
           isLoading={loading}
-          emptyMessage="No product categories found."
+          error={categoriesError} onRetry={fetchCategories} emptyMessage="No product categories found."
         />
 
         {meta.total_pages > 1 && (

@@ -85,9 +85,9 @@ describe('Universal Single-Table Excel Migration Frontend', () => {
       </MemoryRouter>
     )
 
-    expect(screen.getByText('Database Migration')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Import from Excel' })).toBeInTheDocument()
     expect(
-      screen.getByText(/Import or update database records using Excel files that match your database structure/i)
+      screen.getByText(/Choose an Excel file, check the rows, then confirm the import/i)
     ).toBeInTheDocument()
     expect(screen.getByText(/Section A — Upload Excel File/i)).toBeInTheDocument()
     expect(screen.getByText(/Drag and drop your Excel workbook here/i)).toBeInTheDocument()
@@ -168,10 +168,10 @@ describe('Universal Single-Table Excel Migration Frontend', () => {
       </MemoryRouter>
     )
 
-    fireEvent.click(screen.getByText(/Download Templates & Schema/i))
+    fireEvent.click(screen.getByText(/Templates and column guide/i))
     expect(screen.getByText(/Download Excel Template/i)).toBeInTheDocument()
     await waitFor(() => {
-      expect(screen.getByText(/Physical Schema Specification/i)).toBeInTheDocument()
+      expect(screen.getByText(/Columns for/i)).toBeInTheDocument()
     })
 
     fireEvent.click(screen.getByText(/Migration Batches/i))

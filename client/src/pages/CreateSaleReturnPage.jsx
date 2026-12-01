@@ -1,3 +1,4 @@
+import { staffMessage } from '../utils/staffMessage'
 import { useState, useEffect } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import toast from 'react-hot-toast'
@@ -91,7 +92,7 @@ export default function CreateSaleReturnPage() {
           )
         }
       } catch (err) {
-        toast.error(err.response?.data?.error?.message || 'Failed to load sale eligibility')
+        toast.error(staffMessage(err, 'Could not load sale eligibility'))
         setEligibility(null)
       } finally {
         setLoadingEligibility(false)
@@ -137,7 +138,7 @@ export default function CreateSaleReturnPage() {
 
   async function handleProcessReturn() {
     if (activeItemsToReturn.length === 0) {
-      toast.error('Please specify a return quantity for at least one item')
+      toast.error('Enter how many of at least one item the customer is returning.')
       return
     }
 
@@ -168,7 +169,7 @@ export default function CreateSaleReturnPage() {
       broadcastRealtimeEvent('sale:refunded', { saleId: payload.sale_id })
       navigate('/app/sale-return')
     } catch (err) {
-      toast.error(err.response?.data?.error?.message || 'Failed to process return')
+      toast.error(staffMessage(err, 'Could not process return'))
     } finally {
       setIsSubmitting(false)
       setShowConfirmModal(false)
@@ -270,7 +271,7 @@ export default function CreateSaleReturnPage() {
                       <th className="px-2 py-2.5 text-center font-semibold text-slate-700">Prev. Ret.</th>
                       <th className="px-2 py-2.5 text-center font-semibold text-slate-700">Eligible</th>
                       <th className="px-3 py-2.5 text-center font-semibold text-slate-700 w-28">Return Qty</th>
-                      <th className="px-3 py-2.5 text-center font-semibold text-slate-700">Restock Disposition</th>
+                      <th className="px-3 py-2.5 text-center font-semibold text-slate-700">Can this go back on the shelf?</th>
                       <th className="px-3 py-2.5 text-right font-semibold text-slate-700">Refund Amount</th>
                     </tr>
                   </thead>
@@ -310,7 +311,7 @@ export default function CreateSaleReturnPage() {
                                 className="rounded border-slate-300 text-primary-600 focus:ring-primary-500"
                               />
                               <span className="text-2xs text-slate-700 font-medium">
-                                {it.restock ? 'Restock to Inventory' : 'Damaged (No Restock)'}
+                                {it.restock ? 'Yes, return to stock' : 'No, damaged'}
                               </span>
                             </label>
                           </td>

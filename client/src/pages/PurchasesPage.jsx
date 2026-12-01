@@ -1,3 +1,4 @@
+import { staffMessage } from '../utils/staffMessage'
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import toast from 'react-hot-toast'
@@ -91,7 +92,9 @@ export default function PurchasesPage() {
   const [showConfirmReturnModal, setShowConfirmReturnModal] = useState(false)
 
   // Fetch purchase orders
+  const [purchasesError, setPurchasesError] = useState('')
   const fetchPurchases = useCallback(async () => {
+    setPurchasesError('')
     setLoading(true)
     try {
       const params = {
@@ -104,14 +107,16 @@ export default function PurchasesPage() {
       setPurchases(res.data?.data || [])
       setMeta(res.data?.meta || { page: 1, total_pages: 1, total: 0 })
     } catch {
-      toast.error('Failed to load purchases')
+      setPurchasesError('Couldn’t load purchases. Check the connection and try again.')
     } finally {
       setLoading(false)
     }
   }, [page, search, orderStatusTab])
 
   // Fetch purchase returns
+  const [purchaseReturnsError, setPurchaseReturnsError] = useState('')
   const fetchPurchaseReturns = useCallback(async () => {
+    setPurchaseReturnsError('')
     setReturnsLoading(true)
     try {
       const params = {
@@ -123,7 +128,7 @@ export default function PurchasesPage() {
       setReturnsList(res.data?.data || [])
       setReturnsMeta(res.data?.meta || { page: 1, total_pages: 1, total: 0 })
     } catch {
-      toast.error('Failed to load purchase returns')
+      setPurchaseReturnsError('Couldn’t load purchase returns. Check the connection and try again.')
     } finally {
       setReturnsLoading(false)
     }
@@ -219,7 +224,7 @@ export default function PurchasesPage() {
     }
     const c = parseFloat(curCost)
     if (isNaN(c) || c < 0) {
-      toast.error('Cost price must be non-negative')
+      toast.error('Enter a cost of zero or more.')
       return
     }
 
@@ -290,7 +295,7 @@ export default function PurchasesPage() {
       setCreateModalOpen(false)
       fetchPurchases()
     } catch (err) {
-      toast.error(err.response?.data?.error?.message || 'Failed to create purchase order')
+      toast.error(staffMessage(err, 'Could not create purchase order'))
     } finally {
       setIsSubmitting(false)
     }
@@ -300,13 +305,13 @@ export default function PurchasesPage() {
     setReceivingId(purchaseId)
     try {
       await purchasesService.receive(purchaseId)
-      toast.success('Goods received! Inventory stock has been restocked.')
+      toast.success('Goods received and added to stock.')
       fetchPurchases()
       if (selectedPurchase?.id === purchaseId) {
         openViewDetails(purchaseId)
       }
     } catch (err) {
-      toast.error(err.response?.data?.error?.message || 'Failed to receive goods')
+      toast.error(staffMessage(err, 'Could not receive goods'))
     } finally {
       setReceivingId(null)
     }
@@ -361,7 +366,7 @@ export default function PurchasesPage() {
       })
       setReturnItemsState(items)
     } catch (err) {
-      toast.error(err.response?.data?.error?.message || 'Failed to check purchase return eligibility')
+      toast.error(staffMessage(err, 'Could not check purchase return eligibility'))
       setReturnPurchaseTarget(null)
     } finally {
       setEligibilityLoading(false)
@@ -385,7 +390,7 @@ export default function PurchasesPage() {
 
   async function handleSubmitPurchaseReturn() {
     if (totalReturnUnits <= 0) {
-      toast.error('Please specify a return quantity greater than zero for at least one item')
+      toast.error('Enter how many of at least one item you’re sending back.')
       return
     }
     if (!returnReason.trim()) {
@@ -416,7 +421,7 @@ export default function PurchasesPage() {
       fetchPurchases()
       if (activeTab === 'RETURNS') fetchPurchaseReturns()
     } catch (err) {
-      toast.error(err?.response?.data?.error?.message || 'Failed to process purchase return')
+      toast.error(staffMessage(err, 'Could not process purchase return'))
     } finally {
       setIsSubmittingReturn(false)
     }
@@ -742,7 +747,7 @@ export default function PurchasesPage() {
               data={purchases}
               isLoading={loading}
               onRowClick={(row) => openViewDetails(row.id)}
-              emptyMessage="No purchase orders found."
+              error={purchasesError} onRetry={fetchPurchases} emptyMessage="No purchase orders found."
             />
           </GlassCard>
         ) : (
@@ -752,7 +757,7 @@ export default function PurchasesPage() {
               data={returnsList}
               isLoading={returnsLoading}
               onRowClick={(row) => setSelectedReturnDetails(row)}
-              emptyMessage="No purchase returns recorded."
+              error={purchaseReturnsError} onRetry={fetchPurchaseReturns} emptyMessage="No purchase returns recorded."
             />
           </GlassCard>
         )}
@@ -1545,7 +1550,7 @@ export default function PurchasesPage() {
                         })
                         fetchPurchaseReturns()
                       } catch (err) {
-                        toast.error(err?.response?.data?.error?.message || err?.response?.data?.message || 'Failed to update settlement status')
+                        toast.error(staffMessage(err, 'Could not update settlement status'))
                       } finally {
                         setSettlingReturn(false)
                       }

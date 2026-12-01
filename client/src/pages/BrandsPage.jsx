@@ -1,3 +1,4 @@
+import { staffMessage } from '../utils/staffMessage'
 import { useState, useEffect, useCallback } from 'react'
 import toast from 'react-hot-toast'
 import { DashboardLayout } from '../layouts/DashboardLayout'
@@ -27,7 +28,9 @@ export default function BrandsPage() {
   const [deleteTarget, setDeleteTarget] = useState(null)
   const [isDeleting, setIsDeleting] = useState(false)
 
+  const [brandsError, setBrandsError] = useState('')
   const fetchBrands = useCallback(async () => {
+    setBrandsError('')
     setLoading(true)
     try {
       const res = await brandsService.list({
@@ -44,7 +47,7 @@ export default function BrandsPage() {
         setMeta({ page: 1, total_pages: 1, total: all.length })
       }
     } catch {
-      toast.error('Failed to load brands')
+      setBrandsError('Couldn’t load brands. Check the connection and try again.')
     } finally {
       setLoading(false)
     }
@@ -97,7 +100,7 @@ export default function BrandsPage() {
       setModalOpen(false)
       fetchBrands()
     } catch (err) {
-      const msg = err.response?.data?.error?.message || err.message || 'Failed to save brand'
+      const msg = staffMessage(err, 'Could not save brand')
       setFormError(msg)
     } finally {
       setIsSubmitting(false)
@@ -116,7 +119,7 @@ export default function BrandsPage() {
       setDeleteTarget(null)
       fetchBrands()
     } catch (err) {
-      toast.error(err.response?.data?.error?.message || 'Failed to delete brand')
+      toast.error(staffMessage(err, 'Could not delete brand'))
     } finally {
       setIsDeleting(false)
     }
@@ -220,7 +223,7 @@ export default function BrandsPage() {
           columns={columns}
           data={brands}
           isLoading={loading}
-          emptyMessage="No brands found."
+          error={brandsError} onRetry={fetchBrands} emptyMessage="No brands found."
         />
 
         {meta.total_pages > 1 && (

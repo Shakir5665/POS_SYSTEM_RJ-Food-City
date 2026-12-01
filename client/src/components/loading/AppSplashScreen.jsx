@@ -45,10 +45,10 @@ export default function AppSplashScreen({
         ) : isSlow ? (
           <div className="nextill-splash-message">
             <h2>Taking longer than expected</h2>
-            <p>We&apos;re still checking your session. Please check your internet connection if this continues.</p>
+            <p>We&apos;re still checking your sign-in. Please check your internet connection if this continues.</p>
           </div>
         ) : (
-          <p className="nextill-splash-status">Verifying your session...</p>
+          <p className="nextill-splash-status">Checking your sign-in…</p>
         )}
 
         {(hasError || isSlow) && (
