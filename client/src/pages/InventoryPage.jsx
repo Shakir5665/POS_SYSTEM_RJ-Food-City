@@ -1,21 +1,21 @@
 import { staffMessage } from '../utils/staffMessage'
-import { useState, useEffect, useCallback, useRef } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import { DashboardLayout } from '../layouts/DashboardLayout'
-import { RefreshPageButton } from '../components/RefreshPageButton'
 import { Button } from '../components/Button'
 import { Input } from '../components/Input'
 import { Table } from '../components/Table'
 import { Pagination } from '../components/Pagination'
 import { Badge } from '../components/Badge'
 import { Modal } from '../components/Modal'
+import { PageHeader } from '../components/PageHeader'
+import { MetricCard } from '../components/MetricCard'
+import { GlassCard } from '../components/GlassCard'
 import { inventoryService } from '../services/inventory'
 import { stockAdjustmentService } from '../services/stockAdjustment'
-import { productsService } from '../services/products'
 import { formatCurrency } from '../utils/formatCurrency'
 import { formatQuantityWithUnit, getUnitCategory } from '../utils/uom'
-import { useAuth } from '../hooks/useAuth'
 
 const TABS = [
   { key: 'all', label: 'All Products' },
@@ -32,9 +32,6 @@ function StockStatusBadge({ quantity, threshold }) {
 }
 
 export default function InventoryPage() {
-  const { user } = useAuth()
-  const isAdminOrManager = ['ADMIN', 'MANAGER', 'SUPERADMIN'].includes(user?.role)
-
   // Top-level mode: 'balances' | 'adjustments'
   const [viewMode, setViewMode] = useState('balances')
 
@@ -59,9 +56,6 @@ export default function InventoryPage() {
   const [adjustErrors, setAdjustErrors] = useState({})
   const [isAdjusting, setIsAdjusting] = useState(false)
 
-  // -------------------------------------------------------------
-  // Multi-Item Transactional Stock Adjustments State (Phase 3B)
-  // -------------------------------------------------------------
   const [adjustments, setAdjustments] = useState([])
   const [loadingAdjustments, setLoadingAdjustments] = useState(false)
   const [adjMeta, setAdjMeta] = useState({ page: 1, total_pages: 1, total: 0 })
@@ -70,18 +64,6 @@ export default function InventoryPage() {
   const [adjLegacyFilter, setAdjLegacyFilter] = useState('all')
   const [adjStartDate, setAdjStartDate] = useState('')
   const [adjEndDate, setAdjEndDate] = useState('')
-
-  // Multi-Item Adjustment Creation Modal
-  const [isNewAdjOpen, setIsNewAdjOpen] = useState(false)
-  const [isConfirmOpen, setIsConfirmOpen] = useState(false)
-  const [allProductsList, setAllProductsList] = useState([])
-  const [adjItems, setAdjItems] = useState([])
-  const [productSearches, setProductSearches] = useState({})
-  const [openProductSearch, setOpenProductSearch] = useState(null)
-  const [activeProductSuggestion, setActiveProductSuggestion] = useState(0)
-  const productSearchRefs = useRef({})
-  const quantityChangeRefs = useRef({})
-  const [creatingAdjustment, setCreatingAdjustment] = useState(false)
 
   // Adjustment Details Modal
   const [selectedAdjustment, setSelectedAdjustment] = useState(null)
@@ -183,163 +165,6 @@ export default function InventoryPage() {
       fetchAdjustments()
     }
   }, [viewMode, fetchAdjustments])
-
-  // Load active products for adjustment selector
-  async function openNewAdjustmentModal() {
-    try {
-      if (allProductsList.length === 0) {
-        const res = await productsService.list({ per_page: 200, is_active: true })
-        setAllProductsList(res.data?.data || [])
-      }
-      setAdjItems([])
-      setIsNewAdjOpen(true)
-    } catch {
-      toast.error('Failed to load products for adjustment')
-    }
-  }
-
-  function handleAddItem() {
-    const newIndex = adjItems.length
-    setAdjItems((prev) => [
-      ...prev,
-      {
-        product_id: '',
-        product: null,
-        quantity_change: '',
-        unit: 'pcs',
-        notes: '',
-      },
-    ])
-    setProductSearches((prev) => ({ ...prev, [newIndex]: '' }))
-    setOpenProductSearch(newIndex)
-    setActiveProductSuggestion(0)
-    requestAnimationFrame(() => productSearchRefs.current[newIndex]?.focus())
-  }
-
-  function handleRemoveItem(index) {
-    setAdjItems((prev) => prev.filter((_, idx) => idx !== index))
-    setProductSearches((prev) => {
-      const next = {}
-      Object.entries(prev).forEach(([key, value]) => {
-        const oldIndex = Number(key)
-        if (oldIndex < index) next[oldIndex] = value
-        else if (oldIndex > index) next[oldIndex - 1] = value
-      })
-      return next
-    })
-    setOpenProductSearch((current) => current === index ? null : current > index ? current - 1 : current)
-  }
-
-  function handleItemProductChange(index, productId) {
-    const prod = allProductsList.find((p) => p.id === productId)
-    setAdjItems((prev) => {
-      const next = [...prev]
-      next[index] = {
-        ...next[index],
-        product_id: productId,
-        product: prod,
-        unit: prod?.base_unit || 'pcs',
-      }
-      return next
-    })
-    setProductSearches((prev) => ({ ...prev, [index]: '' }))
-    setOpenProductSearch(null)
-    if (prod) requestAnimationFrame(() => quantityChangeRefs.current[index]?.focus())
-  }
-
-  function getProductSuggestions(index) {
-    const query = (productSearches[index] || '').trim().toLocaleLowerCase()
-    if (!query) return []
-    const tokens = query.split(/\s+/).filter(Boolean)
-    return allProductsList.map((product) => {
-      const fields = [product.name, product.sku, product.barcode, product.category?.name].filter(Boolean).map((value) => String(value).toLocaleLowerCase())
-      if (!tokens.every((token) => fields.join(' ').includes(token))) return null
-      const score = fields.reduce((total, field, fieldIndex) => {
-        const position = field.indexOf(query)
-        if (position === 0) return total + (fieldIndex === 0 ? 100 : 80)
-        if (position > 0) return total + (fieldIndex === 0 ? 60 : 50) - position
-        return total + tokens.reduce((sum, token) => sum + (field.startsWith(token) ? 12 : 0), 0)
-      }, 0)
-      return { product, score }
-    }).filter(Boolean).sort((a, b) => b.score - a.score || a.product.name.localeCompare(b.product.name)).slice(0, 5).map(({ product }) => product)
-  }
-
-  function handleItemChange(index, field, value) {
-    setAdjItems((prev) => {
-      const next = [...prev]
-      next[index] = { ...next[index], [field]: value }
-      return next
-    })
-  }
-
-  function validateNewAdjustment() {
-    if (adjItems.length === 0) {
-      toast.error('Please add at least one product to adjust')
-      return false
-    }
-
-    for (let i = 0; i < adjItems.length; i++) {
-      const it = adjItems[i]
-      if (!it.product_id) {
-        toast.error(`Please select a product for line #${i + 1}`)
-        return false
-      }
-      const qty = parseFloat(it.quantity_change)
-      if (isNaN(qty) || qty === 0) {
-        toast.error(`Quantity change for "${it.product?.name || `line #${i + 1}`}" must be a non-zero number`)
-        return false
-      }
-
-      // Negative stock check
-      if (qty < 0 && it.product) {
-        const cur = Number(it.product.quantity || 0)
-        if (cur + qty < 0) {
-          toast.error(
-            `Negative stock not permitted: "${it.product.name}" has ${cur} in stock. Cannot deduct ${Math.abs(qty)}.`
-          )
-          return false
-        }
-      }
-    }
-
-    return true
-  }
-
-  function proceedToConfirm() {
-    if (!validateNewAdjustment()) return
-    setIsConfirmOpen(true)
-  }
-
-  async function handleSubmitAdjustment() {
-    setCreatingAdjustment(true)
-    try {
-      const idempotencyKey = `ADJ-${Date.now()}-${Math.random().toString(36).substring(2, 8).toUpperCase()}`
-
-      const payload = {
-        reason: 'Manual Stock Adjustment',
-        idempotency_key: idempotencyKey,
-        items: adjItems.map((it) => ({
-          product_id: it.product_id,
-          quantity_change: parseFloat(it.quantity_change),
-          unit: it.unit,
-          notes: it.notes || undefined,
-        })),
-      }
-
-      const res = await stockAdjustmentService.create(payload)
-      const adjNum = res.data?.data?.adjustment_number || 'Completed'
-      toast.success(`Stock adjustment ${adjNum} applied successfully!`)
-
-      setIsConfirmOpen(false)
-      setIsNewAdjOpen(false)
-      fetchAdjustments()
-      fetchProducts()
-    } catch (err) {
-      toast.error(staffMessage(err, 'Could not submit stock adjustment'))
-    } finally {
-      setCreatingAdjustment(false)
-    }
-  }
 
   function openAdjustModal(product) {
     setAdjustTarget(product)
@@ -473,25 +298,19 @@ export default function InventoryPage() {
   return (
     <DashboardLayout>
       <div className="space-y-6">
-        {/* Top Header & Mode Toggle */}
-        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-          <div>
-            <h1 className="text-2xl font-bold tracking-tight text-slate-900">Inventory Management</h1>
-            <p className="text-xs font-medium text-slate-500 mt-1">
-              Track inventory levels and record stock adjustments
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-3">
-            <RefreshPageButton />
-            <div className="bg-slate-100/80 p-1 rounded-2xl flex border border-slate-200/80 shadow-2xs">
+        {/* Page Header & View Toggle */}
+        <PageHeader
+          title="Inventory Management"
+          subtitle="Track inventory levels and record stock adjustments."
+          actions={
+            <div className="flex w-fit gap-1.5 rounded-2xl border border-white/80 bg-white/70 p-1 shadow-glass-sm backdrop-blur-md">
               <button
                 type="button"
                 onClick={() => setViewMode('balances')}
-                className={`px-4 py-2 text-xs font-bold rounded-xl transition-all ${
+                className={`whitespace-nowrap rounded-xl px-4 py-2 text-sm font-semibold transition-all duration-150 ${
                   viewMode === 'balances'
-                    ? 'bg-white text-slate-900 shadow-2xs'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-gradient-to-r from-primary-600 to-indigo-600 text-white shadow-primary-glow font-bold'
+                    : 'text-slate-600 hover:bg-white/50 hover:text-slate-900'
                 }`}
               >
                 Stock Balances
@@ -499,53 +318,55 @@ export default function InventoryPage() {
               <button
                 type="button"
                 onClick={() => setViewMode('adjustments')}
-                className={`px-4 py-2 text-xs font-bold rounded-xl transition-all ${
+                className={`whitespace-nowrap rounded-xl px-4 py-2 text-sm font-semibold transition-all duration-150 ${
                   viewMode === 'adjustments'
-                    ? 'bg-white text-slate-900 shadow-2xs'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-gradient-to-r from-primary-600 to-indigo-600 text-white shadow-primary-glow font-bold'
+                    : 'text-slate-600 hover:bg-white/50 hover:text-slate-900'
                 }`}
               >
                 Stock Adjustments
               </button>
             </div>
-            {viewMode === 'balances' && isAdminOrManager && (
-              <Button onClick={openNewAdjustmentModal} className="flex items-center gap-2">
-                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M12 4v16m8-8H4" />
-                </svg>
-                New Adjustment
-              </Button>
-            )}
-          </div>
-        </div>
+          }
+        />
 
         {/* ======================================================== */}
         {/* MODE 1: STOCK BALANCES VIEW */}
         {/* ======================================================== */}
         {viewMode === 'balances' && (
-          <div className="space-y-5">
+          <div className="space-y-6">
             {/* Stat Cards */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <div className="bg-white/80 backdrop-blur-md rounded-2xl border border-white/90 p-4 shadow-glass-sm">
-                <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Total Products</p>
-                <p className="text-2xl font-bold tracking-tight text-slate-900 mt-1">{stats.total}</p>
-                <p className="text-[11px] text-slate-400 mt-0.5">Catalog items tracked</p>
-              </div>
-              <div className="bg-amber-50/80 backdrop-blur-md rounded-2xl border border-amber-200/80 p-4 shadow-2xs">
-                <p className="text-xs font-semibold text-amber-700 uppercase tracking-wider">Low Stock</p>
-                <p className="text-2xl font-bold tracking-tight text-amber-700 mt-1">{stats.low}</p>
-                <p className="text-[11px] text-amber-600/80 mt-0.5">Below threshold</p>
-              </div>
-              <div className="bg-rose-50/80 backdrop-blur-md rounded-2xl border border-rose-200/80 p-4 shadow-2xs">
-                <p className="text-xs font-semibold text-rose-700 uppercase tracking-wider">Out of Stock</p>
-                <p className="text-2xl font-bold tracking-tight text-rose-700 mt-1">{stats.out}</p>
-                <p className="text-[11px] text-rose-600/80 mt-0.5">Zero quantity</p>
-              </div>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <MetricCard
+                size="compact"
+                title="Total Products"
+                value={stats.total}
+                subtitle="Catalog items tracked"
+                color="blue"
+                icon={<svg className="h-4 w-4 sm:h-4.5 sm:w-4.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M20 7.5v9a2 2 0 01-1 1.73l-6 3.46a2 2 0 01-2 0l-6-3.46A2 2 0 014 16.5v-9a2 2 0 011-1.73l6-3.46a2 2 0 012 0l6 3.46a2 2 0 011 1.73zM4.3 6.9L12 11.4l7.7-4.5M12 20.8v-9.4" /></svg>}
+              />
+              <MetricCard
+                size="compact"
+                title="Low Stock"
+                value={stats.low}
+                subtitle="Products at or below threshold"
+                color="amber"
+                icon={<svg className="h-4 w-4 sm:h-4.5 sm:w-4.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M12 9v3m0 4h.01M10.3 3.9L1.8 18.6A1.6 1.6 0 003.2 21h17.6a1.6 1.6 0 001.4-2.4L13.7 3.9a1.9 1.9 0 00-3.4 0z" /></svg>}
+              />
+              <MetricCard
+                size="compact"
+                title="Out of Stock"
+                value={stats.out}
+                subtitle="Products with zero quantity"
+                color="red"
+                icon={<svg className="h-4 w-4 sm:h-4.5 sm:w-4.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M12 9v3m0 4h.01M12 3a9 9 0 100 18 9 9 0 000-18z" /></svg>}
+              />
             </div>
 
             {/* Controls: Tabs & Live Search */}
-            <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-              <div className="flex gap-1 bg-white/80 backdrop-blur-md p-1 rounded-2xl border border-slate-200/80 shadow-2xs w-fit">
+            <GlassCard className="p-4">
+            <div className="flex flex-col items-stretch justify-between gap-3 lg:flex-row lg:items-center">
+              <div className="flex w-fit gap-1.5 rounded-2xl border border-white/80 bg-white/70 p-1 shadow-glass-sm backdrop-blur-md">
                 {TABS.map((tab) => (
                   <button
                     key={tab.key}
@@ -553,10 +374,10 @@ export default function InventoryPage() {
                       setActiveTab(tab.key)
                       setPage(1)
                     }}
-                    className={`px-3.5 py-1.5 text-xs font-bold rounded-xl transition-all ${
+                    className={`rounded-xl px-3.5 py-2 text-sm font-semibold transition-all duration-150 ${
                       activeTab === tab.key
-                        ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900'
+                        ? 'bg-gradient-to-r from-primary-600 to-indigo-600 text-white shadow-primary-glow font-bold'
+                        : 'text-slate-600 hover:bg-white/50 hover:text-slate-900'
                     }`}
                   >
                     {tab.label}
@@ -575,13 +396,13 @@ export default function InventoryPage() {
               </div>
 
               {/* Search Bar */}
-              <div className="relative w-full sm:w-80">
-                <input
-                  type="text"
+              <div className="relative w-full lg:w-80">
+                <Input
+                  type="search"
                   placeholder="Search by name, SKU, or barcode..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  className="block w-full pl-9 pr-4 py-2 text-sm bg-white/90 border border-slate-200/90 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-600 transition-all placeholder:text-slate-400"
+                  className="pl-9"
                 />
                 <svg
                   className="w-4 h-4 text-slate-400 absolute left-3 top-2.5"
@@ -593,6 +414,7 @@ export default function InventoryPage() {
                 </svg>
               </div>
             </div>
+            </GlassCard>
 
             {/* Balances Table */}
             <Table
@@ -628,30 +450,28 @@ export default function InventoryPage() {
         {viewMode === 'adjustments' && (
           <div className="space-y-5">
             {/* Filter Bar */}
-            <div className="bg-white/80 backdrop-blur-md p-4 rounded-2xl border border-white/90 shadow-glass-sm grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-              <div>
-                <label className="block text-[11px] font-semibold text-slate-500 uppercase mb-1">Search</label>
-                <input
-                  type="text"
+            <GlassCard className="grid grid-cols-1 gap-3 p-4 sm:grid-cols-2 2xl:grid-cols-4">
+              <Input
+                  label="Search"
+                  type="search"
                   placeholder="Adjustment # or reason..."
                   value={adjSearch}
                   onChange={(e) => {
                     setAdjSearch(e.target.value)
                     setAdjPage(1)
                   }}
-                  className="w-full text-xs border border-slate-200/90 rounded-xl px-3 py-2 bg-white/90 focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-600"
-                />
-              </div>
+              />
 
               <div>
-                <label className="block text-[11px] font-semibold text-slate-500 uppercase mb-1">Source</label>
+                <label htmlFor="adjustment-source" className="mb-1.5 block text-xs font-semibold tracking-wide text-slate-700">Source</label>
                 <select
+                  id="adjustment-source"
                   value={adjLegacyFilter}
                   onChange={(e) => {
                     setAdjLegacyFilter(e.target.value)
                     setAdjPage(1)
                   }}
-                  className="w-full text-xs border border-slate-200/90 rounded-xl px-3 py-2 bg-white/90 focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-600"
+                  className="block w-full rounded-xl border border-slate-200/90 bg-white/90 px-3.5 py-2 text-sm text-slate-900 transition-all focus:border-primary-600 focus:outline-none focus:ring-2 focus:ring-primary-500/20"
                 >
                   <option value="all">All Adjustments</option>
                   <option value="live">Live Adjustments Only</option>
@@ -660,34 +480,32 @@ export default function InventoryPage() {
               </div>
 
               <div>
-                <label className="block text-[11px] font-semibold text-slate-500 uppercase mb-1">Start Date</label>
-                <input
+                <Input
+                  label="Start Date"
                   type="date"
                   value={adjStartDate}
                   onChange={(e) => {
                     setAdjStartDate(e.target.value)
                     setAdjPage(1)
                   }}
-                  className="w-full text-xs border border-slate-200/90 rounded-xl px-3 py-2 bg-white/90"
                 />
               </div>
 
               <div>
-                <label className="block text-[11px] font-semibold text-slate-500 uppercase mb-1">End Date</label>
-                <input
+                <Input
+                  label="End Date"
                   type="date"
                   value={adjEndDate}
                   onChange={(e) => {
                     setAdjEndDate(e.target.value)
                     setAdjPage(1)
                   }}
-                  className="w-full text-xs border border-slate-200/90 rounded-xl px-3 py-2 bg-white/90"
                 />
               </div>
-            </div>
+            </GlassCard>
 
             {/* Adjustments Table */}
-            <div className="overflow-x-auto rounded-2xl border border-slate-200/80 bg-white/85 backdrop-blur-md shadow-2xs">
+            <div className="overflow-x-auto rounded-2xl border border-slate-200/80 bg-white/85 shadow-glass-sm backdrop-blur-xl">
               {adjustmentError ? <p role="alert">{adjustmentError} <button className="underline" onClick={fetchAdjustments}>Try again</button></p> : loadingAdjustments ? (
                 <div className="p-12 text-center text-slate-500">
                   <svg className="animate-spin h-8 w-8 text-primary-600 mx-auto mb-3" fill="none" viewBox="0 0 24 24">
@@ -702,40 +520,40 @@ export default function InventoryPage() {
                   <p className="text-xs text-slate-400 mt-1">Adjust stock using the &quot;Adjust Stock&quot; button on the Stock Balances tab</p>
                 </div>
               ) : (
-                <table className="min-w-full divide-y divide-slate-100 text-xs">
-                  <thead className="bg-slate-50/80">
+                <table className="min-w-full divide-y divide-slate-100/90 text-sm">
+                  <thead className="bg-gradient-to-r from-slate-50/95 to-indigo-50/40">
                     <tr>
-                      <th className="px-6 py-3.5 text-left font-semibold text-slate-500 uppercase tracking-wider">Adjustment #</th>
-                      <th className="px-6 py-3.5 text-left font-semibold text-slate-500 uppercase tracking-wider">Date</th>
-                      <th className="px-6 py-3.5 text-left font-semibold text-slate-500 uppercase tracking-wider">Reason</th>
-                      <th className="px-6 py-3.5 text-center font-semibold text-slate-500 uppercase tracking-wider">Items</th>
-                      <th className="px-6 py-3.5 text-center font-semibold text-slate-500 uppercase tracking-wider">Type</th>
-                      <th className="px-6 py-3.5 text-right font-semibold text-slate-500 uppercase tracking-wider">Actions</th>
+                      <th className="whitespace-nowrap px-5 py-4 text-left text-[11px] font-bold uppercase tracking-[0.08em] text-slate-500">Adjustment #</th>
+                      <th className="whitespace-nowrap px-5 py-4 text-left text-[11px] font-bold uppercase tracking-[0.08em] text-slate-500">Date</th>
+                      <th className="whitespace-nowrap px-5 py-4 text-left text-[11px] font-bold uppercase tracking-[0.08em] text-slate-500">Reason</th>
+                      <th className="whitespace-nowrap px-5 py-4 text-center text-[11px] font-bold uppercase tracking-[0.08em] text-slate-500">Items</th>
+                      <th className="whitespace-nowrap px-5 py-4 text-center text-[11px] font-bold uppercase tracking-[0.08em] text-slate-500">Type</th>
+                      <th className="whitespace-nowrap px-5 py-4 text-right text-[11px] font-bold uppercase tracking-[0.08em] text-slate-500">Actions</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100/90 bg-white/60">
+                  <tbody className="divide-y divide-slate-100/80 bg-white/60">
                     {adjustments.map((adj) => (
                       <tr key={adj.id} className="hover:bg-indigo-50/30 transition-colors">
-                        <td className="px-6 py-4 font-mono font-bold text-primary-600">
+                        <td className="whitespace-nowrap px-5 py-4 font-mono text-sm font-bold text-primary-600">
                           {adj.adjustment_number || 'N/A'}
                         </td>
-                        <td className="px-6 py-4 text-slate-600 font-medium">
+                        <td className="whitespace-nowrap px-5 py-4 text-sm font-medium text-slate-600">
                           {new Date(adj.adjustment_date).toLocaleDateString()}
                         </td>
-                        <td className="px-6 py-4 font-bold text-slate-900">
+                        <td className="px-5 py-4 text-sm font-semibold text-slate-900">
                           {adj.reason || 'General Adjustment'}
                         </td>
-                        <td className="px-6 py-4 text-center font-bold text-slate-700">
+                        <td className="whitespace-nowrap px-5 py-4 text-center text-sm font-bold text-slate-700">
                           {adj.items?.length || 0}
                         </td>
-                        <td className="px-6 py-4 text-center">
+                        <td className="whitespace-nowrap px-5 py-4 text-center">
                           {adj.is_legacy_import ? (
                             <Badge variant="warning">Legacy Import</Badge>
                           ) : (
                             <Badge variant="success">Live Adjustment</Badge>
                           )}
                         </td>
-                        <td className="px-6 py-4 text-right">
+                        <td className="whitespace-nowrap px-5 py-4 text-right">
                           <Button
                             size="sm"
                             variant="ghost"
@@ -850,235 +668,6 @@ export default function InventoryPage() {
               </div>
             </div>
           )}
-        </Modal>
-
-        {/* Modal: Multi-Item Adjustment Creation */}
-        <Modal
-          isOpen={isNewAdjOpen}
-          onClose={() => setIsNewAdjOpen(false)}
-          title="New Stock Adjustment"
-          size="full"
-        >
-          <div className="space-y-5">
-            {/* Items list */}
-            <div>
-              <div className="mb-4 flex flex-col gap-3 border-b border-slate-100 pb-4 sm:flex-row sm:items-center sm:justify-between">
-                <div>
-                  <div className="flex items-center gap-2.5">
-                    <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-50 text-indigo-700 ring-1 ring-indigo-100">
-                      <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden="true">
-                        <path strokeLinecap="round" strokeLinejoin="round" d="M4 7h16M4 12h16M4 17h10" />
-                      </svg>
-                    </span>
-                    <div>
-                      <h4 className="text-sm font-bold text-slate-900">Items to adjust <span className="ml-1 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600">{adjItems.length}</span></h4>
-                      <p className="mt-0.5 text-xs text-slate-500">Choose products and enter how stock should change.</p>
-                    </div>
-                  </div>
-                </div>
-                <Button size="md" variant="primary" onClick={handleAddItem} className="min-h-11 w-full px-5 text-sm font-bold shadow-md shadow-primary-900/15 sm:w-auto">
-                  <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden="true">
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M12 5v14m7-7H5" />
-                  </svg>
-                  Add Product
-                </Button>
-              </div>
-
-              {adjItems.length === 0 ? (
-                <div className="rounded-2xl border border-dashed border-slate-300 bg-gradient-to-b from-slate-50 to-white px-5 py-10 text-center">
-                  <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-white text-slate-400 shadow-sm ring-1 ring-slate-200">
-                    <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.7} aria-hidden="true">
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M20 7.5v9a2 2 0 01-1 1.73l-6 3.46a2 2 0 01-2 0l-6-3.46A2 2 0 014 16.5v-9a2 2 0 011-1.73l6-3.46a2 2 0 012 0l6 3.46a2 2 0 011 1.73zM4.3 6.9L12 11.4l7.7-4.5M12 20.8v-9.4" />
-                    </svg>
-                  </span>
-                  <p className="mt-3 text-sm font-semibold text-slate-800">No products added yet</p>
-                  <p className="mx-auto mt-1 max-w-sm text-xs leading-5 text-slate-500">Add a product to record a stock increase or decrease. You can include several products in one adjustment.</p>
-                </div>
-              ) : (
-                <div className="space-y-3.5">
-                  {adjItems.map((item, idx) => {
-                    const currentStock = item.product ? Number(item.product.quantity || 0) : 0
-                    const change = parseFloat(item.quantity_change) || 0
-                    const newStock = currentStock + change
-                    const isNegative = change < 0 && newStock < 0
-
-                    return (
-                      <div key={idx} className="grid grid-cols-2 gap-3 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm shadow-slate-900/[0.03] transition-colors hover:border-slate-300 md:grid-cols-12 md:gap-4 md:p-4">
-                        <div className="col-span-2 flex items-center justify-between border-b border-slate-100 pb-2 md:col-span-12">
-                          <div className="flex items-center gap-2">
-                            <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-indigo-50 text-[11px] font-bold text-indigo-700">{idx + 1}</span>
-                            <span className="text-xs font-semibold text-slate-700">Adjustment item</span>
-                          </div>
-                          <button type="button" onClick={() => handleRemoveItem(idx)} className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-600 transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700 focus:outline-none focus:ring-2 focus:ring-rose-500/20" title="Remove item" aria-label={`Remove product line ${idx + 1}`}>
-                            <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8} aria-hidden="true">
-                              <path strokeLinecap="round" strokeLinejoin="round" d="M6 7h12m-10 0V5h4v2m3 0-.7 12H9.7L9 7m3 3v6m3-6v6" />
-                            </svg>
-                            Remove
-                          </button>
-                        </div>
-                        <div className="relative col-span-2 md:col-span-6">
-                          <label className="mb-1.5 flex items-center gap-2 text-xs font-semibold text-slate-700">
-                            Product
-                          </label>
-                          {item.product ? (
-                            <div className="flex min-h-11 items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-2">
-                              <span className="min-w-0">
-                                <span className="block truncate text-xs font-semibold text-slate-900">{item.product.name}</span>
-                                <span className="block truncate text-[10px] text-slate-500">Current stock: {formatQuantityWithUnit(item.product.quantity, item.product.base_unit)}</span>
-                                <span className="block truncate font-mono text-[10px] text-slate-500">SKU: {item.product.sku || item.product.barcode || '—'}</span>
-                              </span>
-                              <button type="button" onClick={() => { handleItemProductChange(idx, ''); setOpenProductSearch(idx); requestAnimationFrame(() => productSearchRefs.current[idx]?.focus()) }} className="shrink-0 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-primary-700 transition hover:bg-white hover:text-primary-900">Change</button>
-                            </div>
-                          ) : (
-                          <>
-                          <input
-                            ref={(node) => { productSearchRefs.current[idx] = node }}
-                            type="search" autoComplete="off" role="combobox"
-                            aria-expanded={openProductSearch === idx && getProductSuggestions(idx).length > 0}
-                            aria-controls={`adjust-product-options-${idx}`}
-                            aria-activedescendant={openProductSearch === idx ? `adjust-product-option-${idx}-${activeProductSuggestion}` : undefined}
-                            placeholder="Search by product name, SKU, or barcode..."
-                            value={productSearches[idx] || ''}
-                            onFocus={() => setOpenProductSearch(idx)}
-                            onChange={(e) => { setProductSearches((prev) => ({ ...prev, [idx]: e.target.value })); setOpenProductSearch(idx); setActiveProductSuggestion(0) }}
-                            onKeyDown={(e) => {
-                              const suggestions = getProductSuggestions(idx)
-                              if (e.key === 'ArrowDown' && suggestions.length) { e.preventDefault(); setActiveProductSuggestion((n) => (n + 1) % suggestions.length) }
-                              else if (e.key === 'ArrowUp' && suggestions.length) { e.preventDefault(); setActiveProductSuggestion((n) => (n - 1 + suggestions.length) % suggestions.length) }
-                              else if (e.key === 'Enter' && suggestions.length) { e.preventDefault(); handleItemProductChange(idx, suggestions[activeProductSuggestion]?.id || suggestions[0].id) }
-                              else if (e.key === 'Escape') setOpenProductSearch(null)
-                            }}
-                            className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none transition placeholder:text-slate-400 focus:border-primary-500 focus:ring-4 focus:ring-primary-500/10"
-                          />
-                          {openProductSearch === idx && getProductSuggestions(idx).length > 0 && (
-                            <ul id={`adjust-product-options-${idx}`} role="listbox" className="relative z-10 mt-1 w-full rounded-xl border border-slate-200 bg-white p-1 shadow-lg">
-                              {getProductSuggestions(idx).map((product, suggestionIndex) => (
-                                <li key={product.id} id={`adjust-product-option-${idx}-${suggestionIndex}`} role="option" aria-selected={suggestionIndex === activeProductSuggestion}>
-                                  <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => handleItemProductChange(idx, product.id)} className={`w-full rounded-lg px-2.5 py-2 text-left ${suggestionIndex === activeProductSuggestion ? 'bg-primary-50' : 'hover:bg-slate-50'}`}>
-                            <span className="flex justify-between gap-2"><span className="truncate font-semibold text-slate-800">{product.name}</span><span className="shrink-0 text-xs text-slate-500">{formatQuantityWithUnit(product.quantity, product.base_unit)}</span></span>
-                                    <span className="mt-0.5 block truncate font-mono text-[10px] text-slate-500">SKU: {product.sku || '—'}{product.barcode ? ` · Barcode: ${product.barcode}` : ''}</span>
-                                  </button>
-                                </li>
-                              ))}
-                            </ul>
-                          )}
-                          {openProductSearch === idx && (productSearches[idx] || '').trim() && getProductSuggestions(idx).length === 0 && <p className="mt-1 text-xs text-slate-500">No matching products found.</p>}
-                          </>
-                          )}
-                        </div>
-
-                        <div className="md:col-span-3">
-                          <label className="mb-1.5 block text-xs font-semibold text-slate-700">Quantity Change <span className="font-normal text-slate-500">({item.unit})</span></label>
-                          <input
-                            ref={(node) => { quantityChangeRefs.current[idx] = node }}
-                            type="number"
-                            step="any"
-                            placeholder="e.g. +5 or -3"
-                            value={item.quantity_change}
-                            onChange={(e) => handleItemChange(idx, 'quantity_change', e.target.value)}
-                            className={`w-full rounded-xl border px-3 py-2.5 text-sm outline-none transition placeholder:text-slate-400 focus:ring-4 ${
-                              isNegative ? 'border-rose-300 bg-rose-50 text-rose-700 focus:border-rose-400 focus:ring-rose-500/10' : 'border-slate-300 bg-white focus:border-primary-500 focus:ring-primary-500/10'
-                            }`}
-                          />
-                          {isNegative && item.product && (
-                            <p role="alert" className="mt-1.5 flex items-center gap-1.5 text-[11px] font-medium text-rose-700">
-                              <svg className="h-3.5 w-3.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden="true">
-                                <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v3m0 4h.01M10.3 3.9L1.8 18.6A1.6 1.6 0 003.2 21h17.6a1.6 1.6 0 001.4-2.4L13.7 3.9a1.9 1.9 0 00-3.4 0z" />
-                              </svg>
-                              This change would leave stock below zero.
-                            </p>
-                          )}
-                        </div>
-
-                        <div className="md:col-span-3">
-                          <label className="mb-1.5 block text-xs font-semibold text-slate-700">New Stock</label>
-                          <div
-                            className={`flex min-h-[42px] items-center rounded-xl border px-3 py-2 text-sm font-bold ${
-                              isNegative ? 'border-rose-200 bg-rose-50 text-rose-700' : item.product ? 'border-indigo-100 bg-indigo-50/70 text-indigo-900' : 'border-slate-200 bg-slate-50 text-slate-400'
-                            }`}
-                          >
-                            {item.product ? formatQuantityWithUnit(newStock, item.unit) : 'Select a product'}
-                          </div>
-                        </div>
-
-                      </div>
-                    )
-                  })}
-                </div>
-              )}
-            </div>
-
-            <div className={`-mx-6 mt-5 flex justify-end gap-2.5 border-t border-slate-200 bg-white/95 px-6 py-4 backdrop-blur-md ${openProductSearch === null ? 'sticky bottom-[-20px] z-20 -mb-5 shadow-[0_-12px_24px_-22px_rgba(15,23,42,0.5)]' : ''}`}>
-              <Button variant="secondary" onClick={() => setIsNewAdjOpen(false)}>
-                Cancel
-              </Button>
-              <Button onClick={proceedToConfirm}>Review Adjustment</Button>
-            </div>
-          </div>
-        </Modal>
-
-        {/* Modal: Confirmation Dialog Before Final Submission */}
-        <Modal
-          isOpen={isConfirmOpen}
-          onClose={() => setIsConfirmOpen(false)}
-          title="Review Stock Adjustment"
-          size="md"
-        >
-          <div className="space-y-4">
-            <div className="bg-amber-50/90 border border-amber-200/80 p-3.5 rounded-xl text-xs text-amber-900">
-              <p className="font-bold">Review before applying changes</p>
-              <p className="mt-1">
-                Check each current balance, quantity change, and new stock level before saving this stock change.
-              </p>
-            </div>
-
-            <div className="space-y-2 text-xs bg-slate-50 p-4 rounded-xl border border-slate-200/80">
-              <div className="flex justify-between">
-                <span className="text-slate-500">Items to Adjust:</span>
-                <span className="font-bold text-slate-900">{adjItems.length} products</span>
-              </div>
-            </div>
-
-            <div className="border border-slate-200/80 rounded-xl overflow-hidden max-h-48 overflow-y-auto">
-              <table className="min-w-full divide-y divide-slate-100 text-xs">
-                <thead className="bg-slate-100/80">
-                  <tr>
-                    <th className="px-3 py-2 text-left font-semibold text-slate-600">Product</th>
-                    <th className="px-3 py-2 text-right font-semibold text-slate-600">Current Stock</th>
-                    <th className="px-3 py-2 text-right font-semibold text-slate-600">Change</th>
-                    <th className="px-3 py-2 text-right font-semibold text-slate-600">New Stock</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 bg-white">
-                  {adjItems.map((it, idx) => {
-                    const cur = Number(it.product?.quantity || 0)
-                    const ch = parseFloat(it.quantity_change) || 0
-                    return (
-                      <tr key={idx}>
-                        <td className="px-3 py-2 font-bold text-slate-800">{it.product?.name}</td>
-                        <td className="px-3 py-2 text-right text-slate-500">{formatQuantityWithUnit(cur, it.unit)}</td>
-                        <td className="px-3 py-2 text-right font-bold">
-                          <span className={ch > 0 ? 'text-emerald-600' : 'text-rose-600'}>
-                            {ch > 0 ? '+' : ''}{formatQuantityWithUnit(ch, it.unit)}
-                          </span>
-                        </td>
-                        <td className="px-3 py-2 text-right font-bold text-slate-900">{formatQuantityWithUnit(cur + ch, it.unit)}</td>
-                      </tr>
-                    )
-                  })}
-                </tbody>
-              </table>
-            </div>
-
-            <div className="flex justify-end gap-2.5 pt-3 border-t border-slate-100">
-              <Button variant="secondary" onClick={() => setIsConfirmOpen(false)} disabled={creatingAdjustment}>
-                Back to Edit
-              </Button>
-              <Button onClick={handleSubmitAdjustment} isLoading={creatingAdjustment}>
-                Confirm &amp; Commit Adjustment
-              </Button>
-            </div>
-          </div>
         </Modal>
 
         {/* Modal: Single Product Quick Adjust / Restock Modal */}

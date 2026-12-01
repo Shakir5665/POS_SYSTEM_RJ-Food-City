@@ -1,5 +1,5 @@
 import { staffMessage } from '../utils/staffMessage'
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useContext } from 'react'
 import toast from 'react-hot-toast'
 import { DashboardLayout } from '../layouts/DashboardLayout'
 import { Button } from '../components/Button'
@@ -15,6 +15,7 @@ import { SearchableSelect } from '../components/SearchableSelect'
 import { financeService } from '../services/finance'
 import { formatCurrency, formatCompactCurrency } from '../utils/formatCurrency'
 import { subscribeRealtimeEvents } from '../utils/realtime'
+import { AuthContext } from '../context/contexts'
 
 const TABS = [
   { key: 'overview', label: 'Financial Overview' },
@@ -25,6 +26,8 @@ const TABS = [
 const ALL_EXPENSE_CATEGORIES = { id: '', name: 'All Categories' }
 
 export default function FinancePage() {
+  const auth = useContext(AuthContext)
+  const canViewOwnerEquity = ['ADMIN', 'SUPERADMIN'].includes(auth?.user?.role)
   const [activeTab, setActiveTab] = useState('overview')
   const [summary, setSummary] = useState(null)
   const [loading, setLoading] = useState(true)
@@ -163,8 +166,9 @@ export default function FinancePage() {
     if (activeTab === 'overview') fetchSummary()
     if (activeTab === 'expenses') fetchExpenses()
     if (activeTab === 'assets') fetchAssets()
-    if (activeTab === 'equity') fetchEquity()
-  }, [activeTab, fetchSummary, fetchExpenses, fetchAssets, fetchEquity])
+    if (activeTab === 'equity' && canViewOwnerEquity) fetchEquity()
+    if (activeTab === 'equity' && !canViewOwnerEquity) setActiveTab('overview')
+  }, [activeTab, canViewOwnerEquity, fetchSummary, fetchExpenses, fetchAssets, fetchEquity])
 
   useEffect(() => {
     if (activeTab !== 'overview') return undefined
@@ -498,14 +502,22 @@ export default function FinancePage() {
           {TABS.map((tab) => (
             <button
               key={tab.key}
-              onClick={() => setActiveTab(tab.key)}
+              type="button"
+              disabled={tab.key === 'equity' && !canViewOwnerEquity}
+              title={tab.key === 'equity' && !canViewOwnerEquity ? 'Admin access is required to view owner capital and drawings.' : undefined}
+              onClick={() => {
+                if (tab.key !== 'equity' || canViewOwnerEquity) setActiveTab(tab.key)
+              }}
               className={`px-4 py-2 text-sm font-semibold rounded-xl transition-all duration-150 whitespace-nowrap ${
                 activeTab === tab.key
                   ? 'bg-gradient-to-r from-primary-600 to-indigo-600 text-white shadow-primary-glow font-bold'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-white/50'
+                  : tab.key === 'equity' && !canViewOwnerEquity
+                    ? 'cursor-not-allowed text-slate-400'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-white/50'
               }`}
             >
               {tab.label}
+              {tab.key === 'equity' && !canViewOwnerEquity && <span className="ml-1.5 rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-500">Admin only</span>}
             </button>
           ))}
         </div>
