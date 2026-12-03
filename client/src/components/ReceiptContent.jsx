@@ -207,6 +207,10 @@ export function ReceiptContent({ sale, settings = {}, isPrint = false, paperWidt
       {/* Receipt Footer */}
       <div className="border-t border-dashed border-gray-400 mt-3 pt-2 text-center text-xs text-gray-500">
         <p>{settings.receipt_footer || 'Thank you for your business!'}</p>
+        <div className="mt-1 break-inside-avoid">
+          <p>Developed by OpusByte</p>
+          <p>Contact: +94 75 295 8134</p>
+        </div>
       </div>
     </div>
   )
