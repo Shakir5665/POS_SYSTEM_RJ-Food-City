@@ -187,6 +187,8 @@ function getTableSchemaGuide(tableName) {
         ? `Enum field. Allowed values: ${c.enumValues.join(', ')}`
         : c.type === 'DateTime'
         ? 'ISO 8601 string (e.g. 2026-01-01T12:00:00Z) or Excel Date cell.'
+        : tableMeta.modelName === 'Product' && c.columnName === 'price'
+        ? 'Enter the same selling price in price and our_price.'
         : c.type === 'Decimal' || c.type === 'Float'
         ? 'Numeric decimal value.'
         : c.type === 'Boolean'
