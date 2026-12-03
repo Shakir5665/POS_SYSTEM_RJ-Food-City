@@ -1,3 +1,6 @@
+import { SEARCH_DELAY_MS } from '../hooks/useSearchTerm'
+import { useProductSearch } from '../hooks/useProductSearch'
+import { skuMatchRank } from '../utils/productSearch'
 import { staffMessage } from '../utils/staffMessage'
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
@@ -424,11 +427,12 @@ export function InlineCustomerSelector({ customer, customersList = [], onSelect,
   // Background search to discover uncached customers in database without blocking UI
   useEffect(() => {
     if (!isOpen || !query.trim()) return
+    const controller = new AbortController()
     const timeout = setTimeout(async () => {
       try {
-        const res = await customersService.list({ search: query.trim(), per_page: 30 })
+        const res = await customersService.list({ search: query.trim(), per_page: 30 }, controller.signal)
         const serverResults = res.data?.data || []
-        if (serverResults.length > 0) {
+        if (!controller.signal.aborted && serverResults.length > 0) {
           setExtraCustomers((prev) => {
             const map = new Map(prev.map((c) => [c.id, c]))
             serverResults.forEach((c) => map.set(c.id, c))
@@ -438,8 +442,11 @@ export function InlineCustomerSelector({ customer, customersList = [], onSelect,
       } catch {
         // ignore
       }
-    }, 350)
-    return () => clearTimeout(timeout)
+    }, SEARCH_DELAY_MS)
+    return () => {
+      clearTimeout(timeout)
+      controller.abort()
+    }
   }, [isOpen, query])
 
   // Instant in-memory relevance ranking
@@ -931,7 +938,7 @@ export function CartItem({
   function handleQtyKeyDown(e) {
     if ((e.key === 's' || e.key === 'S' || e.code === 'KeyS') && !e.ctrlKey && !e.metaKey && !e.altKey) {
       e.preventDefault()
-      const searchInput = document.querySelector('input[placeholder*="Search by name"]') || document.querySelector('input[placeholder*="Search"]')
+      const searchInput = document.getElementById('pos-product-search')
       if (searchInput) {
         searchInput.focus()
         searchInput.select?.()
@@ -1219,7 +1226,7 @@ export function CartItem({
               onKeyDown={(e) => {
                 if ((e.key === 's' || e.key === 'S' || e.code === 'KeyS') && !e.ctrlKey && !e.metaKey && !e.altKey) {
                   e.preventDefault()
-                  const searchInput = document.querySelector('input[placeholder*="Search by name"]') || document.querySelector('input[placeholder*="Search"]')
+                  const searchInput = document.getElementById('pos-product-search')
                   searchInput?.focus()
                   searchInput?.select?.()
                   return
@@ -1355,6 +1362,7 @@ export default function POSPage() {
   const [dropdownSelectedIndex, setDropdownSelectedIndex] = useState(0)
   const searchDropdownContainerRef = useRef(null)
   const [allProducts, setAllProducts] = useState([])
+  const [catalogTotal, setCatalogTotal] = useState(0)
   const [allCustomers, setAllCustomers] = useState([])
   const [categories, setCategories] = useState([])
   const [selectedCategory, setSelectedCategory] = useState('ALL')
@@ -1391,6 +1399,7 @@ export default function POSPage() {
           customersService.list({ per_page: 100 }).catch(() => ({ data: { data: [] } })),
         ])
         setAllProducts(productsRes.data?.data || [])
+        setCatalogTotal(productsRes.data?.meta?.total || 0)
         setCategories(categoriesRes.data?.data || [])
         setAllCustomers(customersRes.data?.data || [])
       } catch {
@@ -1403,80 +1412,36 @@ export default function POSPage() {
     loadInitialData()
   }, [catalogAttempt])
 
-  // Background search to discover uncached products across all database records
-  useEffect(() => {
-    const q = searchQuery.trim()
-    if (!q) return
+  const searchPending = useProductSearch(searchQuery, setAllProducts)
+  const awaitingCatalog = searchPending && allProducts.length < catalogTotal
 
-    const timeout = setTimeout(async () => {
-      try {
-        const res = await productsService.list({ search: q, per_page: 50, is_active: true })
-        const serverResults = res.data?.data || []
-        if (serverResults.length > 0) {
-          setAllProducts((prev) => {
-            const existingIds = new Set(prev.map((p) => p.id))
-            const newOnes = serverResults.filter((p) => !existingIds.has(p.id))
-            return newOnes.length > 0 ? [...prev, ...newOnes] : prev
-          })
-        }
-      } catch {
-        // silent fallback to local in-memory products
-      }
-    }, 200)
-
-    return () => clearTimeout(timeout)
-  }, [searchQuery])
-
-  // Derived: products filtered by search query and selected category
-  const products = allProducts.filter((p) => {
-    const matchesCategory = selectedCategory === 'ALL' || p.category_id === selectedCategory
-    if (!searchQuery.trim()) return matchesCategory
-    const q = searchQuery.toLowerCase()
-    return matchesCategory && (
-      p.name.toLowerCase().includes(q) ||
-      p.sku.toLowerCase().includes(q) ||
-      (p.barcode && p.barcode.includes(q))
-    )
-  })
-
-  // Derived: ranked product search dropdown results
-  const searchDropdownResults = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase()
-    if (!q) return []
-
-    const scored = []
-    for (const p of allProducts) {
-      if (p.is_active === false) continue
-
-      const name = (p.name || '').toLowerCase()
-      const sku = (p.sku || '').toLowerCase()
-      const barcode = (p.barcode || '').toLowerCase()
-
+  const rankedProducts = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase()
+    if (!query) return allProducts
+    const matches = []
+    for (const product of allProducts) {
+      if (product.is_active === false) continue
+      const skuRank = skuMatchRank(product.sku, query)
+      if (awaitingCatalog && skuRank !== 2) continue
+      const name = (product.name || '').toLowerCase()
+      const barcode = (product.barcode || '').toLowerCase()
       let score = 0
-      if (name === q || sku === q || barcode === q) {
-        score = 100 // Exact match
-      } else if (name.startsWith(q)) {
-        score = 80 // Name starts with query
-      } else if (sku.startsWith(q)) {
-        score = 70 // SKU starts with query
-      } else if (name.includes(q)) {
-        score = 50 // Name contains query
-      } else if (sku.includes(q)) {
-        score = 40 // SKU contains query
-      } else if (barcode.includes(q)) {
-        score = 30 // Barcode contains query
-      }
-
-      if (score > 0) {
-        // Boost if matches currently selected category
-        const categoryBonus = selectedCategory !== 'ALL' && p.category_id === selectedCategory ? 5 : 0
-        scored.push({ product: p, score: score + categoryBonus })
-      }
+      if (name === query || barcode === query) score = 4
+      else if (name.startsWith(query)) score = 3
+      else if (name.includes(query)) score = 2
+      else if (barcode.includes(query)) score = 1
+      if (skuRank || score) matches.push({ product, skuRank, score })
     }
+    return matches.sort((a, b) =>
+      b.skuRank - a.skuRank || b.score - a.score ||
+      Number(b.product.category_id === selectedCategory) - Number(a.product.category_id === selectedCategory) ||
+      a.product.name.localeCompare(b.product.name)
+    ).map(({ product }) => product)
+  }, [allProducts, searchQuery, selectedCategory, awaitingCatalog])
 
-    scored.sort((a, b) => b.score - a.score)
-    return scored.slice(0, 8).map((item) => item.product)
-  }, [allProducts, searchQuery, selectedCategory])
+  const products = useMemo(() => selectedCategory === 'ALL' ? rankedProducts
+    : rankedProducts.filter(p => p.category_id === selectedCategory), [rankedProducts, selectedCategory])
+  const searchDropdownResults = searchQuery.trim() ? rankedProducts.slice(0, 8) : []
 
   async function handleBarcodeSearch(barcode) {
     const code = String(barcode || '').trim()
@@ -1658,47 +1623,18 @@ export default function POSPage() {
       return
     }
 
-    // 1. Exact Barcode match in memory
-    const exactBarcode = allProducts.find((p) => p.barcode && p.barcode.toLowerCase() === q.toLowerCase())
-    if (exactBarcode) {
-      handleAddProduct(exactBarcode)
+    const target = rankedProducts[0]
+    if (target) {
+      handleAddProduct(target)
       setSearchQuery('')
       setSelectedProductIndex(0)
       return
     }
 
-    // 2. Exact SKU match in memory
-    const exactSku = allProducts.find((p) => p.sku && p.sku.toLowerCase() === q.toLowerCase())
-    if (exactSku) {
-      handleAddProduct(exactSku)
-      setSearchQuery('')
-      setSelectedProductIndex(0)
-      return
-    }
-
-    // 3. Exact Name match in memory
-    const exactName = allProducts.find((p) => p.name && p.name.toLowerCase() === q.toLowerCase())
-    if (exactName) {
-      handleAddProduct(exactName)
-      setSearchQuery('')
-      setSelectedProductIndex(0)
-      return
-    }
-
-    // 4. Highlighted or first matching result from filtered products
-    if (products.length > 0) {
-      const target = products[selectedProductIndex] || products[0]
-      if (target) {
-        handleAddProduct(target)
-        setSearchQuery('')
-        setSelectedProductIndex(0)
-        return
-      }
-    }
-
-    // 5. Fallback: Query backend by search term (name/SKU/barcode) or barcode for uncached database products
+    // Fallback: Query backend by search term (name/SKU/barcode) or barcode for uncached database products
     try {
       const searchRes = await productsService.list({ search: q, per_page: 10, is_active: true })
+      if (searchRef.current?.value.trim() !== q) return
       const found = searchRes.data?.data || []
       if (found.length > 0) {
         setAllProducts((prev) => {
@@ -1706,14 +1642,7 @@ export default function POSPage() {
           const newOnes = found.filter((p) => !existingIds.has(p.id))
           return newOnes.length > 0 ? [...prev, ...newOnes] : prev
         })
-        const exactMatch =
-          found.find(
-            (p) =>
-              (p.barcode && p.barcode.toLowerCase() === q.toLowerCase()) ||
-              (p.sku && p.sku.toLowerCase() === q.toLowerCase()) ||
-              (p.name && p.name.toLowerCase() === q.toLowerCase())
-          ) || found[0]
-        handleAddProduct(exactMatch)
+        handleAddProduct(found[0])
         setSearchQuery('')
         setSelectedProductIndex(0)
         return
@@ -1722,7 +1651,7 @@ export default function POSPage() {
       // fallback to barcode query
     }
 
-    // 6. Direct barcode scanner endpoint fallback
+    // Direct barcode scanner endpoint fallback
     await handleBarcodeSearch(q)
   }
 
@@ -1791,6 +1720,7 @@ export default function POSPage() {
       try {
         const productsRes = await productsService.list({ per_page: 100, is_active: true })
         setAllProducts(productsRes.data?.data || [])
+        setCatalogTotal(productsRes.data?.meta?.total || 0)
       } catch (e) {
         console.warn('Failed to refresh products:', e)
       }
@@ -1801,6 +1731,7 @@ export default function POSPage() {
       try {
         const productsRes = await productsService.list({ per_page: 100, is_active: true })
         setAllProducts(productsRes.data?.data || [])
+        setCatalogTotal(productsRes.data?.meta?.total || 0)
       } catch (e) {
         console.warn('Failed to refresh products:', e)
       }
@@ -1871,6 +1802,7 @@ export default function POSPage() {
             </svg>
           </div>
           <input
+            id="pos-product-search"
             ref={searchRef}
             type="text"
             value={searchQuery}
@@ -1981,7 +1913,7 @@ export default function POSPage() {
                 return
               }
             }}
-            placeholder="Search by name, SKU, or scan barcode… (S / F1)"
+            placeholder="Search by SKU, name, or scan barcode… (S / F1)"
             className="w-full pl-10 pr-9 py-2.5 rounded-2xl border border-white/90 bg-white/90 backdrop-blur-md shadow-glass-sm text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all"
           />
           {searchQuery && (
@@ -2150,7 +2082,7 @@ export default function POSPage() {
               <svg className="w-12 h-12 mb-2 text-slate-300" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1}>
                 <path strokeLinecap="round" strokeLinejoin="round" d="M9.172 16.172a4 4 0 015.656 0M9 10h.01M15 10h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
               </svg>
-              <p className="text-sm font-semibold">{searchQuery ? `No products found for "${searchQuery}"` : 'No products in this category'}</p>
+              <p className="text-sm font-semibold">{awaitingCatalog ? 'Searching…' : searchQuery ? `No products found for "${searchQuery}"` : 'No products in this category'}</p>
             </div>
           )}
 

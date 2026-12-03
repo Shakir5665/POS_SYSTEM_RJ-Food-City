@@ -1,3 +1,5 @@
+import { useSearchTerm } from '../hooks/useSearchTerm'
+import { useSearchRequest } from '../hooks/useSearchRequest'
 import { fieldErrors, staffMessage } from '../utils/staffMessage'
 import { useState, useEffect, useCallback } from 'react'
 import toast from 'react-hot-toast'
@@ -24,7 +26,8 @@ const EMPTY_SUPPLIER_FORM = {
 export default function SuppliersPage() {
   const [suppliers, setSuppliers] = useState([])
   const [meta, setMeta] = useState({ page: 1, total_pages: 1, total: 0 })
-  const [search, setSearch] = useState('')
+  const [searchInput, setSearch] = useState('')
+  const search = useSearchTerm(searchInput)
   const [page, setPage] = useState(1)
   const [loading, setLoading] = useState(true)
 
@@ -49,19 +52,23 @@ export default function SuppliersPage() {
   const [statementLoading, setStatementLoading] = useState(false)
 
   const [suppliersError, setSuppliersError] = useState('')
+  const startSuppliersRequest = useSearchRequest()
   const fetchSuppliers = useCallback(async () => {
+    const signal = startSuppliersRequest()
     setSuppliersError('')
     setLoading(true)
     try {
-      const res = await suppliersService.list({ page, search: search.trim() || undefined, per_page: 20 })
+      const res = await suppliersService.list({ page, search: search.trim() || undefined, per_page: 20 }, signal)
+      if (signal.aborted) return
       setSuppliers(res.data?.data || [])
       setMeta(res.data?.meta || { page: 1, total_pages: 1, total: 0 })
     } catch {
+      if (signal.aborted) return
       setSuppliersError('Couldn’t load suppliers. Check the connection and try again.')
     } finally {
-      setLoading(false)
+      if (!signal.aborted) setLoading(false)
     }
-  }, [page, search])
+  }, [startSuppliersRequest, page, search])
 
   useEffect(() => {
     fetchSuppliers()
@@ -267,7 +274,7 @@ export default function SuppliersPage() {
               <Input
                 type="search"
                 placeholder="Search suppliers by name or phone…"
-                value={search}
+                value={searchInput}
                 onChange={(e) => setSearch(e.target.value)}
               />
             </div>

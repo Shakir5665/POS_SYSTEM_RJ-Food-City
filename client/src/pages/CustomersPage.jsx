@@ -1,3 +1,5 @@
+import { useSearchTerm } from '../hooks/useSearchTerm'
+import { useSearchRequest } from '../hooks/useSearchRequest'
 import { fieldErrors, staffMessage } from '../utils/staffMessage'
 import { useState, useEffect, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
@@ -25,7 +27,8 @@ export default function CustomersPage() {
 
   const [customers, setCustomers] = useState([])
   const [meta, setMeta] = useState({ page: 1, total_pages: 1 })
-  const [search, setSearch] = useState('')
+  const [searchInput, setSearch] = useState('')
+  const search = useSearchTerm(searchInput)
   const [page, setPage] = useState(1)
   const [loading, setLoading] = useState(true)
 
@@ -36,19 +39,23 @@ export default function CustomersPage() {
   const [saving, setSaving] = useState(false)
 
   const [customersError, setCustomersError] = useState('')
+  const startCustomersRequest = useSearchRequest()
   const fetchCustomers = useCallback(async () => {
+    const signal = startCustomersRequest()
     setCustomersError('')
     setLoading(true)
     try {
-      const res = await customersService.list({ page, search: search || undefined, per_page: 20 })
+      const res = await customersService.list({ page, search: search || undefined, per_page: 20 }, signal)
+      if (signal.aborted) return
       setCustomers(res.data?.data ?? res.data ?? [])
       setMeta(res.data?.meta ?? { page: 1, total_pages: 1 })
     } catch {
+      if (signal.aborted) return
       setCustomersError('Couldn’t load customers. Check the connection and try again.')
     } finally {
-      setLoading(false)
+      if (!signal.aborted) setLoading(false)
     }
-  }, [page, search])
+  }, [startCustomersRequest, page, search])
 
   useEffect(() => {
     fetchCustomers()
@@ -195,7 +202,7 @@ export default function CustomersPage() {
             <Input
               type="search"
               placeholder="Search by name, phone, or email…"
-              value={search}
+              value={searchInput}
               onChange={(e) => setSearch(e.target.value)}
             />
           </div>

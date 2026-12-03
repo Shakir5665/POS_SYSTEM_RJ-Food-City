@@ -2,7 +2,7 @@ import api from './api'
 
 export const salesService = {
   create: (data) => api.post('/sales', data),
-  list: (params) => api.get('/sales', { params }),
+  list: (params, signal) => api.get('/sales', { params, signal }),
   get: (id) => api.get(`/sales/${id}`),
   update: (id, data) => api.put(`/sales/${id}`, data),
   delete: (id, data) => api.delete(`/sales/${id}`, { data }),

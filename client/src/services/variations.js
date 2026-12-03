@@ -1,7 +1,7 @@
 import api from './api'
 
 export const variationsService = {
-  list: (params) => api.get('/variations', { params }),
+  list: (params, signal) => api.get('/variations', { params, signal }),
   get: (id) => api.get(`/variations/${id}`),
   create: (data) => api.post('/variations', data),
   update: (id, data) => api.put(`/variations/${id}`, data),

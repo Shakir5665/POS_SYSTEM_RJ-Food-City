@@ -1,3 +1,7 @@
+import { useSearchTerm } from '../hooks/useSearchTerm'
+import { useSearchRequest } from '../hooks/useSearchRequest'
+import { useProductSearch } from '../hooks/useProductSearch'
+import { skuMatchRank } from '../utils/productSearch'
 import { staffMessage } from '../utils/staffMessage'
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { useSearchParams } from 'react-router-dom'
@@ -37,7 +41,8 @@ export default function PurchasesPage() {
   }, [searchParams])
 
   // Common filters
-  const [search, setSearch] = useState('')
+  const [searchInput, setSearch] = useState('')
+  const search = useSearchTerm(searchInput)
 
   // Purchases list state
   const [purchases, setPurchases] = useState([])
@@ -60,6 +65,7 @@ export default function PurchasesPage() {
   const [createModalOpen, setCreateModalOpen] = useState(false)
   const [suppliersList, setSuppliersList] = useState([])
   const [productsList, setProductsList] = useState([])
+  const [catalogTotal, setCatalogTotal] = useState(0)
   const [selectedSupplierId, setSelectedSupplierId] = useState('')
   const [supplierAction, setSupplierAction] = useState(null)
   const [supplierSaving, setSupplierSaving] = useState(false)
@@ -98,7 +104,9 @@ export default function PurchasesPage() {
 
   // Fetch purchase orders
   const [purchasesError, setPurchasesError] = useState('')
+  const startPurchasesRequest = useSearchRequest()
   const fetchPurchases = useCallback(async () => {
+    const signal = startPurchasesRequest()
     setPurchasesError('')
     setLoading(true)
     try {
@@ -108,19 +116,23 @@ export default function PurchasesPage() {
         search: search.trim() || undefined,
         status: orderStatusTab !== 'ALL' ? orderStatusTab : undefined,
       }
-      const res = await purchasesService.list(params)
+      const res = await purchasesService.list(params, signal)
+      if (signal.aborted) return
       setPurchases(res.data?.data || [])
       setMeta(res.data?.meta || { page: 1, total_pages: 1, total: 0 })
     } catch {
+      if (signal.aborted) return
       setPurchasesError('Couldn’t load purchases. Check the connection and try again.')
     } finally {
-      setLoading(false)
+      if (!signal.aborted) setLoading(false)
     }
-  }, [page, search, orderStatusTab])
+  }, [startPurchasesRequest, page, search, orderStatusTab])
 
   // Fetch purchase returns
   const [purchaseReturnsError, setPurchaseReturnsError] = useState('')
+  const startPurchaseReturnsRequest = useSearchRequest()
   const fetchPurchaseReturns = useCallback(async () => {
+    const signal = startPurchaseReturnsRequest()
     setPurchaseReturnsError('')
     setReturnsLoading(true)
     try {
@@ -129,15 +141,17 @@ export default function PurchasesPage() {
         per_page: 20,
         search: search.trim() || undefined,
       }
-      const res = await returnsService.listPurchaseReturns(params)
+      const res = await returnsService.listPurchaseReturns(params, signal)
+      if (signal.aborted) return
       setReturnsList(res.data?.data || [])
       setReturnsMeta(res.data?.meta || { page: 1, total_pages: 1, total: 0 })
     } catch {
+      if (signal.aborted) return
       setPurchaseReturnsError('Couldn’t load purchase returns. Check the connection and try again.')
     } finally {
-      setReturnsLoading(false)
+      if (!signal.aborted) setReturnsLoading(false)
     }
-  }, [returnsPage, search])
+  }, [startPurchaseReturnsRequest, returnsPage, search])
 
   useEffect(() => {
     if (activeTab === 'ORDERS') {
@@ -162,6 +176,7 @@ export default function PurchasesPage() {
       const prods = prodRes.data?.data || []
       setSuppliersList(sups)
       setProductsList(prods)
+      setCatalogTotal(prodRes.data?.meta?.total || 0)
       setSelectedSupplierId(sups[0]?.id || '')
       setCurProduct('')
       setProductSearch('')
@@ -217,29 +232,35 @@ export default function PurchasesPage() {
     setActiveProductSuggestion(0)
   }
 
-  const getProductSuggestions = useCallback(() => {
+  const searchPending = useProductSearch(createModalOpen && productsList.length < catalogTotal ? productSearch : '', setProductsList)
+
+  const searchableProducts = useMemo(() => productsList.map(product => {
+    const fields = [product.name, product.sku, product.barcode, product.category?.name]
+      .filter(Boolean)
+      .map(value => String(value).toLocaleLowerCase())
+    return { product, fields, text: fields.join(' ') }
+  }), [productsList])
+
+  const productSuggestions = useMemo(() => {
     const query = productSearch.trim().toLocaleLowerCase()
     if (!query) return []
     const tokens = query.split(/\s+/).filter(Boolean)
-    return productsList.map((product) => {
-      const fields = [product.name, product.sku, product.barcode, product.category?.name]
-        .filter(Boolean)
-        .map((value) => String(value).toLocaleLowerCase())
-      if (!tokens.every((token) => fields.join(' ').includes(token))) return null
+    return searchableProducts.map(({ product, fields, text }) => {
+      const skuRank = skuMatchRank(product.sku, query)
+      if (searchPending && skuRank !== 2) return null
+      if (!tokens.every(token => text.includes(token))) return null
       const score = fields.reduce((total, field, index) => {
         const position = field.indexOf(query)
         if (position === 0) return total + (index === 0 ? 100 : 80)
         if (position > 0) return total + (index === 0 ? 60 : 50) - position
         return total + tokens.reduce((sum, token) => sum + (field.startsWith(token) ? 12 : 0), 0)
       }, 0)
-      return { product, score }
+      return { product, score, skuRank }
     }).filter(Boolean)
-      .sort((a, b) => b.score - a.score || a.product.name.localeCompare(b.product.name))
+      .sort((a, b) => b.skuRank - a.skuRank || b.score - a.score || a.product.name.localeCompare(b.product.name))
       .slice(0, 5)
       .map(({ product }) => product)
-  }, [productSearch, productsList])
-
-  const productSuggestions = useMemo(() => getProductSuggestions(), [getProductSuggestions])
+  }, [productSearch, searchableProducts, searchPending])
 
   function addLineItem() {
     if (!curProduct) {
@@ -746,7 +767,7 @@ export default function PurchasesPage() {
                 type="text"
                 role="searchbox"
                 placeholder={activeTab === 'ORDERS' ? 'Search PO # or supplier…' : 'Search return #…'}
-                value={search}
+                value={searchInput}
                 onChange={(e) => setSearch(e.target.value)}
                 className="w-full pl-8 pr-8 py-2 text-xs bg-white/90 border border-slate-200/80 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 font-medium text-slate-800 shadow-2xs"
               />
@@ -943,7 +964,7 @@ export default function PurchasesPage() {
                         else if (e.key === 'Enter' && suggestions.length) { e.preventDefault(); handleProductSelect(suggestions[activeProductSuggestion]?.id || suggestions[0].id) }
                         else if (e.key === 'Escape') setIsProductSearchOpen(false)
                       }}
-                      placeholder="Search by product name, SKU, or barcode..."
+                      placeholder="Search by SKU, product name, or barcode..."
                       className="w-full rounded-lg border border-gray-300 bg-white px-2.5 py-2 text-xs outline-none transition focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20"
                     />
                     {isProductSearchOpen && productSuggestions.length > 0 && (
@@ -963,7 +984,7 @@ export default function PurchasesPage() {
                         ))}
                       </ul>
                     )}
-                    {isProductSearchOpen && productSearch.trim() && productSuggestions.length === 0 && <p className="mt-1 text-[11px] text-gray-500">No matching products found.</p>}
+                    {isProductSearchOpen && productSearch.trim() && productSuggestions.length === 0 && <p className="mt-1 text-[11px] text-gray-500">{searchPending ? 'Searching…' : 'No matching products found.'}</p>}
                   </div>
                 )}
               </div>

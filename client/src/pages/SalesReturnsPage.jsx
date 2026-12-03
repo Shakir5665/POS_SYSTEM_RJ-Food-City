@@ -1,3 +1,5 @@
+import { useSearchTerm } from '../hooks/useSearchTerm'
+import { useSearchRequest } from '../hooks/useSearchRequest'
 import { staffMessage } from '../utils/staffMessage'
 import { useState, useEffect, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
@@ -26,7 +28,8 @@ export default function SalesReturnsPage() {
   const [loading, setLoading] = useState(true)
 
   // Filters
-  const [search, setSearch] = useState('')
+  const [searchInput, setSearch] = useState('')
+  const search = useSearchTerm(searchInput)
   const [startDate, setStartDate] = useState('')
   const [endDate, setEndDate] = useState('')
 
@@ -37,7 +40,9 @@ export default function SalesReturnsPage() {
   const [isCancelling, setIsCancelling] = useState(false)
 
   const [returnsError, setReturnsError] = useState('')
+  const startReturnsRequest = useSearchRequest()
   const fetchReturns = useCallback(async () => {
+    const signal = startReturnsRequest()
     setReturnsError('')
     setLoading(true)
     try {
@@ -47,15 +52,17 @@ export default function SalesReturnsPage() {
         start_date: startDate || undefined,
         end_date: endDate || undefined,
         search: search.trim() || undefined,
-      })
+      }, signal)
+      if (signal.aborted) return
       setReturnsList(res.data?.data || [])
       setMeta(res.data?.meta || { page: 1, total_pages: 1, total: 0 })
     } catch {
+      if (signal.aborted) return
       setReturnsError('Couldn’t load sales returns. Check the connection and try again.')
     } finally {
-      setLoading(false)
+      if (!signal.aborted) setLoading(false)
     }
-  }, [page, startDate, endDate, search])
+  }, [startReturnsRequest, page, startDate, endDate, search])
 
   useEffect(() => {
     fetchReturns()
@@ -227,7 +234,7 @@ export default function SalesReturnsPage() {
           <Input
             type="search"
             placeholder="Search return #, sale #, reason..."
-            value={search}
+            value={searchInput}
             onChange={(e) => {
               setSearch(e.target.value)
               setPage(1)

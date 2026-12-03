@@ -1,3 +1,4 @@
+import { SEARCH_DELAY_MS } from '../hooks/useSearchTerm'
 import { useEffect, useState } from 'react'
 export function SearchableSelect({
   id, options, selected, onSelect, label, placeholder, matches, describeOption,
@@ -33,7 +34,7 @@ export function SearchableSelect({
       } catch {
         if (!controller.signal.aborted) setResult({ search, failed: true })
       }
-    }, 250)
+    }, SEARCH_DELAY_MS)
     return () => {
       clearTimeout(timer)
       controller.abort()

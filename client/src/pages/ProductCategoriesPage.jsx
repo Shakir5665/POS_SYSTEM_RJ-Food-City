@@ -1,3 +1,5 @@
+import { useSearchTerm } from '../hooks/useSearchTerm'
+import { useSearchRequest } from '../hooks/useSearchRequest'
 import { staffMessage } from '../utils/staffMessage'
 import { useState, useEffect, useCallback } from 'react'
 import toast from 'react-hot-toast'
@@ -14,7 +16,8 @@ export default function ProductCategoriesPage() {
   const [categories, setCategories] = useState([])
   const [meta, setMeta] = useState({ page: 1, total_pages: 1, total: 0 })
   const [page, setPage] = useState(1)
-  const [search, setSearch] = useState('')
+  const [searchInput, setSearch] = useState('')
+  const search = useSearchTerm(searchInput)
   const [loading, setLoading] = useState(true)
 
   // Modal states
@@ -30,7 +33,9 @@ export default function ProductCategoriesPage() {
   const [isDeleting, setIsDeleting] = useState(false)
 
   const [categoriesError, setCategoriesError] = useState('')
+  const startCategoriesRequest = useSearchRequest()
   const fetchCategories = useCallback(async () => {
+    const signal = startCategoriesRequest()
     setCategoriesError('')
     setLoading(true)
     try {
@@ -38,7 +43,8 @@ export default function ProductCategoriesPage() {
         page,
         per_page: 15,
         search: search.trim() || undefined,
-      })
+      }, signal)
+      if (signal.aborted) return
       if (res.data?.meta) {
         setCategories(res.data.data || [])
         setMeta(res.data.meta)
@@ -48,11 +54,12 @@ export default function ProductCategoriesPage() {
         setMeta({ page: 1, total_pages: 1, total: all.length })
       }
     } catch {
+      if (signal.aborted) return
       setCategoriesError('Couldn’t load categories. Check the connection and try again.')
     } finally {
-      setLoading(false)
+      if (!signal.aborted) setLoading(false)
     }
-  }, [page, search])
+  }, [startCategoriesRequest, page, search])
 
   useEffect(() => {
     fetchCategories()
@@ -212,7 +219,7 @@ export default function ProductCategoriesPage() {
             <Input
               type="search"
               placeholder="Search categories by name..."
-              value={search}
+              value={searchInput}
               onChange={(e) => {
                 setSearch(e.target.value)
                 setPage(1)

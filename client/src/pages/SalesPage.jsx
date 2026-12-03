@@ -1,3 +1,5 @@
+import { useSearchTerm } from '../hooks/useSearchTerm'
+import { useSearchRequest } from '../hooks/useSearchRequest'
 import { staffMessage } from '../utils/staffMessage'
 import { useState, useEffect, useCallback} from 'react'
 import { createPortal } from 'react-dom'
@@ -34,7 +36,8 @@ export default function SalesPage() {
   const [activeTab, setActiveTab] = useState('SALES')
 
   // Common filters
-  const [search, setSearch] = useState('')
+  const [searchInput, setSearch] = useState('')
+  const search = useSearchTerm(searchInput)
   const [startDate, setStartDate] = useState(initialStart)
   const [endDate, setEndDate] = useState(initialEnd)
 
@@ -119,7 +122,9 @@ export default function SalesPage() {
 
   // Fetch sales
   const [salesError, setSalesError] = useState('')
+  const startSalesRequest = useSearchRequest()
   const fetchSales = useCallback(async () => {
+    const signal = startSalesRequest()
     setSalesError('')
     setLoading(true)
     try {
@@ -129,19 +134,23 @@ export default function SalesPage() {
         start_date: startDate || undefined,
         end_date: endDate || undefined,
         search: search.trim() || undefined,
-      })
+      }, signal)
+      if (signal.aborted) return
       setSales(res.data?.data ?? [])
       setMeta(res.data?.meta ?? { page: 1, total_pages: 1 })
     } catch {
+      if (signal.aborted) return
       setSalesError('Couldn’t load sales. Check the connection and try again.')
     } finally {
-      setLoading(false)
+      if (!signal.aborted) setLoading(false)
     }
-  }, [page, startDate, endDate, search])
+  }, [startSalesRequest, page, startDate, endDate, search])
 
   // Fetch returns
   const [returnsError, setReturnsError] = useState('')
+  const startReturnsRequest = useSearchRequest()
   const fetchReturns = useCallback(async () => {
+    const signal = startReturnsRequest()
     setReturnsError('')
     setReturnsLoading(true)
     try {
@@ -151,15 +160,17 @@ export default function SalesPage() {
         start_date: startDate || undefined,
         end_date: endDate || undefined,
         search: search.trim() || undefined,
-      })
+      }, signal)
+      if (signal.aborted) return
       setReturnsList(res.data?.data ?? [])
       setReturnsMeta(res.data?.meta ?? { page: 1, total_pages: 1 })
     } catch {
+      if (signal.aborted) return
       setReturnsError('Couldn’t load sales returns. Check the connection and try again.')
     } finally {
-      setReturnsLoading(false)
+      if (!signal.aborted) setReturnsLoading(false)
     }
-  }, [returnsPage, startDate, endDate, search])
+  }, [startReturnsRequest, returnsPage, startDate, endDate, search])
 
   useEffect(() => {
     if (activeTab === 'SALES') {
@@ -712,7 +723,7 @@ export default function SalesPage() {
                     ? 'Search by Transaction ID, Customer, or Cashier…'
                     : 'Search by Return # or Original Sale…'
                 }
-                value={search}
+                value={searchInput}
                 onChange={(e) => {
                   setSearch(e.target.value)
                   if (activeTab === 'SALES') setPage(1)

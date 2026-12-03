@@ -1,3 +1,4 @@
+const { listProductPage } = require('./productSearch')
 const prisma = require('../utils/prismaClient')
 const { NotFoundError, ConflictError, ValidationError } = require('../utils/errors')
 const { getBaseUnit, getDefaultPricingUnit, isValidCategory, isValidUnitForCategory } = require('../utils/uom')
@@ -14,28 +15,15 @@ async function listProducts({ page = 1, per_page = 20, search, category_id, bran
   if (!include_inactive) where.is_active = true
   if (category_id) where.category_id = category_id
   if (brand_id) where.brand_id = brand_id
-  if (search) {
-    where.OR = [
-      { name: { contains: search, mode: 'insensitive' } },
-      { sku: { contains: search, mode: 'insensitive' } },
-      { barcode: { contains: search, mode: 'insensitive' } },
-    ]
-  }
 
-  const [products, total] = await Promise.all([
-    prisma.product.findMany({
-      where,
-      skip,
-      take,
-      include: {
-        category: { select: { id: true, name: true } },
-        brand: { select: { id: true, name: true } },
-        variation: { select: { id: true, name: true, values: true } },
-      },
-      orderBy: { name: 'asc' },
-    }),
-    prisma.product.count({ where }),
-  ])
+  const [products, total] = await listProductPage({
+    where, search, skip, take,
+    include: {
+      category: { select: { id: true, name: true } },
+      brand: { select: { id: true, name: true } },
+      variation: { select: { id: true, name: true, values: true } },
+    },
+  })
 
   return { products, total, page, per_page: take, total_pages: Math.ceil(total / take) }
 }

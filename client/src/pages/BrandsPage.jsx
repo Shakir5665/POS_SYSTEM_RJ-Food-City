@@ -1,3 +1,5 @@
+import { useSearchTerm } from '../hooks/useSearchTerm'
+import { useSearchRequest } from '../hooks/useSearchRequest'
 import { staffMessage } from '../utils/staffMessage'
 import { useState, useEffect, useCallback } from 'react'
 import toast from 'react-hot-toast'
@@ -14,7 +16,8 @@ export default function BrandsPage() {
   const [brands, setBrands] = useState([])
   const [meta, setMeta] = useState({ page: 1, total_pages: 1, total: 0 })
   const [page, setPage] = useState(1)
-  const [search, setSearch] = useState('')
+  const [searchInput, setSearch] = useState('')
+  const search = useSearchTerm(searchInput)
   const [loading, setLoading] = useState(true)
 
   // Modal state
@@ -30,7 +33,9 @@ export default function BrandsPage() {
   const [isDeleting, setIsDeleting] = useState(false)
 
   const [brandsError, setBrandsError] = useState('')
+  const startBrandsRequest = useSearchRequest()
   const fetchBrands = useCallback(async () => {
+    const signal = startBrandsRequest()
     setBrandsError('')
     setLoading(true)
     try {
@@ -38,7 +43,8 @@ export default function BrandsPage() {
         page,
         per_page: 15,
         search: search.trim() || undefined,
-      })
+      }, signal)
+      if (signal.aborted) return
       if (res.data?.meta) {
         setBrands(res.data.data || [])
         setMeta(res.data.meta)
@@ -48,11 +54,12 @@ export default function BrandsPage() {
         setMeta({ page: 1, total_pages: 1, total: all.length })
       }
     } catch {
+      if (signal.aborted) return
       setBrandsError('Couldn’t load brands. Check the connection and try again.')
     } finally {
-      setLoading(false)
+      if (!signal.aborted) setLoading(false)
     }
-  }, [page, search])
+  }, [startBrandsRequest, page, search])
 
   useEffect(() => {
     fetchBrands()
@@ -212,7 +219,7 @@ export default function BrandsPage() {
             <Input
               type="search"
               placeholder="Search brands by name..."
-              value={search}
+              value={searchInput}
               onChange={(e) => {
                 setSearch(e.target.value)
                 setPage(1)

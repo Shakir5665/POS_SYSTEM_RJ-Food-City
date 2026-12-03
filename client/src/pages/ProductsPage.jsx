@@ -1,3 +1,5 @@
+import { useSearchTerm } from '../hooks/useSearchTerm'
+import { useSearchRequest } from '../hooks/useSearchRequest'
 import { staffMessage } from '../utils/staffMessage'
 import { useState, useEffect, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
@@ -24,7 +26,8 @@ export default function ProductsPage() {
   const [categories, setCategories] = useState([])
   const [isLoading, setIsLoading] = useState(true)
   const [meta, setMeta] = useState({ page: 1, total_pages: 1, total: 0 })
-  const [search, setSearch] = useState('')
+  const [searchInput, setSearch] = useState('')
+  const search = useSearchTerm(searchInput)
   const [categoryFilter, setCategoryFilter] = useState('')
   const [page, setPage] = useState(1)
   const [deleteTarget, setDeleteTarget] = useState(null)
@@ -39,22 +42,26 @@ export default function ProductsPage() {
   }, [])
 
   const [productsError, setProductsError] = useState('')
+  const startProductsRequest = useSearchRequest()
   const fetchProducts = useCallback(async () => {
+    const signal = startProductsRequest()
     setProductsError('')
     setIsLoading(true)
     try {
       const params = { page, per_page: 20 }
       if (search.trim()) params.search = search.trim()
       if (categoryFilter) params.category_id = categoryFilter
-      const res = await productsService.list(params)
+      const res = await productsService.list(params, signal)
+      if (signal.aborted) return
       setProducts(res.data?.data || [])
       setMeta(res.data?.meta || { page: 1, total_pages: 1, total: 0 })
     } catch {
+      if (signal.aborted) return
       setProductsError('Couldn’t load products. Check the connection and try again.')
     } finally {
-      setIsLoading(false)
+      if (!signal.aborted) setIsLoading(false)
     }
-  }, [page, search, categoryFilter])
+  }, [startProductsRequest, page, search, categoryFilter])
 
   useEffect(() => {
     fetchProducts()
@@ -289,8 +296,8 @@ export default function ProductsPage() {
           <div className="flex flex-col sm:flex-row gap-3">
             <div className="flex-1">
               <Input
-                placeholder="Search by name, SKU, or barcode…"
-                value={search}
+                placeholder="Search by SKU, name, or barcode…"
+                value={searchInput}
                 onChange={(e) => setSearch(e.target.value)}
               />
             </div>

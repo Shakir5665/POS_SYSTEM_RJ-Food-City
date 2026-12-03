@@ -1,7 +1,7 @@
 import api from './api'
 
 export const customersService = {
-  list: (params) => api.get('/customers', { params }),
+  list: (params, signal) => api.get('/customers', { params, signal }),
   get: (id) => api.get(`/customers/${id}`),
   create: (data) => api.post('/customers', data),
   update: (id, data) => api.put(`/customers/${id}`, data),

@@ -1,3 +1,5 @@
+import { useSearchTerm } from '../hooks/useSearchTerm'
+import { useSearchRequest } from '../hooks/useSearchRequest'
 import { staffMessage } from '../utils/staffMessage'
 import { useState, useEffect, useCallback, useContext } from 'react'
 import toast from 'react-hot-toast'
@@ -38,7 +40,8 @@ export default function FinancePage() {
   const [expenseMeta, setExpenseMeta] = useState({ page: 1, total_pages: 1, total: 0, total_expenses_amount: 0 })
   const [expensePage] = useState(1)
   const [selectedCategory, setSelectedCategory] = useState('')
-  const [expenseSearch, setExpenseSearch] = useState('')
+  const [expenseSearchInput, setExpenseSearch] = useState('')
+  const expenseSearch = useSearchTerm(expenseSearchInput)
   const [expenseModalOpen, setExpenseModalOpen] = useState(false)
   const [expenseForm, setExpenseForm] = useState({
     category_id: '',
@@ -101,7 +104,9 @@ export default function FinancePage() {
 
   // Fetch expenses
   const [expensesError, setExpensesError] = useState('')
+  const startExpensesRequest = useSearchRequest()
   const fetchExpenses = useCallback(async () => {
+    const signal = startExpensesRequest()
     setExpensesError('')
     setLoading(true)
     try {
@@ -110,15 +115,17 @@ export default function FinancePage() {
         per_page: 20,
         category_id: selectedCategory || undefined,
         search: expenseSearch.trim() || undefined,
-      })
+      }, signal)
+      if (signal.aborted) return
       setExpenses(res.data?.data || [])
       setExpenseMeta(res.data?.meta || {})
     } catch {
+      if (signal.aborted) return
       setExpensesError('Couldn’t load expenses. Check the connection and try again.')
     } finally {
-      setLoading(false)
+      if (!signal.aborted) setLoading(false)
     }
-  }, [expensePage, selectedCategory, expenseSearch])
+  }, [startExpensesRequest, expensePage, selectedCategory, expenseSearch])
 
   // Fetch assets
   const [assetsError, setAssetsError] = useState('')
@@ -689,7 +696,7 @@ export default function FinancePage() {
                     id="expense-search"
                     type="text"
                     placeholder="Payee or notes..."
-                    value={expenseSearch}
+                    value={expenseSearchInput}
                     onChange={(e) => setExpenseSearch(e.target.value)}
                     className="w-full rounded-xl border border-slate-200/80 bg-white/90 px-3.5 py-2 text-sm font-medium text-slate-800 shadow-2xs focus:ring-2 focus:ring-primary-500/20"
                   />

@@ -770,6 +770,29 @@ test.describe('NexTill POS — Phase 6 Browser End-to-End Workflows', () => {
     await expect(page.locator('text=150.00').first()).toBeVisible()
   })
 
+  test('POS ranks typed SKU matches first in the dropdown and grid', async ({ page }) => {
+    await setupMockRoutes(page, MOCK_ADMIN_USER, { initialAuth: true })
+    const products = [
+      { ...MOCK_PRODUCTS[0], id: 'barcode', barcode: '0012' },
+      { ...MOCK_PRODUCTS[1], id: 'name', name: '0012' },
+      { ...MOCK_PRODUCTS[0], id: 'partial', sku: 'BOX-0012' },
+      { ...MOCK_PRODUCTS[1], id: 'exact', sku: '0012' },
+    ]
+    await page.route(/\/api\/products(?:\?|$)/, route => route.fulfill({
+      json: { success: true, data: products, meta: { total: products.length } },
+    }))
+    await page.goto('/pos')
+    const search = page.getByPlaceholder(/Search by SKU/)
+    await search.fill('0012')
+    for (const prefix of ['search-dropdown-item-', 'product-card-']) {
+      const rows = page.locator(`[data-testid^="${prefix}"]`)
+      await expect(rows.nth(0)).toHaveAttribute('data-testid', prefix + 'exact')
+      await expect(rows.nth(1)).toHaveAttribute('data-testid', prefix + 'partial')
+    }
+    await search.press('Enter')
+    await expect(page.locator('#cart-item-exact')).toBeVisible()
+  })
+
   test('Scenario 5: Purchase order creation workflow', async ({ page }) => {
     await setupMockRoutes(page, MOCK_ADMIN_USER, { initialAuth: true })
     await page.goto('/purchases')

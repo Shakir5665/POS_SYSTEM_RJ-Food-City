@@ -1,10 +1,12 @@
 generator client {
-  provider = "prisma-client-js"
+  provider        = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions"]
 }
 
 datasource db {
   provider = "postgresql"
   url      = env("DATABASE_URL")
+  extensions = [pg_trgm]
 }
 
 model User {
@@ -35,6 +37,7 @@ model User {
   sales_returns          SalesReturn[]
   stock_adjustments      StockAdjustment[]
   supplier_payments      SupplierPayment[]
+  @@index([full_name(ops: raw("gin_trgm_ops")), username(ops: raw("gin_trgm_ops"))], type: Gin, map: "User_search_trgm_idx")
 }
 
 model Category {
@@ -44,6 +47,7 @@ model Category {
   created_at  DateTime  @default(now())
   updated_at  DateTime  @updatedAt
   products    Product[]
+  @@index([name(ops: raw("gin_trgm_ops"))], type: Gin, map: "Category_search_trgm_idx")
 }
 
 model Product {
@@ -83,6 +87,8 @@ model Product {
   @@index([sku])
   @@index([brand_id])
   @@index([variation_id])
+  @@index([sku(ops: raw("gin_trgm_ops")), name(ops: raw("gin_trgm_ops")), barcode(ops: raw("gin_trgm_ops"))], type: Gin, map: "Product_search_trgm_idx")
+  @@index([category_id])
 }
 
 model Customer {
@@ -99,6 +105,7 @@ model Customer {
   sales_returns     SalesReturn[]
 
   @@index([phone])
+  @@index([name(ops: raw("gin_trgm_ops")), phone(ops: raw("gin_trgm_ops")), email(ops: raw("gin_trgm_ops"))], type: Gin, map: "Customer_search_trgm_idx")
 }
 
 model Sale {
@@ -137,6 +144,9 @@ model Sale {
   @@index([transaction_id])
   @@index([created_at])
   @@index([sale_date])
+  @@index([transaction_id(ops: raw("gin_trgm_ops"))], type: Gin, map: "Sale_search_trgm_idx")
+  @@index([customer_id])
+  @@index([user_id])
 }
 
 model SaleItem {
@@ -305,6 +315,7 @@ model Supplier {
 
   @@index([name])
   @@index([phone])
+  @@index([name(ops: raw("gin_trgm_ops")), phone(ops: raw("gin_trgm_ops")), email(ops: raw("gin_trgm_ops")), contact_person(ops: raw("gin_trgm_ops"))], type: Gin, map: "Supplier_search_trgm_idx")
 }
 
 model Purchase {
@@ -335,6 +346,7 @@ model Purchase {
   @@index([supplier_id])
   @@index([created_at])
   @@index([purchase_date])
+  @@index([purchase_number(ops: raw("gin_trgm_ops"))], type: Gin, map: "Purchase_search_trgm_idx")
 }
 
 model PurchaseItem {
@@ -421,6 +433,7 @@ model Expense {
   @@index([category_id])
   @@index([expense_date])
   @@index([created_at])
+  @@index([payee(ops: raw("gin_trgm_ops")), reference(ops: raw("gin_trgm_ops")), notes(ops: raw("gin_trgm_ops"))], type: Gin, map: "Expense_search_trgm_idx")
 }
 
 model BusinessAsset {
@@ -439,6 +452,7 @@ model BusinessAsset {
 
   @@index([category])
   @@index([status])
+  @@index([name(ops: raw("gin_trgm_ops")), asset_code(ops: raw("gin_trgm_ops")), location(ops: raw("gin_trgm_ops"))], type: Gin, map: "BusinessAsset_search_trgm_idx")
 }
 
 model OwnerTransaction {
@@ -534,6 +548,7 @@ model StockAdjustment {
   items             StockAdjustmentItem[]
 
   @@index([adjustment_date])
+  @@index([adjustment_number(ops: raw("gin_trgm_ops")), reason(ops: raw("gin_trgm_ops")), notes(ops: raw("gin_trgm_ops"))], type: Gin, map: "StockAdjustment_search_trgm_idx")
 }
 
 model StockAdjustmentItem {
@@ -580,6 +595,7 @@ model SalesReturn {
   @@index([sale_id])
   @@index([customer_id])
   @@index([return_date])
+  @@index([return_number(ops: raw("gin_trgm_ops")), reason(ops: raw("gin_trgm_ops"))], type: Gin, map: "SalesReturn_search_trgm_idx")
 }
 
 model SalesReturnItem {
@@ -630,6 +646,7 @@ model PurchaseReturn {
   @@index([purchase_id])
   @@index([supplier_id])
   @@index([return_date])
+  @@index([return_number(ops: raw("gin_trgm_ops")), reason(ops: raw("gin_trgm_ops"))], type: Gin, map: "PurchaseReturn_search_trgm_idx")
 }
 
 model PurchaseReturnItem {
@@ -661,6 +678,7 @@ model Brand {
   created_at  DateTime  @default(now())
   updated_at  DateTime  @updatedAt
   products    Product[]
+  @@index([name(ops: raw("gin_trgm_ops"))], type: Gin, map: "Brand_search_trgm_idx")
 }
 
 model Variation {
@@ -670,6 +688,7 @@ model Variation {
   updated_at DateTime         @updatedAt
   products   Product[]
   values     VariationValue[]
+  @@index([name(ops: raw("gin_trgm_ops"))], type: Gin, map: "Variation_search_trgm_idx")
 }
 
 model VariationValue {

@@ -1,3 +1,5 @@
+import { useSearchTerm } from '../hooks/useSearchTerm'
+import { useSearchRequest } from '../hooks/useSearchRequest'
 import { staffMessage } from '../utils/staffMessage'
 import { useState, useEffect, useCallback } from 'react'
 import { useSearchParams } from 'react-router-dom'
@@ -48,7 +50,7 @@ export default function InventoryPage() {
 
   const [stats, setStats] = useState({ total: 0, low: 0, out: 0 })
   const [searchQuery, setSearchQuery] = useState('')
-  const [debouncedSearch, setDebouncedSearch] = useState('')
+  const debouncedSearch = useSearchTerm(searchQuery)
 
   // Quick Adjust/Restock single-product modal state
   const [adjustTarget, setAdjustTarget] = useState(null)
@@ -60,7 +62,8 @@ export default function InventoryPage() {
   const [loadingAdjustments, setLoadingAdjustments] = useState(false)
   const [adjMeta, setAdjMeta] = useState({ page: 1, total_pages: 1, total: 0 })
   const [adjPage, setAdjPage] = useState(1)
-  const [adjSearch, setAdjSearch] = useState('')
+  const [adjSearchInput, setAdjSearch] = useState('')
+  const adjSearch = useSearchTerm(adjSearchInput)
   const [adjLegacyFilter, setAdjLegacyFilter] = useState('all')
   const [adjStartDate, setAdjStartDate] = useState('')
   const [adjEndDate, setAdjEndDate] = useState('')
@@ -77,17 +80,11 @@ export default function InventoryPage() {
     }
   }, [searchParams, activeTab])
 
-  // Debounce search query changes
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setDebouncedSearch(searchQuery)
-    }, 300)
-    return () => clearTimeout(timer)
-  }, [searchQuery])
-
   // Fetch products
   const [productsError, setProductsError] = useState('')
+  const startProductsRequest = useSearchRequest()
   const fetchProducts = useCallback(async () => {
+    const signal = startProductsRequest()
     setProductsError('')
     setIsLoading(true)
     try {
@@ -96,25 +93,29 @@ export default function InventoryPage() {
       const params = { page, per_page: 20, search: cleanSearch }
 
       if (activeTab === 'low') {
-        res = await inventoryService.lowStock(cleanSearch)
+        res = await inventoryService.lowStock(cleanSearch, signal)
+        if (signal.aborted) return
         const data = res.data?.data || []
         setProducts(data)
         setMeta({ page: 1, total_pages: 1, total: data.length })
       } else if (activeTab === 'out') {
-        res = await inventoryService.list({ ...params, status: 'out' })
+        res = await inventoryService.list({ ...params, status: 'out' }, signal)
+        if (signal.aborted) return
         setProducts(res.data?.data || [])
         setMeta(res.data?.meta || { page: 1, total_pages: 1, total: 0 })
       } else {
-        res = await inventoryService.list(params)
+        res = await inventoryService.list(params, signal)
+        if (signal.aborted) return
         setProducts(res.data?.data || [])
         setMeta(res.data?.meta || { page: 1, total_pages: 1, total: 0 })
       }
     } catch {
+      if (signal.aborted) return
       setProductsError('Couldn’t load inventory. Check the connection and try again.')
     } finally {
-      setIsLoading(false)
+      if (!signal.aborted) setIsLoading(false)
     }
-  }, [page, activeTab, debouncedSearch])
+  }, [startProductsRequest, page, activeTab, debouncedSearch])
 
   useEffect(() => {
     fetchProducts()
@@ -136,7 +137,9 @@ export default function InventoryPage() {
 
   // Fetch Adjustments History
   const [adjustmentError, setAdjustmentError] = useState('')
+  const startAdjustmentsRequest = useSearchRequest()
   const fetchAdjustments = useCallback(async () => {
+    const signal = startAdjustmentsRequest()
     setAdjustmentError('')
     setLoadingAdjustments(true)
     try {
@@ -150,15 +153,17 @@ export default function InventoryPage() {
       if (adjStartDate) params.start_date = adjStartDate
       if (adjEndDate) params.end_date = adjEndDate
 
-      const res = await stockAdjustmentService.list(params)
+      const res = await stockAdjustmentService.list(params, signal)
+      if (signal.aborted) return
       setAdjustments(res.data?.data || [])
       setAdjMeta(res.data?.meta || { page: 1, total_pages: 1, total: 0 })
     } catch (err) {
+      if (signal.aborted) return
       setAdjustmentError(staffMessage(err, 'Couldn’t load stock changes.'))
     } finally {
-      setLoadingAdjustments(false)
+      if (!signal.aborted) setLoadingAdjustments(false)
     }
-  }, [adjPage, adjSearch, adjLegacyFilter, adjStartDate, adjEndDate])
+  }, [startAdjustmentsRequest, adjPage, adjSearch, adjLegacyFilter, adjStartDate, adjEndDate])
 
   useEffect(() => {
     if (viewMode === 'adjustments') {
@@ -399,9 +404,9 @@ export default function InventoryPage() {
               <div className="relative w-full lg:w-80">
                 <Input
                   type="search"
-                  placeholder="Search by name, SKU, or barcode..."
+                  placeholder="Search by SKU, name, or barcode..."
                   value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
+                  onChange={(e) => { setSearchQuery(e.target.value); setPage(1) }}
                   className="pl-9"
                 />
                 <svg
@@ -455,7 +460,7 @@ export default function InventoryPage() {
                   label="Search"
                   type="search"
                   placeholder="Adjustment # or reason..."
-                  value={adjSearch}
+                  value={adjSearchInput}
                   onChange={(e) => {
                     setAdjSearch(e.target.value)
                     setAdjPage(1)

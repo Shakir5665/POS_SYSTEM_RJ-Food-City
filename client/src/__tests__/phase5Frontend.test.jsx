@@ -316,6 +316,31 @@ describe('Phase 5 Frontend Comprehensive Verification', () => {
   })
 
   describe('4. Purchases Management & Vendor Returns (PurchasesPage)', () => {
+    it('selects an uncached exact SKU ahead of partial SKU, name and barcode matches', async () => {
+      const exact = { id: 'exact', sku: '0012', name: 'Tea' }
+      const partial = { id: 'partial', sku: 'LOT-0012', name: 'Coffee' }
+      const name = { id: 'name', sku: 'OTHER', name: '0012' }
+      const barcode = { id: 'barcode', sku: 'BEANS', name: 'Beans', barcode: '0012' }
+      purchasesService.list.mockResolvedValueOnce({ data: { data: [] } })
+      suppliersService.list.mockResolvedValueOnce({ data: { data: [] } })
+      productsService.list
+        .mockResolvedValueOnce({ data: { data: [name, barcode, partial], meta: { total: 4 } } })
+        .mockResolvedValueOnce({ data: { data: [exact, partial, barcode, name] } })
+
+      render(<MemoryRouter><PurchasesPage /></MemoryRouter>)
+      fireEvent.click(screen.getByRole('button', { name: /New Purchase Order/i }))
+      const order = await screen.findByRole('dialog', { name: 'Create New Purchase Order' })
+      const picker = within(order).getByPlaceholderText(/Search by SKU/)
+      fireEvent.change(picker, { target: { value: '0012' } })
+      const options = await within(order).findAllByRole('option', { name: /SKU:/ })
+      expect(options).toHaveLength(4)
+      expect(options[0]).toHaveTextContent('Tea')
+      expect(options[1]).toHaveTextContent('Coffee')
+      fireEvent.keyDown(picker, { key: 'Enter' })
+      expect(within(order).getByText('Tea')).toBeVisible()
+      expect(picker).not.toBeInTheDocument()
+    })
+
     it('adds, edits, and removes suppliers while preserving the purchase draft', async () => {
       const response = (data) => ({ data: { data } })
       const supplier = { id: 'supplier-2', name: 'New Supplier Ltd.' }
@@ -515,12 +540,26 @@ describe('Phase 5 Frontend Comprehensive Verification', () => {
 
     render(<MemoryRouter><FinancePage /></MemoryRouter>)
     fireEvent.click(screen.getByRole('button', { name: 'Operating Expenses' }))
-    const filter = screen.getByRole('combobox', { name: 'Filter expenses by category' })
+    const filter = screen.getByRole('combobox', { name: 'Category' })
     fireEvent.change(filter, { target: { value: 'uti' } })
     fireEvent.click(await screen.findByRole('option', { name: 'Utilities' }))
     await waitFor(() => expect(financeService.expenses).toHaveBeenLastCalledWith(
       expect.objectContaining({ category_id: 'utilities' }),
+      expect.any(AbortSignal),
     ))
+    const requestsBeforeTyping = financeService.expenses.mock.calls.length
+    const priorSignal = financeService.expenses.mock.lastCall[1]
+    const searchInput = screen.getByLabelText('Search expenses')
+    for (const value of ['p', 'po', 'power']) {
+      fireEvent.change(searchInput, { target: { value } })
+    }
+    expect(searchInput).toHaveValue('power')
+    await waitFor(() => expect(financeService.expenses).toHaveBeenLastCalledWith(
+      expect.objectContaining({ search: 'power', category_id: 'utilities' }),
+      expect.any(AbortSignal),
+    ))
+    expect(financeService.expenses.mock.calls.length).toBe(requestsBeforeTyping + 1)
+    expect(priorSignal.aborted).toBe(true)
 
     fireEvent.click(screen.getByRole('button', { name: '+ Record Expense' }))
     const dialog = within(screen.getByRole('dialog', { name: 'Record Operating Expense' }))

@@ -1,3 +1,4 @@
+import { useSearchTerm } from '../hooks/useSearchTerm'
 import { staffMessage } from '../utils/staffMessage'
 import { useState, useEffect } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
@@ -41,22 +42,25 @@ export default function CreateSaleReturnPage() {
   const [showConfirmModal, setShowConfirmModal] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
 
+  const saleSearchTerm = useSearchTerm(saleSearch)
+
   // Load initial sales list for selection
   useEffect(() => {
+    const controller = new AbortController()
     async function searchSales() {
       setSearchingSales(true)
       try {
-        const res = await salesService.list({ per_page: 15, search: saleSearch.trim() || undefined })
-        setSalesList(res.data?.data || [])
+        const res = await salesService.list({ per_page: 15, search: saleSearchTerm || undefined }, controller.signal)
+        if (!controller.signal.aborted) setSalesList(res.data?.data || [])
       } catch {
         // Silently handle
       } finally {
-        setSearchingSales(false)
+        if (!controller.signal.aborted) setSearchingSales(false)
       }
     }
-    const timer = setTimeout(searchSales, 300)
-    return () => clearTimeout(timer)
-  }, [saleSearch])
+    searchSales()
+    return () => controller.abort()
+  }, [saleSearchTerm])
 
   // When selectedSaleId changes, load eligibility
   useEffect(() => {

@@ -1,3 +1,5 @@
+import { useSearchTerm } from '../hooks/useSearchTerm'
+import { useSearchRequest } from '../hooks/useSearchRequest'
 import { staffMessage } from '../utils/staffMessage'
 import { useState, useEffect, useCallback } from 'react'
 import toast from 'react-hot-toast'
@@ -14,7 +16,8 @@ export default function VariationsPage() {
   const [variations, setVariations] = useState([])
   const [meta, setMeta] = useState({ page: 1, total_pages: 1, total: 0 })
   const [page, setPage] = useState(1)
-  const [search, setSearch] = useState('')
+  const [searchInput, setSearch] = useState('')
+  const search = useSearchTerm(searchInput)
   const [loading, setLoading] = useState(true)
 
   // Modal state
@@ -31,7 +34,9 @@ export default function VariationsPage() {
   const [isDeleting, setIsDeleting] = useState(false)
 
   const [variationsError, setVariationsError] = useState('')
+  const startVariationsRequest = useSearchRequest()
   const fetchVariations = useCallback(async () => {
+    const signal = startVariationsRequest()
     setVariationsError('')
     setLoading(true)
     try {
@@ -39,7 +44,8 @@ export default function VariationsPage() {
         page,
         per_page: 15,
         search: search.trim() || undefined,
-      })
+      }, signal)
+      if (signal.aborted) return
       if (res.data?.meta) {
         setVariations(res.data.data || [])
         setMeta(res.data.meta)
@@ -49,11 +55,12 @@ export default function VariationsPage() {
         setMeta({ page: 1, total_pages: 1, total: all.length })
       }
     } catch {
+      if (signal.aborted) return
       setVariationsError('Couldn’t load variations. Check the connection and try again.')
     } finally {
-      setLoading(false)
+      if (!signal.aborted) setLoading(false)
     }
-  }, [page, search])
+  }, [startVariationsRequest, page, search])
 
   useEffect(() => {
     fetchVariations()
@@ -245,7 +252,7 @@ export default function VariationsPage() {
             <Input
               type="search"
               placeholder="Search variations by name..."
-              value={search}
+              value={searchInput}
               onChange={(e) => {
                 setSearch(e.target.value)
                 setPage(1)

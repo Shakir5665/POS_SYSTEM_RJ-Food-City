@@ -1,3 +1,4 @@
+const { listProductPage } = require('./productSearch')
 const prisma = require('../utils/prismaClient')
 const { NotFoundError, ValidationError } = require('../utils/errors')
 const { toBaseUnitQuantity } = require('../utils/uom')
@@ -9,40 +10,28 @@ async function listInventory({ page = 1, per_page = 20, search, status } = {}) {
   const take = Math.min(per_page, 100)
 
   const where = { is_active: true }
-  if (search) {
-    where.OR = [
-      { name: { contains: search, mode: 'insensitive' } },
-      { sku: { contains: search, mode: 'insensitive' } },
-      { barcode: { contains: search, mode: 'insensitive' } },
-    ]
-  }
+
   if (status === 'out') {
     where.quantity = 0
   }
 
-  const [products, total] = await Promise.all([
-    prisma.product.findMany({
-      where,
-      skip,
-      take,
-      select: {
-        id: true,
-        name: true,
-        sku: true,
-        barcode: true,
-        quantity: true,
-        low_stock_threshold: true,
-        price: true,
-        base_unit: true,
-        pricing_unit: true,
-        unit_category: true,
-        category: { select: { id: true, name: true } },
-        updated_at: true,
-      },
-      orderBy: { name: 'asc' },
-    }),
-    prisma.product.count({ where }),
-  ])
+  const [products, total] = await listProductPage({
+    where, search, skip, take,
+    select: {
+      id: true,
+      name: true,
+      sku: true,
+      barcode: true,
+      quantity: true,
+      low_stock_threshold: true,
+      price: true,
+      base_unit: true,
+      pricing_unit: true,
+      unit_category: true,
+      category: { select: { id: true, name: true } },
+      updated_at: true,
+    },
+  })
 
   return { products, total, page, per_page: take, total_pages: Math.ceil(total / take) }
 }
@@ -77,7 +66,8 @@ async function getLowStockCount() {
 
 async function getLowStock(search) {
   if (search) {
-    const term = `%${search}%`
+    const literal = search.trim().replace(/[\\%_]/g, '\\$&')
+    const term = `%${literal}%`
     return prisma.$queryRaw`
       SELECT p.id, p.name, p.sku, p.barcode, p.quantity, p.low_stock_threshold, p.base_unit, p.pricing_unit,
              json_build_object('id', c.id, 'name', c.name) as category
@@ -85,7 +75,9 @@ async function getLowStock(search) {
       JOIN "Category" c ON c.id = p.category_id
       WHERE p.is_active = true AND p.quantity <= p.low_stock_threshold
         AND (p.name ILIKE ${term} OR p.sku ILIKE ${term} OR (p.barcode IS NOT NULL AND p.barcode ILIKE ${term}))
-      ORDER BY p.quantity ASC
+      ORDER BY CASE WHEN lower(p.sku) = lower(${search.trim()}) THEN 0
+                    WHEN p.sku ILIKE ${term} THEN 1 ELSE 2 END,
+               p.quantity ASC, p.name ASC, p.id ASC
     `
   }
   return prisma.$queryRaw`
