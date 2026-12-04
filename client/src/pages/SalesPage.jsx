@@ -930,6 +930,7 @@ export default function SalesPage() {
           const receiptModel = getReceiptDataModel(detailsSale)
           const computedItems = receiptModel.items || []
           const receiptSummary = receiptModel.summary || {}
+          const changeGiven = detailsSale.payment?.change_given ?? detailsSale.payments?.[0]?.change_given ?? detailsSale.change_amount ?? 0
           return (
             <div className="space-y-5 text-xs text-slate-700">
               {/* Header info bar */}
@@ -1083,16 +1084,16 @@ export default function SalesPage() {
                     <span>Amount Paid:</span>
                     <span className="font-mono font-semibold text-success-800">{fmt(detailsSale.amount_paid ?? detailsSale.total_amount)}</span>
                   </div>
+                  {parseFloat(changeGiven || 0) > 0 && (
+                    <div className="flex justify-between text-slate-500">
+                      <span>Change Given:</span>
+                      <span className="font-mono">{fmt(changeGiven)}</span>
+                    </div>
+                  )}
                   {parseFloat(detailsSale.balance_due || 0) > 0 && (
                     <div className="flex justify-between text-danger-700 font-semibold">
                       <span>Balance Due:</span>
                       <span className="font-mono">{fmt(detailsSale.balance_due)}</span>
-                    </div>
-                  )}
-                  {parseFloat(detailsSale.change_amount || 0) > 0 && (
-                  <div className="flex justify-between text-slate-500">
-                      <span>Change Given:</span>
-                      <span className="font-mono">{fmt(detailsSale.change_amount)}</span>
                     </div>
                   )}
                 </div>
