@@ -1937,7 +1937,7 @@ export default function POSPage() {
           {showProductDropdown && searchDropdownResults.length > 0 && (
             <div
               data-testid="product-search-dropdown"
-              className="absolute left-0 right-0 top-full mt-2 z-50 rounded-2xl border border-white/90 bg-white/82 p-1.5 shadow-glass-xl backdrop-blur-xl max-h-80 overflow-y-auto"
+              className="absolute left-0 right-0 top-full mt-2 z-50 max-h-80 overflow-y-auto rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl"
             >
               {searchDropdownResults.map((product, idx) => {
                 const isSelected = idx === dropdownSelectedIndex
@@ -1961,8 +1961,8 @@ export default function POSPage() {
                     }}
                     className={`pos-search-suggestion relative flex items-center gap-3 rounded-xl border px-3 py-2.5 cursor-pointer transition-all duration-150 select-none ${
                       isSelected
-                        ? 'border-blue-600/90 bg-gradient-to-r from-blue-50/95 to-indigo-50/70 text-primary-950 shadow-sm ring-1 ring-blue-100/80'
-                        : 'border-transparent text-slate-800 hover:border-slate-100 hover:bg-white/90 hover:shadow-sm'
+                        ? 'border-blue-200 bg-blue-50 text-primary-950 shadow-sm ring-1 ring-blue-100'
+                        : 'border-transparent text-slate-800 hover:border-slate-200 hover:bg-slate-50'
                     }`}
                   >
                     {/* Left: Thumbnail/Icon + Product Info */}
@@ -1971,10 +1971,10 @@ export default function POSPage() {
                         <img
                           src={unifiedProductImageUrl || product.image_url}
                           alt=""
-                          className="h-11 w-11 flex-shrink-0 rounded-xl border border-white object-cover shadow-sm"
+                          className="h-11 w-11 flex-shrink-0 rounded-xl border border-slate-200 object-cover shadow-sm"
                         />
                       ) : (
-                        <div className="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-xl border border-white/90 bg-gradient-to-br from-blue-50 to-indigo-100/80 text-blue-400 shadow-sm">
+                        <div className="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-xl border border-blue-100 bg-blue-50 text-blue-500 shadow-sm">
                           <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
                             <path strokeLinecap="round" strokeLinejoin="round" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
                           </svg>
@@ -1987,7 +1987,7 @@ export default function POSPage() {
                               {product.name}
                             </span>
                             {product.unit_category && (
-                              <span className="flex-shrink-0 rounded-full border border-white bg-white/75 px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-[0.12em] text-slate-500 shadow-[0_1px_3px_rgba(15,23,42,0.05)]">
+                              <span className="flex-shrink-0 rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-[0.12em] text-slate-500 shadow-[0_1px_3px_rgba(15,23,42,0.05)]">
                                 {product.base_unit || product.unit_category}
                               </span>
                             )}
