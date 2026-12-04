@@ -160,7 +160,6 @@ if (require.main === module) {
     logger.info(`Server running on port ${PORT} in ${process.env.NODE_ENV || 'development'} mode`)
     const { retryProductImageCleanup } = require('./services/productImageService')
     retryProductImageCleanup()
-    setInterval(retryProductImageCleanup, 60_000).unref()
   })
 }
 

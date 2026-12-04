@@ -264,14 +264,13 @@ export default function DashboardPage() {
   const fetchCharts = useCallback(async (isBackground = false) => {
     try {
       if (!isBackground) setLoadingCharts(true)
-      const [dailyRes, topRes, productsRes] = await Promise.all([
+      const [dailyRes, productsRes] = await Promise.all([
         reportsService.salesByDay({ start_date: sevenDaysAgoStr, end_date: today }),
-        reportsService.topProducts({ limit: 5, start_date: sevenDaysAgoStr, end_date: today }),
         reportsService.topProducts({ limit: 8, start_date: sevenDaysAgoStr, end_date: today }),
       ])
       setDailySales(dailyRes.data?.data ?? dailyRes.data ?? [])
-      setTopProducts(topRes.data?.data ?? topRes.data ?? [])
       setProductSales(productsRes.data?.data ?? productsRes.data ?? [])
+      setTopProducts((productsRes.data?.data ?? productsRes.data ?? []).slice(0, 5))
     } catch {
       // non-fatal
     } finally {

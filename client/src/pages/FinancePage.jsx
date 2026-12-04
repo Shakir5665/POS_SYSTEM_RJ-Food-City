@@ -161,7 +161,6 @@ export default function FinancePage() {
 
   // Initial load
   useEffect(() => {
-    fetchSummary()
     financeService.categories().then((res) => {
       const cats = res.data?.data || []
       setCategories(cats)
