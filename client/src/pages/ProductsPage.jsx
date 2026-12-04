@@ -329,7 +329,7 @@ export default function ProductsPage() {
 
         {/* Pagination */}
         {meta.total_pages > 1 && (
-          <div className="flex items-center justify-between pt-1">
+          <div className="flex max-sm:flex-col max-sm:items-start max-sm:gap-2 items-center justify-between pt-1">
             <p className="text-xs font-medium text-slate-500">
               Page {meta.page} of {meta.total_pages} &mdash; {meta.total} results
             </p>

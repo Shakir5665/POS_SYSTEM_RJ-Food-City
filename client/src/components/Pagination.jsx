@@ -22,7 +22,7 @@ export function Pagination({ page, total_pages, onPageChange }) {
   const disabled = `${btnBase} bg-slate-50 text-slate-300 border border-slate-100 cursor-not-allowed`
 
   return (
-    <div className="flex items-center gap-1.5">
+    <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5">
       <button
         onClick={() => onPageChange(page - 1)}
         disabled={page === 1}

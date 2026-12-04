@@ -219,7 +219,7 @@ export default function CustomersPage() {
         />
 
         {meta.total_pages > 1 && (
-          <div className="flex items-center justify-between pt-1">
+          <div className="flex max-sm:flex-col max-sm:items-start max-sm:gap-2 items-center justify-between pt-1">
             <p className="text-xs font-medium text-slate-500">
               Page {page} of {meta.total_pages}
             </p>
@@ -266,7 +266,7 @@ export default function CustomersPage() {
               className="w-full rounded-xl border border-slate-200/90 bg-white/90 px-3.5 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-600 transition-all placeholder:text-slate-400"
             />
           </div>
-          <div className="flex justify-end gap-2.5 pt-2">
+          <div className="flex max-sm:flex-wrap justify-end gap-2.5 pt-2">
             <Button variant="secondary" type="button" onClick={closeModal} disabled={saving}>
               Cancel
             </Button>

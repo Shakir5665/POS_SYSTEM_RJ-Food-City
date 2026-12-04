@@ -709,7 +709,7 @@ export default function PurchasesPage() {
         </div>
 
         {/* View Switcher: Purchase Orders vs Purchase Returns */}
-        <div className="flex gap-1.5 p-1 bg-white/70 backdrop-blur-md rounded-2xl border border-white/80 shadow-glass-sm w-fit">
+        <div className="flex gap-1.5 p-1 bg-white/70 backdrop-blur-md rounded-2xl border border-white/80 shadow-glass-sm w-fit max-w-full overflow-x-auto">
           <button
             onClick={() => setActiveTab('ORDERS')}
             className={`px-4 py-2 text-sm font-semibold rounded-xl transition-all duration-150 ${
@@ -735,7 +735,7 @@ export default function PurchasesPage() {
         {/* Filter Controls */}
         <GlassCard className="p-4 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
           {activeTab === 'ORDERS' ? (
-            <div className="flex gap-1 bg-slate-100/80 p-1 rounded-xl w-fit">
+            <div className="flex gap-1 bg-slate-100/80 p-1 rounded-xl w-fit max-w-full overflow-x-auto">
               {[
                 { key: 'ALL', label: 'All Orders' },
                 { key: 'ORDERED', label: 'Ordered' },
@@ -814,7 +814,7 @@ export default function PurchasesPage() {
 
         {/* Pagination */}
         {activeTab === 'ORDERS' && meta.total_pages > 1 && (
-          <div className="flex items-center justify-between">
+          <div className="flex max-sm:flex-col max-sm:items-start max-sm:gap-2 items-center justify-between">
             <p className="text-sm text-slate-500 font-medium">
               Page {meta.page} of {meta.total_pages} &mdash; {meta.total} orders
             </p>
@@ -822,7 +822,7 @@ export default function PurchasesPage() {
           </div>
         )}
         {activeTab === 'RETURNS' && returnsMeta.total_pages > 1 && (
-          <div className="flex items-center justify-between">
+          <div className="flex max-sm:flex-col max-sm:items-start max-sm:gap-2 items-center justify-between">
             <p className="text-sm text-slate-500 font-medium">
               Page {returnsMeta.page} of {returnsMeta.total_pages} &mdash; {returnsMeta.total} returns
             </p>
@@ -1034,7 +1034,7 @@ export default function PurchasesPage() {
 
           {/* Line Items Table */}
           {lineItems.length > 0 ? (
-            <div className="border border-gray-200 rounded-lg overflow-hidden">
+            <div className="border border-gray-200 rounded-lg overflow-x-auto">
               <table className="min-w-full divide-y divide-gray-200 text-xs">
                 <thead className="bg-gray-50">
                   <tr>
@@ -1140,7 +1140,7 @@ export default function PurchasesPage() {
             )}
           </div>
 
-          <div className="flex gap-3 justify-end pt-2">
+          <div className="flex max-sm:flex-wrap gap-3 justify-end pt-2">
             <Button variant="secondary" type="button" onClick={() => setCreateModalOpen(false)}>
               Cancel
             </Button>
@@ -1260,7 +1260,7 @@ export default function PurchasesPage() {
               </div>
             </div>
 
-            <div className="flex gap-2 justify-end pt-2">
+            <div className="flex max-sm:flex-wrap gap-2 justify-end pt-2">
               {selectedPurchase.status === 'ORDERED' && (
                 <Button
                   variant="success"
@@ -1326,7 +1326,7 @@ export default function PurchasesPage() {
             {/* Line items return selection */}
             <div>
               <p className="font-bold uppercase text-gray-600 mb-2">Select Items & Quantities to Return</p>
-              <div className="border border-gray-200 rounded-lg overflow-hidden">
+              <div className="border border-gray-200 rounded-lg overflow-x-auto">
                 <table className="min-w-full divide-y divide-gray-200">
                   <thead className="bg-gray-50">
                     <tr>
@@ -1420,7 +1420,7 @@ export default function PurchasesPage() {
               </div>
             </div>
 
-            <div className="flex justify-end gap-2 pt-2">
+            <div className="flex max-sm:flex-wrap justify-end gap-2 pt-2">
               <Button
                 variant="secondary"
                 onClick={() => setReturnPurchaseTarget(null)}
@@ -1541,7 +1541,7 @@ export default function PurchasesPage() {
             {/* Returned Items */}
             <div>
               <p className="font-semibold text-gray-700 mb-1">Returned Items:</p>
-              <div className="border border-gray-200 rounded-lg overflow-hidden">
+              <div className="border border-gray-200 rounded-lg overflow-x-auto">
                 <table className="min-w-full divide-y divide-gray-200">
                   <thead className="bg-gray-50">
                     <tr>
@@ -1608,7 +1608,7 @@ export default function PurchasesPage() {
                   </div>
                 </div>
 
-                <div className="flex justify-end pt-1">
+                <div className="flex max-sm:flex-wrap justify-end pt-1">
                   <Button
                     size="sm"
                     variant="success"
@@ -1642,7 +1642,7 @@ export default function PurchasesPage() {
               </div>
             )}
 
-            <div className="flex justify-end pt-2">
+            <div className="flex max-sm:flex-wrap justify-end pt-2">
               <Button variant="secondary" onClick={() => setSelectedReturnDetails(null)}>
                 Close
               </Button>

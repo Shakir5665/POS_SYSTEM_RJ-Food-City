@@ -423,7 +423,7 @@ export default function CreateSaleReturnPage() {
             Items marked for restocking are added to inventory. The return receives a unique credit note reference.
           </p>
 
-          <div className="flex justify-end gap-3 pt-3 border-t border-gray-100">
+          <div className="flex max-sm:flex-wrap justify-end gap-3 pt-3 border-t border-gray-100">
             <Button variant="ghost" onClick={() => setShowConfirmModal(false)} disabled={isSubmitting}>
               Back
             </Button>

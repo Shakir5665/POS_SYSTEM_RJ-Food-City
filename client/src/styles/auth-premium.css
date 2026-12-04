@@ -135,6 +135,60 @@
 }
 @media(prefers-reduced-motion:reduce){.auth-premium:before,.auth-premium:after{animation:none!important}}
 
+/* Let the document scroll as the keyboard or validation messages take up space. */
+@media (max-width: 760px),
+       (max-width: 1024px) and (orientation: portrait),
+       (max-width: 1024px) and (max-height: 540px) {
+  .auth-premium {
+    height: auto;
+    min-height: 100vh;
+    min-height: 100svh;
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+    gap: clamp(10px, 2vw, 18px);
+    padding: clamp(10px, 2.5vw, 24px);
+    overflow: hidden;
+    overflow: clip;
+  }
+
+  .auth-login-region {
+    grid-row: 1;
+    padding: clamp(16px, 4vw, 32px);
+  }
+
+  .auth-login-card {
+    max-width: 420px;
+    padding: clamp(4px, 2vw, 18px);
+  }
+}
+
+/* Give the existing product preview its own column on stacked tablet layouts. */
+@media (min-width: 761px) and (max-width: 1024px) and (orientation: portrait),
+       (min-width: 761px) and (max-width: 1024px) and (max-height: 540px) {
+  .auth-marketing {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 16px 24px;
+  }
+  .auth-marketing-copy, .auth-tagline { grid-column: 1; margin: 0; }
+  .auth-marketing-copy { width: 100%; }
+  .auth-showcase { position: relative; grid-column: 2; grid-row: 1 / 4; }
+  .auth-product-stage { width: 100%; right: 0; }
+  .metric-sales { top: 0; }
+  .metric-products { left: 0; bottom: 0; }
+}
+
+@media (pointer: coarse) {
+  .auth-login-card input, .auth-login-card button { min-height: 44px; }
+  .auth-login-card input { font-size: 16px; }
+  .auth-login-card button[type="button"] {
+    min-width: 44px;
+    padding: 0;
+    justify-content: center;
+  }
+  .auth-login-card input[name="password"] { padding-right: 48px; }
+}
+
 
 
 

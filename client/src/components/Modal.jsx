@@ -96,7 +96,7 @@ export function Modal({ isOpen, onClose, title, children, size = 'md' }) {
 
   return (
     <div className="fixed inset-0 z-50 overflow-y-auto">
-      <div className="flex min-h-full items-center justify-center p-4">
+      <div className="dialog-frame flex min-h-full items-center justify-center p-2 sm:p-4">
         {/* Backdrop with soft blur */}
         <div
           className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs transition-opacity duration-200"
@@ -106,9 +106,9 @@ export function Modal({ isOpen, onClose, title, children, size = 'md' }) {
         <div
           ref={modalRef}
           role="dialog" aria-modal="true" aria-labelledby={titleId}
-          className={`relative bg-white/95 backdrop-blur-xl rounded-2xl border border-white/90 shadow-glass-xl w-full ${sizes[size]} ${isFullSize ? 'flex max-h-[92vh] flex-col' : ''} z-10 transition-all duration-200 overflow-hidden`}
+          className={`dialog-panel relative min-w-0 bg-white/95 backdrop-blur-xl rounded-2xl border border-white/90 shadow-glass-xl w-full ${sizes[size]} ${isFullSize ? 'flex max-h-[92vh] flex-col' : ''} z-10 transition-all duration-200 overflow-hidden`}
         >
-          <div className="flex shrink-0 items-center justify-between px-6 py-4 border-b border-slate-100/90 bg-white/50">
+          <div className="flex shrink-0 items-center justify-between gap-2 px-4 py-3 sm:px-6 sm:py-4 border-b border-slate-100/90 bg-white/50">
             <h2 id={titleId} className="text-base font-bold text-slate-900 tracking-tight">{title}</h2>
             <button
               onClick={onClose}
@@ -121,7 +121,7 @@ export function Modal({ isOpen, onClose, title, children, size = 'md' }) {
               </svg>
             </button>
           </div>
-          <div className={`px-6 py-5 ${isFullSize ? 'min-h-0 max-h-[calc(92vh-5rem)] overflow-y-auto' : 'max-h-[calc(100vh-10rem)] overflow-y-auto'}`}>{children}</div>
+          <div className={`dialog-content px-4 py-4 sm:px-6 sm:py-5 ${isFullSize ? 'min-h-0 max-h-[calc(92vh-5rem)] overflow-y-auto' : 'max-h-[calc(100vh-10rem)] overflow-y-auto'}`}>{children}</div>
         </div>
       </div>
     </div>

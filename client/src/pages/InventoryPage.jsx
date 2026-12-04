@@ -313,7 +313,7 @@ export default function InventoryPage() {
           title="Inventory Management"
           subtitle="Track inventory levels and record stock adjustments."
           actions={
-            <div className="flex w-fit gap-1.5 rounded-2xl border border-white/80 bg-white/70 p-1 shadow-glass-sm backdrop-blur-md">
+            <div className="flex w-fit max-w-full overflow-x-auto gap-1.5 rounded-2xl border border-white/80 bg-white/70 p-1 shadow-glass-sm backdrop-blur-md">
               <button
                 type="button"
                 onClick={() => setViewMode('balances')}
@@ -376,7 +376,7 @@ export default function InventoryPage() {
             {/* Controls: Tabs & Live Search */}
             <GlassCard className="p-4">
             <div className="flex flex-col items-stretch justify-between gap-3 lg:flex-row lg:items-center">
-              <div className="flex w-fit gap-1.5 rounded-2xl border border-white/80 bg-white/70 p-1 shadow-glass-sm backdrop-blur-md">
+              <div className="flex w-fit max-w-full overflow-x-auto gap-1.5 rounded-2xl border border-white/80 bg-white/70 p-1 shadow-glass-sm backdrop-blur-md">
                 {TABS.map((tab) => (
                   <button
                     key={tab.key}
@@ -450,7 +450,7 @@ export default function InventoryPage() {
 
             {/* Pagination */}
             {activeTab !== 'low' && meta.total_pages > 1 && (
-              <div className="flex items-center justify-between pt-1">
+              <div className="flex max-sm:flex-col max-sm:items-start max-sm:gap-2 items-center justify-between pt-1">
                 <p className="text-xs font-medium text-slate-500">
                   Page {meta.page} of {meta.total_pages} &mdash; {meta.total} results
                 </p>
@@ -590,7 +590,7 @@ export default function InventoryPage() {
 
             {/* Adjustments Pagination */}
             {adjMeta.total_pages > 1 && (
-              <div className="flex items-center justify-between pt-1">
+              <div className="flex max-sm:flex-col max-sm:items-start max-sm:gap-2 items-center justify-between pt-1">
                 <p className="text-xs font-medium text-slate-500">
                   Page {adjMeta.page} of {adjMeta.total_pages} &mdash; {adjMeta.total} adjustments
                 </p>
@@ -677,7 +677,7 @@ export default function InventoryPage() {
                 </div>
               </div>
 
-              <div className="flex justify-end pt-2">
+              <div className="flex max-sm:flex-wrap justify-end pt-2">
                 <Button variant="secondary" onClick={() => setIsDetailOpen(false)}>
                   Close
                 </Button>

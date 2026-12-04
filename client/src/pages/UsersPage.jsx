@@ -392,7 +392,7 @@ export default function UsersPage() {
         </div>
 
         {meta.total_pages > 1 && (
-          <div className="flex items-center justify-between pt-1">
+          <div className="flex max-sm:flex-col max-sm:items-start max-sm:gap-2 items-center justify-between pt-1">
             <p className="text-xs font-medium text-slate-500">
               Page {page} of {meta.total_pages}
             </p>
@@ -454,7 +454,7 @@ export default function UsersPage() {
               ))}
             </select>
           </div>
-          <div className="flex justify-end gap-2.5 pt-2">
+          <div className="flex max-sm:flex-wrap justify-end gap-2.5 pt-2">
             <Button variant="secondary" type="button" onClick={() => setCreateOpen(false)} disabled={saving}>
               Cancel
             </Button>
@@ -521,7 +521,7 @@ export default function UsersPage() {
               </label>
             </>
           )}
-          <div className="flex justify-end gap-2.5 pt-2">
+          <div className="flex max-sm:flex-wrap justify-end gap-2.5 pt-2">
             <Button variant="secondary" type="button" onClick={() => setEditOpen(false)} disabled={saving}>
               Cancel
             </Button>
@@ -547,7 +547,7 @@ export default function UsersPage() {
             error={newPasswordError}
             autoFocus
           />
-          <div className="flex justify-end gap-2.5 pt-2">
+          <div className="flex max-sm:flex-wrap justify-end gap-2.5 pt-2">
             <Button variant="secondary" type="button" onClick={() => setResetOpen(false)} disabled={saving}>
               Cancel
             </Button>
@@ -564,7 +564,7 @@ export default function UsersPage() {
           <p className="text-sm text-slate-600">
             Archive <span className="font-bold text-slate-900">{deleteTarget?.full_name}</span>? They will lose access to sign in, and their existing records will remain linked to their account. You can restore them later.
           </p>
-          <div className="flex justify-end gap-2.5 pt-2">
+          <div className="flex max-sm:flex-wrap justify-end gap-2.5 pt-2">
             <Button variant="secondary" onClick={() => setDeleteTarget(null)} disabled={deleting}>
               Cancel
             </Button>

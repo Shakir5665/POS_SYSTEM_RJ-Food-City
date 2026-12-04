@@ -438,7 +438,7 @@ export default function MigrationPage() {
         </div>
 
         {/* Navigation Tabs */}
-        <div className="flex gap-1.5 p-1 bg-white/70 backdrop-blur-md rounded-2xl border border-white/80 shadow-glass-sm w-fit overflow-x-auto">
+        <div className="flex gap-1.5 p-1 bg-white/70 backdrop-blur-md rounded-2xl border border-white/80 shadow-glass-sm w-fit max-w-full overflow-x-auto">
           <button
             onClick={() => setActiveTab('universal')}
             className={`px-4 py-2 text-sm font-semibold rounded-xl transition-all duration-150 whitespace-nowrap ${
@@ -488,7 +488,7 @@ export default function MigrationPage() {
           <div className="space-y-6">
             {/* Section A — Upload Excel */}
             <GlassCard className="p-6 space-y-4">
-              <div className="flex items-center justify-between">
+              <div className="flex max-sm:flex-wrap max-sm:gap-y-2 items-center justify-between">
                 <div>
                   <h3 className="text-base font-bold text-slate-900">Section A — Upload Excel File</h3>
                   <p className="text-xs text-slate-500">
@@ -542,7 +542,7 @@ export default function MigrationPage() {
                   </div>
                 </div>
               ) : (
-                <div className="flex items-center justify-between p-4 bg-primary-50/50 border border-primary-200 rounded-xl">
+                <div className="flex max-sm:flex-wrap max-sm:gap-y-2 items-center justify-between p-4 bg-primary-50/50 border border-primary-200 rounded-xl">
                   <div className="flex items-center gap-3">
                     <span className="text-2xl">📊</span>
                     <div>
@@ -696,7 +696,7 @@ export default function MigrationPage() {
                         : 'border-gray-200 hover:border-gray-300 bg-white'
                     }`}
                   >
-                    <div className="flex items-center justify-between">
+                    <div className="flex max-sm:flex-wrap max-sm:gap-y-2 items-center justify-between">
                       <span className="font-bold text-sm text-gray-900">Insert Only (Default)</span>
                       <input
                         type="radio"
@@ -719,7 +719,7 @@ export default function MigrationPage() {
                         : 'border-gray-200 hover:border-gray-300 bg-white'
                     }`}
                   >
-                    <div className="flex items-center justify-between">
+                    <div className="flex max-sm:flex-wrap max-sm:gap-y-2 items-center justify-between">
                       <span className="font-bold text-sm text-gray-900">Update Existing</span>
                       <input
                         type="radio"
@@ -742,7 +742,7 @@ export default function MigrationPage() {
                         : 'border-gray-200 hover:border-gray-300 bg-white'
                     }`}
                   >
-                    <div className="flex items-center justify-between">
+                    <div className="flex max-sm:flex-wrap max-sm:gap-y-2 items-center justify-between">
                       <span className="font-bold text-sm text-gray-900">Upsert</span>
                       <input
                         type="radio"
@@ -763,7 +763,7 @@ export default function MigrationPage() {
             {/* Section E — Validation Summary */}
             {validationReport && (
               <div className="bg-white rounded-xl border border-gray-200 p-6 shadow-2xs space-y-4">
-                <div className="flex items-center justify-between">
+                <div className="flex max-sm:flex-wrap max-sm:gap-y-2 items-center justify-between">
                   <div>
                     <h3 className="text-base font-bold text-gray-900">Section E — Validation Summary</h3>
                     <p className="text-xs text-gray-500">
@@ -836,7 +836,7 @@ export default function MigrationPage() {
             {/* Section D — Data Preview */}
             {validationReport && previewRows.length > 0 && (
               <div className="bg-white rounded-xl border border-gray-200 p-6 shadow-2xs space-y-4">
-                <div className="flex items-center justify-between">
+                <div className="flex max-sm:flex-wrap max-sm:gap-y-2 items-center justify-between">
                   <div>
                     <h3 className="text-base font-bold text-gray-900">Section D — Data Preview</h3>
                     <p className="text-xs text-gray-500">
@@ -938,7 +938,7 @@ export default function MigrationPage() {
             {/* Section G — Import Progress */}
             {activeJob && (
               <div className="bg-white rounded-xl border border-gray-200 p-6 shadow-2xs space-y-4">
-                <div className="flex items-center justify-between">
+                <div className="flex max-sm:flex-wrap max-sm:gap-y-2 items-center justify-between">
                   <div className="flex items-center gap-2">
                     <span className="text-xl">
                       {activeJob.status === 'RUNNING' ? '🔄' : activeJob.status === 'COMPLETED' ? '✅' : '⚠️'}
@@ -1015,7 +1015,7 @@ export default function MigrationPage() {
 
             {/* Section H — Import History */}
             <div className="bg-white rounded-xl border border-gray-200 p-6 shadow-2xs space-y-4">
-              <div className="flex items-center justify-between">
+              <div className="flex max-sm:flex-wrap max-sm:gap-y-2 items-center justify-between">
                 <div>
                   <h3 className="text-base font-bold text-gray-900">Section H — Import History &amp; Audit</h3>
                   <p className="text-xs text-gray-500">
@@ -1157,7 +1157,7 @@ export default function MigrationPage() {
             {/* Schema Guide Table */}
             {schemaGuide && (
               <div className="bg-white rounded-xl border border-gray-200 p-6 shadow-2xs space-y-4">
-                <div className="flex items-center justify-between">
+                <div className="flex max-sm:flex-wrap max-sm:gap-y-2 items-center justify-between">
                   <div>
                     <h3 className="text-base font-bold text-gray-900">
                       Columns for &quot;{schemaGuide.tableName}&quot;
@@ -1215,7 +1215,7 @@ export default function MigrationPage() {
         {/* ========================================================================= */}
         {activeTab === 'batches' && (
           <div className="space-y-4">
-            <div className="flex items-center justify-between bg-white p-4 rounded-xl border border-gray-200">
+            <div className="flex max-sm:flex-wrap max-sm:gap-y-2 items-center justify-between bg-white p-4 rounded-xl border border-gray-200">
               <div>
                 <h3 className="font-bold text-gray-900 text-sm">Migration Batches</h3>
                 <p className="text-xs text-gray-500">
@@ -1317,7 +1317,7 @@ export default function MigrationPage() {
         {/* ========================================================================= */}
         {activeTab === 'issues' && (
           <div className="space-y-4">
-            <div className="flex items-center justify-between bg-white p-4 rounded-xl border border-gray-200">
+            <div className="flex max-sm:flex-wrap max-sm:gap-y-2 items-center justify-between bg-white p-4 rounded-xl border border-gray-200">
               <div>
                 <h3 className="font-bold text-gray-900 text-sm">Issues &amp; Unresolved Mappings</h3>
                 <p className="text-xs text-gray-500">
@@ -1424,7 +1424,7 @@ export default function MigrationPage() {
                 </div>
               </div>
 
-              <div className="flex justify-end gap-2 pt-2">
+              <div className="flex max-sm:flex-wrap justify-end gap-2 pt-2">
                 <Button variant="secondary" onClick={() => setShowConfirmModal(false)}>
                   Cancel
                 </Button>
@@ -1480,7 +1480,7 @@ export default function MigrationPage() {
                 />
               </div>
 
-              <div className="flex justify-end gap-2 pt-2">
+              <div className="flex max-sm:flex-wrap justify-end gap-2 pt-2">
                 <Button
                   variant="secondary"
                   disabled={isClearingDb}

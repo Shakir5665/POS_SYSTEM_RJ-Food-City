@@ -268,7 +268,7 @@ export function DashboardLayout({ children }) {
           ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'}`}
       >
         {/* Brand Header */}
-        <div className="flex items-center px-1 py-1 border-b border-slate-100/90 bg-white/50 backdrop-blur-sm">
+        <div className="flex mt-0.5 items-center px-1 py-1 border-b border-slate-100/90 bg-white/50 backdrop-blur-sm">
           <img
             src={logoUrl || '/logo.png'}
             alt="Store Logo"
@@ -276,7 +276,7 @@ export function DashboardLayout({ children }) {
           />
           <span className="h-5 w-px flex-shrink-0 bg-gradient-to-b from-transparent via-blue-200 to-transparent" />
           <div className="min-w-0 flex-1">
-            <p className="mt-0.5 truncate text-[12px] font-bold uppercase tracking-[0.14em]" style={{ color: storeNameColor || '#1e40af' }} title={storeName || 'Store'}>
+            <p className="mt-0.5 truncate text-[15px] font-bold tracking-[0.14em]" style={{ color: storeNameColor || '#1e40af' }} title={storeName || 'Store'}>
               {storeName || 'Store'}
             </p>
             

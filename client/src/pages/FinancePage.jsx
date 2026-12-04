@@ -505,7 +505,7 @@ export default function FinancePage() {
         />
 
         {/* Top Navigation Tabs */}
-        <div className="flex gap-1.5 p-1 bg-white/70 backdrop-blur-md rounded-2xl border border-white/80 shadow-glass-sm w-fit overflow-x-auto">
+        <div className="flex gap-1.5 p-1 bg-white/70 backdrop-blur-md rounded-2xl border border-white/80 shadow-glass-sm w-fit max-w-full overflow-x-auto">
           {TABS.map((tab) => (
             <button
               key={tab.key}
@@ -839,7 +839,7 @@ export default function FinancePage() {
                   placeholder="New category name (e.g. Repairs)"
                   value={newCatName}
                   onChange={(e) => setNewCatName(e.target.value)}
-                  className="flex-1 px-3 py-1.5 text-xs border border-gray-300 rounded focus:ring-1 focus:ring-primary-500 bg-white"
+                  className="min-w-0 flex-1 px-3 py-1.5 text-xs border border-gray-300 rounded focus:ring-1 focus:ring-primary-500 bg-white"
                 />
                 <Button
                   size="sm"
@@ -918,7 +918,7 @@ export default function FinancePage() {
             placeholder="e.g. Power bill for shop counter"
           />
 
-          <div className="flex gap-3 justify-end pt-2">
+          <div className="flex max-sm:flex-wrap gap-3 justify-end pt-2">
             <Button variant="secondary" type="button" onClick={() => setExpenseModalOpen(false)}>
               Cancel
             </Button>
@@ -995,7 +995,7 @@ export default function FinancePage() {
             placeholder="e.g. Cashier Counter 1"
           />
 
-          <div className="flex gap-3 justify-end pt-2">
+          <div className="flex max-sm:flex-wrap gap-3 justify-end pt-2">
             <Button variant="secondary" type="button" onClick={() => setAssetModalOpen(false)}>
               Cancel
             </Button>
@@ -1063,7 +1063,7 @@ export default function FinancePage() {
             placeholder="e.g. Additional working capital"
           />
 
-          <div className="flex gap-3 justify-end pt-2">
+          <div className="flex max-sm:flex-wrap gap-3 justify-end pt-2">
             <Button variant="secondary" type="button" onClick={() => setEquityModalOpen(false)}>
               Cancel
             </Button>

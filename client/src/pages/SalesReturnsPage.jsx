@@ -317,7 +317,7 @@ export default function SalesReturnsPage() {
             {/* Returned Items */}
             <div>
               <p className="text-xs font-bold uppercase text-gray-700 mb-2">Returned Line Items</p>
-              <div className="border border-gray-200 rounded-lg overflow-hidden">
+              <div className="border border-gray-200 rounded-lg overflow-x-auto">
                 <table className="min-w-full divide-y divide-gray-200 text-xs">
                   <thead className="bg-gray-50">
                     <tr>

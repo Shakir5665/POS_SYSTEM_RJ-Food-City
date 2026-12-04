@@ -768,7 +768,7 @@ export default function ProductFormPage() {
           </div>
 
           {/* Form actions */}
-          <div className="flex gap-3 justify-end pt-2">
+          <div className="flex max-sm:flex-wrap gap-3 justify-end pt-2">
             <Button type="button" variant="secondary" onClick={() => navigate('/products')} disabled={isSubmitting}>
               Cancel
             </Button>
@@ -814,7 +814,7 @@ export default function ProductFormPage() {
                 </>
               )}
               {optionModal.error && <p role="alert" className="text-xs text-danger-700">{optionModal.error}</p>}
-              <div className="flex justify-end gap-2.5 pt-2">
+              <div className="flex max-sm:flex-wrap justify-end gap-2.5 pt-2">
                 <Button type="button" variant="secondary" disabled={optionModal.saving} onClick={() => setOptionModal(null)}>
                   Cancel
                 </Button>

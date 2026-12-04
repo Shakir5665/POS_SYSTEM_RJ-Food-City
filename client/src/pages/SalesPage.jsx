@@ -683,7 +683,7 @@ export default function SalesPage() {
         <UnmatchedPayments />
 
         {/* Top Tab Bar: Sales Transactions vs Sales Returns */}
-        <div className="flex gap-1.5 p-1 bg-white/70 backdrop-blur-md rounded-2xl border border-white/80 shadow-glass-sm w-fit">
+        <div className="flex gap-1.5 p-1 bg-white/70 backdrop-blur-md rounded-2xl border border-white/80 shadow-glass-sm w-fit max-w-full overflow-x-auto">
           <button
             onClick={() => {
               setActiveTab('SALES')
@@ -980,7 +980,7 @@ export default function SalesPage() {
               {/* Order Items Table */}
               <div>
                 <h3 className="font-semibold text-slate-800 text-sm mb-2">Order Items</h3>
-                <div className="overflow-hidden rounded-xl border border-white/90 bg-white/65 shadow-[0_6px_18px_-16px_rgba(15,23,42,0.35)] backdrop-blur-md">
+                <div className="overflow-x-auto rounded-xl border border-white/90 bg-white/65 shadow-[0_6px_18px_-16px_rgba(15,23,42,0.35)] backdrop-blur-md">
                   <table className="min-w-full divide-y divide-slate-200/80 text-xs">
                     <thead className="bg-gradient-to-r from-slate-50/95 via-blue-50/75 to-indigo-50/65">
                       <tr>
@@ -1146,7 +1146,7 @@ export default function SalesPage() {
             </div>
 
             {/* Editable items table */}
-            <div className="overflow-hidden rounded-xl border border-white/90 bg-white/65 shadow-[0_6px_18px_-16px_rgba(15,23,42,0.35)] backdrop-blur-md">
+            <div className="overflow-x-auto rounded-xl border border-white/90 bg-white/65 shadow-[0_6px_18px_-16px_rgba(15,23,42,0.35)] backdrop-blur-md">
               <table className="min-w-full divide-y divide-slate-200/80 text-xs">
                 <thead className="bg-gradient-to-r from-slate-50/95 via-blue-50/75 to-indigo-50/65">
                   <tr>
@@ -1527,7 +1527,7 @@ export default function SalesPage() {
             {/* Line items return table */}
             <div>
               <p className="text-xs font-bold uppercase text-gray-600 mb-2">Select Items & Quantities to Return</p>
-              <div className="border border-gray-200 rounded-lg overflow-hidden">
+              <div className="border border-gray-200 rounded-lg overflow-x-auto">
                 <table className="min-w-full divide-y divide-gray-200 text-xs">
                   <thead className="bg-gray-50">
                     <tr>
@@ -1748,7 +1748,7 @@ export default function SalesPage() {
             {/* Items returned */}
             <div>
               <p className="font-semibold text-gray-700 mb-1">Returned Items:</p>
-              <div className="border border-gray-200 rounded-lg overflow-hidden">
+              <div className="border border-gray-200 rounded-lg overflow-x-auto">
                 <table className="min-w-full divide-y divide-gray-200">
                   <thead className="bg-gray-50">
                     <tr>

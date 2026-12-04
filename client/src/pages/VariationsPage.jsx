@@ -271,7 +271,7 @@ export default function VariationsPage() {
         />
 
         {meta.total_pages > 1 && (
-          <div className="flex items-center justify-between pt-1">
+          <div className="flex max-sm:flex-col max-sm:items-start max-sm:gap-2 items-center justify-between pt-1">
             <p className="text-xs font-medium text-slate-500">
               Page {page} of {meta.total_pages} &mdash; {meta.total} variations
             </p>
@@ -348,7 +348,7 @@ export default function VariationsPage() {
             </div>
           )}
 
-          <div className="flex justify-end gap-2.5 pt-3">
+          <div className="flex max-sm:flex-wrap justify-end gap-2.5 pt-3">
             <Button
               type="button"
               variant="secondary"
@@ -382,7 +382,7 @@ export default function VariationsPage() {
               Deleting this variation will unassign it from existing products without deleting any products.
             </p>
           </div>
-          <div className="flex justify-end gap-2.5 pt-2">
+          <div className="flex max-sm:flex-wrap justify-end gap-2.5 pt-2">
             <Button variant="secondary" onClick={() => setDeleteTarget(null)} disabled={isDeleting}>
               Cancel
             </Button>

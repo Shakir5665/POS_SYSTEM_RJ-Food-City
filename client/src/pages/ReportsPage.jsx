@@ -490,7 +490,7 @@ export default function ReportsPage() {
                     />
                   </div>
 
-                  <div className="bg-white border border-gray-100 rounded-xl shadow-sm overflow-hidden">
+                  <div className="bg-white border border-gray-100 rounded-xl shadow-sm overflow-x-auto">
                     <table className="min-w-full divide-y divide-gray-200 text-xs">
                       <thead className="bg-gray-50">
                         <tr>
@@ -558,7 +558,7 @@ export default function ReportsPage() {
                     />
                   </div>
 
-                  <div className="bg-white border border-gray-100 rounded-xl shadow-sm overflow-hidden">
+                  <div className="bg-white border border-gray-100 rounded-xl shadow-sm overflow-x-auto">
                     <table className="min-w-full divide-y divide-gray-200 text-xs">
                       <thead className="bg-gray-50">
                         <tr>
@@ -642,7 +642,7 @@ export default function ReportsPage() {
               ) : topData.length === 0 ? (
                 <p className="text-center text-gray-400 py-10">No records for these dates.</p>
               ) : (
-                <div className="bg-white border border-gray-100 rounded-xl shadow-sm overflow-hidden">
+                <div className="bg-white border border-gray-100 rounded-xl shadow-sm overflow-x-auto">
                   <table className="min-w-full divide-y divide-gray-200">
                     <thead className="bg-gray-50">
                       <tr>
@@ -683,7 +683,7 @@ export default function ReportsPage() {
                 <p className="text-center text-gray-400 py-10">No records for these dates.</p>
               ) : (
                 <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
-                  <div className="bg-white border border-gray-100 rounded-xl shadow-sm overflow-hidden">
+                  <div className="bg-white border border-gray-100 rounded-xl shadow-sm overflow-x-auto">
                     <table className="min-w-full divide-y divide-gray-200">
                       <thead className="bg-gray-50">
                         <tr>
@@ -735,7 +735,7 @@ export default function ReportsPage() {
               ) : cashierData.length === 0 ? (
                 <p className="text-center text-gray-400 py-10">No records for these dates.</p>
               ) : (
-                <div className="bg-white border border-gray-100 rounded-xl shadow-sm overflow-hidden">
+                <div className="bg-white border border-gray-100 rounded-xl shadow-sm overflow-x-auto">
                   <table className="min-w-full divide-y divide-gray-200">
                     <thead className="bg-gray-50">
                       <tr>
@@ -774,7 +774,7 @@ export default function ReportsPage() {
               ) : profitData.length === 0 ? (
                 <p className="text-center text-gray-400 py-10">No records for these dates.</p>
               ) : (
-                <div className="bg-white border border-gray-100 rounded-xl shadow-sm overflow-hidden">
+                <div className="bg-white border border-gray-100 rounded-xl shadow-sm overflow-x-auto">
                   <table className="min-w-full divide-y divide-gray-200">
                     <thead className="bg-gray-50">
                       <tr>
@@ -930,7 +930,7 @@ export default function ReportsPage() {
                     </div>
 
                     {financialData.expenses_by_category?.length > 0 ? (
-                      <div className="border border-gray-200 rounded-lg overflow-hidden">
+                      <div className="border border-gray-200 rounded-lg overflow-x-auto">
                         <table className="min-w-full divide-y divide-gray-200 text-sm">
                           <thead className="bg-gray-50">
                             <tr>

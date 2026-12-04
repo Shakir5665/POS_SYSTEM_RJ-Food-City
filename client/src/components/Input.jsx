@@ -15,7 +15,7 @@ export const Input = forwardRef(function Input(
   }, [error, inputId])
 
   return (
-    <div className="flex flex-col gap-1.5">
+    <div className="flex min-w-0 max-w-full flex-col gap-1.5">
       {label && (
         <label htmlFor={inputId} className="text-xs font-semibold text-slate-700 tracking-wide">
           {label}

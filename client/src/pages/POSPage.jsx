@@ -118,7 +118,7 @@ function PaymentModal({ isOpen, onClose, total, customer, onConfirm, onOpenQuick
     <Modal isOpen={isOpen} onClose={isLoading ? undefined : onClose} title="Complete Payment" size="md">
       <div className="space-y-4">
         {/* Total Due & Customer Badge */}
-        <div className="relative flex items-center justify-between gap-3 overflow-hidden rounded-2xl border border-white/90 bg-gradient-to-br from-white/90 via-primary-50/85 to-indigo-100/70 p-4 shadow-[0_14px_32px_-22px_rgba(37,99,235,0.5),inset_0_1px_0_rgba(255,255,255,0.95)] ring-1 ring-primary-100/70 backdrop-blur-md">
+        <div className="relative flex max-sm:flex-wrap items-center justify-between gap-3 overflow-hidden rounded-2xl border border-white/90 bg-gradient-to-br from-white/90 via-primary-50/85 to-indigo-100/70 p-4 shadow-[0_14px_32px_-22px_rgba(37,99,235,0.5),inset_0_1px_0_rgba(255,255,255,0.95)] ring-1 ring-primary-100/70 backdrop-blur-md">
           <div>
             <p className="text-3xs font-bold uppercase tracking-[0.16em] text-primary-700">Amount Due</p>
             <p className="mt-1 text-3xl font-extrabold tracking-tight text-primary-950">{formatCurrency(total)}</p>
@@ -377,7 +377,7 @@ function QuickCustomerModal({ isOpen, onClose, onCustomerCreated }) {
           placeholder="e.g. Colombo Central Market"
         />
 
-        <div className="flex justify-end gap-3 pt-2">
+        <div className="flex max-sm:flex-wrap justify-end gap-3 pt-2">
           <Button variant="secondary" type="button" onClick={onClose} disabled={isLoading}>
             Cancel
           </Button>
@@ -1021,7 +1021,7 @@ export function CartItem({
             <CostPrice value={item.cost_price} />
           </div>
 
-          <div className="mt-1.5 flex items-center justify-between gap-2 rounded-xl border border-blue-100/90 bg-gradient-to-r from-blue-50/85 via-white/70 to-indigo-50/65 px-2.5 py-1.5 text-xs shadow-[inset_0_1px_0_rgba(255,255,255,0.95)] backdrop-blur-sm">
+          <div className="mt-1.5 flex max-sm:flex-wrap items-center justify-between gap-2 rounded-xl border border-blue-100/90 bg-gradient-to-r from-blue-50/85 via-white/70 to-indigo-50/65 px-2.5 py-1.5 text-xs shadow-[inset_0_1px_0_rgba(255,255,255,0.95)] backdrop-blur-sm">
             {/* Left: Discount Checkbox */}
             <div className="flex items-center gap-1.5 min-w-0">
               {hasPredefinedDiscount ? (
@@ -1742,12 +1742,12 @@ export default function POSPage() {
   }
 
   return (
-    <div className="flex h-screen bg-slate-100/60 overflow-hidden relative selection:bg-primary-500 selection:text-white">
+    <div className="pos-workspace flex h-screen bg-slate-100/60 overflow-hidden relative selection:bg-primary-500 selection:text-white">
       {/* Subtle ambient light gradient background */}
       <div className="absolute inset-0 pointer-events-none bg-[radial-gradient(ellipse_80%_80%_at_50%_-20%,rgba(59,130,246,0.08),rgba(255,255,255,0))]" />
 
       {/* ── LEFT PANEL: Product Search ── */}
-      <div className="flex flex-col flex-1 min-w-0 p-4 gap-3 relative z-10">
+      <div className="pos-catalog flex flex-col flex-1 min-w-0 p-4 gap-3 relative z-10">
         {/* Header */}
         <div className="flex items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-3">
@@ -1763,7 +1763,7 @@ export default function POSPage() {
             </div>
            
           </div>
-          <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+          <div className="flex max-w-full shrink-0 flex-wrap items-center gap-2 sm:gap-3">
             <RefreshPageButton size="sm" />
             {['ADMIN', 'MANAGER', 'SUPERADMIN'].includes(user?.role) && (
               <button
@@ -2065,7 +2065,7 @@ export default function POSPage() {
         {/* Product grid */}
         <div className="flex-1 overflow-y-auto">
           {isLoadingProducts && (
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+            <div className="pos-product-grid grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
               {Array.from({ length: 12 }).map((_, i) => (
                 <div key={i} className="bg-white/80 backdrop-blur-md rounded-2xl p-3 border border-white/90 shadow-glass-sm animate-pulse">
                   <div className="w-full h-24 bg-slate-200/80 rounded-xl mb-2.5" />
@@ -2087,7 +2087,7 @@ export default function POSPage() {
           )}
 
           {!isLoadingProducts && products.length > 0 && (
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+            <div className="pos-product-grid grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
               {products.map((product, idx) => {
                 const isSelected = selectedProductIndex === idx
                 const isOut = Number(product.quantity) <= 0
@@ -2140,7 +2140,7 @@ export default function POSPage() {
                       </span>
 
                       {/* Existing Quantity below the price */}
-                      <div className="mt-2 flex items-center justify-between gap-2 rounded-lg border border-white/90 bg-white/55 px-2 py-1.5 text-xs shadow-[inset_0_1px_0_rgba(255,255,255,0.9)]">
+                      <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/90 bg-white/55 px-2 py-1.5 text-xs shadow-[inset_0_1px_0_rgba(255,255,255,0.9)]">
                         <div className="flex items-center gap-1 text-slate-500">
                           <span className="font-normal text-slate-400 text-3xs">Qty:</span>
                           <span className={`font-bold text-xs ${isOut ? 'text-danger-600' : Number(product.quantity) <= Number(product.low_stock_threshold) ? 'text-amber-600' : 'text-slate-800'}`}>
@@ -2161,7 +2161,7 @@ export default function POSPage() {
       </div>
 
       {/* ── RIGHT PANEL: Cart + Payment ── */}
-      <div className="relative z-20 flex w-[clamp(460px,32.4vw,622px)] flex-shrink-0 flex-col border-l border-white/90 bg-white/90 shadow-glass-xl backdrop-blur-xl">
+      <div className="pos-cart relative z-20 flex w-[clamp(460px,32.4vw,622px)] flex-shrink-0 flex-col border-l border-white/90 bg-white/90 shadow-glass-xl backdrop-blur-xl">
         {/* Cart header */}
         <div className="flex items-center justify-between border-b border-slate-100 bg-white/90 px-5 py-3.5">
           <div className="flex items-center gap-2">
@@ -2269,7 +2269,7 @@ export default function POSPage() {
           </div>
 
           {/* Total */}
-          <div className="flex items-center justify-between gap-3 rounded-2xl border border-white/90 bg-gradient-to-r from-white/85 via-blue-50/60 to-indigo-50/55 px-3 py-2 shadow-[0_7px_18px_-16px_rgba(37,99,235,0.5),inset_0_1px_0_rgba(255,255,255,0.95)] backdrop-blur-md">
+          <div className="flex max-sm:flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/90 bg-gradient-to-r from-white/85 via-blue-50/60 to-indigo-50/55 px-3 py-2 shadow-[0_7px_18px_-16px_rgba(37,99,235,0.5),inset_0_1px_0_rgba(255,255,255,0.95)] backdrop-blur-md">
             <div>
               <span className="block text-base font-extrabold leading-tight tracking-tight text-slate-900">Grand Total</span>
               <span className="text-xs font-medium text-slate-500">

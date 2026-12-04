@@ -158,7 +158,7 @@ function CustomTooltip({ active, payload, label, currencySymbol }) {
 const ProductSalesPie = memo(function ProductSalesPie({ productSales, loadingCharts, currencySymbol }) {
   return (
     <div className="bg-white/85 backdrop-blur-md rounded-2xl border border-white/90 shadow-glass-sm p-6">
-      <div className="flex items-center justify-between mb-4">
+      <div className="flex max-sm:flex-wrap max-sm:gap-2 items-center justify-between mb-4">
         <h2 className="text-sm font-bold tracking-tight text-slate-900">Sales by Product</h2>
         <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-100">
           Revenue Share
@@ -536,7 +536,7 @@ export default function DashboardPage() {
         <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
           {/* Revenue line chart */}
           <div className="xl:col-span-2 bg-white/85 backdrop-blur-md rounded-2xl border border-white/90 shadow-glass-sm p-6">
-            <div className="flex items-center justify-between mb-4">
+            <div className="flex max-sm:flex-wrap max-sm:gap-2 items-center justify-between mb-4">
               <div className="flex items-center gap-2">
                 <h2 className="text-sm font-bold tracking-tight text-slate-900">Revenue - Last 7 Days</h2>
                 <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
@@ -597,7 +597,7 @@ export default function DashboardPage() {
         <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
           {/* Top 5 products */}
           <div className="bg-white/85 backdrop-blur-md rounded-2xl border border-white/90 shadow-glass-sm p-6">
-            <div className="flex items-center justify-between mb-4">
+            <div className="flex max-sm:flex-wrap max-sm:gap-2 items-center justify-between mb-4">
               <h2 className="text-sm font-bold tracking-tight text-slate-900">Top 5 Products (Last 7 Days)</h2>
               <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-100">
                 Best Sellers
@@ -645,7 +645,7 @@ export default function DashboardPage() {
 
           {/* Low stock alerts */}
           <div className="bg-white/85 backdrop-blur-md rounded-2xl border border-white/90 shadow-glass-sm p-6">
-            <div className="flex items-center justify-between mb-4">
+            <div className="flex max-sm:flex-wrap max-sm:gap-2 items-center justify-between mb-4">
               <div className="flex items-center gap-2">
                 <h2 className="text-sm font-bold tracking-tight text-slate-900">Low Stock Alerts</h2>
                 {lowStockCount > 0 && (
