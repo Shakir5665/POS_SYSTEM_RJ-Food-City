@@ -72,7 +72,7 @@ async function getLowStock(search) {
       SELECT p.id, p.name, p.sku, p.barcode, p.quantity, p.low_stock_threshold, p.base_unit, p.pricing_unit,
              json_build_object('id', c.id, 'name', c.name) as category
       FROM "Product" p
-      JOIN "Category" c ON c.id = p.category_id
+      LEFT JOIN "Category" c ON c.id = p.category_id
       WHERE p.is_active = true AND p.quantity <= p.low_stock_threshold
         AND (p.name ILIKE ${term} OR p.sku ILIKE ${term} OR (p.barcode IS NOT NULL AND p.barcode ILIKE ${term}))
       ORDER BY CASE WHEN lower(p.sku) = lower(${search.trim()}) THEN 0
@@ -84,7 +84,7 @@ async function getLowStock(search) {
     SELECT p.id, p.name, p.sku, p.barcode, p.quantity, p.low_stock_threshold, p.base_unit, p.pricing_unit,
            json_build_object('id', c.id, 'name', c.name) as category
     FROM "Product" p
-    JOIN "Category" c ON c.id = p.category_id
+    LEFT JOIN "Category" c ON c.id = p.category_id
     WHERE p.is_active = true AND p.quantity <= p.low_stock_threshold
     ORDER BY p.quantity ASC
   `

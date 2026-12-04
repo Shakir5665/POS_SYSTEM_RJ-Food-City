@@ -222,6 +222,7 @@ export default function SettingsPage() {
   if (loadError) return <DashboardLayout><section role="alert" className="rounded-xl bg-amber-50 p-4"><p>Couldn’t load your store settings.</p><Button onClick={() => setLoadAttempt(n => n + 1)}>Try again</Button></section></DashboardLayout>
 
   const fields = getFields(settings.currency_symbol)
+  const storeNameColor = /^#[\da-f]{6}$/i.test(settings.store_name_color || '') ? settings.store_name_color : '#1e40af'
   const savedProductImage = settings.unified_product_image_url
   const displayedProductImage = productImagePreview || savedProductImage
 
@@ -359,8 +360,37 @@ export default function SettingsPage() {
         <form onSubmit={handleSubmit} noValidate>
           <div className="bg-white/85 backdrop-blur-md rounded-2xl border border-white/90 shadow-glass-sm p-6 sm:p-8 space-y-5">
             {isLoading
-              ? Array.from({ length: 6 }).map((_, i) => <SkeletonField key={i} />)
-              : fields.map(({ key, label, type, placeholder, min, max, step }) => (
+              ? Array.from({ length: 7 }).map((_, i) => <SkeletonField key={i} />)
+              : fields.map(({ key, label, type, placeholder, min, max, step }) => key === 'store_name' ? (
+                  <div key={key} className="grid grid-cols-1 gap-5 sm:grid-cols-[minmax(0,1fr)_180px] sm:items-end">
+                    <Input
+                      label={label}
+                      type={type}
+                      placeholder={placeholder}
+                      value={settings[key] ?? ''}
+                      onChange={(e) => handleChange(key, e.target.value)}
+                      error={errors[key]}
+                    />
+                    <div className="flex flex-col gap-1.5">
+                      <label htmlFor="store-name-color" className="text-xs font-semibold text-slate-700 tracking-wide">
+                        Store Name Color
+                      </label>
+                      <div className="flex h-10 items-center gap-3 rounded-xl border border-slate-200/90 bg-white/90 px-3">
+                        <input
+                          id="store-name-color"
+                          type="color"
+                          value={storeNameColor}
+                          onChange={(e) => handleChange('store_name_color', e.target.value)}
+                          aria-label="Choose store name color"
+                          className="h-7 w-9 cursor-pointer rounded border-0 bg-transparent p-0"
+                        />
+                        <span className="text-xs font-mono uppercase text-slate-600">
+                          {storeNameColor}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
                   <Input
                     key={key}
                     label={label}

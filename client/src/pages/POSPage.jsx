@@ -1317,7 +1317,7 @@ export function CartItem({
 // ─── Main POSPage ──────────────────────────────────────────────────────────────
 export default function POSPage() {
   const { user, logout } = useAuth()
-  const { logo_url: logoUrl, store_name: storeName, unified_product_image_url: unifiedProductImageUrl } = useSettings()
+  const { logo_url: logoUrl, store_name: storeName, store_name_color: storeNameColor, unified_product_image_url: unifiedProductImageUrl } = useSettings()
   const navigate = useNavigate()
   const [showLogoutModal, setShowLogoutModal] = useState(false)
   const [logoutError, setLogoutError] = useState('')
@@ -1757,7 +1757,7 @@ export default function POSPage() {
               className="h-9 w-auto object-contain hidden sm:block drop-shadow-xs"
             />
             <div className="min-w-0">
-              <h1 className="max-w-[260px] truncate text-lg font-extrabold text-slate-900 leading-tight tracking-tight" title={storeName || 'Store'}>
+              <h1 className="max-w-[260px] truncate text-lg font-extrabold leading-tight tracking-tight" style={{ color: storeNameColor || '#1e40af' }} title={storeName || 'Store'}>
                 {storeName || 'Store'}
               </h1>
             </div>

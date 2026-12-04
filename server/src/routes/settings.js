@@ -1,7 +1,9 @@
 const express = require('express')
 const multer = require('multer')
+const { body } = require('express-validator')
 const { authenticate, authorize } = require('../middleware/auth')
 const settingsController = require('../controllers/settingsController')
+const validate = require('../middleware/validate')
 const { AppError } = require('../utils/errors')
 
 const router = express.Router()
@@ -32,7 +34,7 @@ const productImageUpload = multer({
 router.use(authenticate)
 
 router.get('/', settingsController.getSettings)
-router.put('/', authorize(['ADMIN']), settingsController.updateSettings)
+router.put('/', authorize(['ADMIN']), body('store_name_color').optional().matches(/^#[\da-f]{6}$/i).withMessage('Store name color must be a six-digit hex color'), validate, settingsController.updateSettings)
 router.post('/logo', authorize(['ADMIN']), upload.single('logo'), settingsController.uploadLogo)
 router.delete('/logo', authorize(['ADMIN']), settingsController.removeLogo)
 router.post('/unified-product-image', authorize(['ADMIN']), (req, res, next) => {

@@ -353,6 +353,7 @@ export default function DashboardPage() {
   }, [refreshAllRealtime])
 
   const lowStockItems = inventoryStatus?.low_stock ?? []
+  const lowStockCount = inventoryStatus?.low_stock_count ?? lowStockItems.length
 
   const todayRevenue = dashboardMetrics?.today_revenue ?? summary?.total_revenue ?? 0
   const customerReceivables = dashboardMetrics?.total_customer_receivables ?? 0
@@ -469,7 +470,7 @@ export default function DashboardPage() {
         {/* KPI cards - Purchases & Inventory */}
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
           {loadingSummary ? (
-            Array.from({ length: 4 }).map((_, i) => <SkeletonCard key={i} />)
+            Array.from({ length: 3 }).map((_, i) => <SkeletonCard key={i} />)
           ) : (
             <>
               <KpiCard
@@ -514,21 +515,21 @@ export default function DashboardPage() {
                   </svg>
                 }
               />
-              <KpiCard
-                title="Low Stock Alerts"
-                value={loadingInventory ? '...' : dashboardMetrics?.low_stock_alerts ?? lowStockItems.length}
-                subtitle="Products below reorder threshold"
-                valueColor="text-orange-700"
-                iconBg="bg-orange-50 text-orange-600 border border-orange-100"
-                to="/inventory?tab=low"
-                icon={
-                  <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
-                  </svg>
-                }
-              />
             </>
           )}
+          <KpiCard
+            title="Low Stock Alerts"
+            value={loadingInventory ? '...' : lowStockCount}
+            subtitle="Products at or below reorder threshold"
+            valueColor="text-orange-700"
+            iconBg="bg-orange-50 text-orange-600 border border-orange-100"
+            to="/inventory?tab=low"
+            icon={
+              <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+              </svg>
+            }
+          />
         </div>
 
         {/* Charts row */}
@@ -647,9 +648,9 @@ export default function DashboardPage() {
             <div className="flex items-center justify-between mb-4">
               <div className="flex items-center gap-2">
                 <h2 className="text-sm font-bold tracking-tight text-slate-900">Low Stock Alerts</h2>
-                {lowStockItems.length > 0 && (
+                {lowStockCount > 0 && (
                   <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200">
-                    {lowStockItems.length}
+                    {lowStockCount}
                   </span>
                 )}
               </div>
@@ -698,10 +699,10 @@ export default function DashboardPage() {
                     </span>
                   </li>
                 ))}
-                {lowStockItems.length > 8 && (
+                {lowStockCount > 8 && (
                   <li className="pt-2 text-center">
                     <Link to="/inventory" className="text-xs font-semibold text-primary-600 hover:underline">
-                      +{lowStockItems.length - 8} more items needing attention
+                      +{lowStockCount - 8} more items needing attention
                     </Link>
                   </li>
                 )}

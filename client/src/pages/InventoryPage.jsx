@@ -41,7 +41,7 @@ export default function InventoryPage() {
   const [products, setProducts] = useState([])
   const [isLoading, setIsLoading] = useState(true)
   const [meta, setMeta] = useState({ page: 1, total_pages: 1, total: 0 })
-  const [searchParams] = useSearchParams()
+  const [searchParams, setSearchParams] = useSearchParams()
   const tabFromUrl = searchParams.get('tab')
   const [page, setPage] = useState(1)
   const [activeTab, setActiveTab] = useState(
@@ -74,8 +74,9 @@ export default function InventoryPage() {
 
   useEffect(() => {
     const t = searchParams.get('tab')
-    if (t && ['all', 'low', 'out'].includes(t) && t !== activeTab) {
-      setActiveTab(t)
+    const nextTab = ['all', 'low', 'out'].includes(t) ? t : 'all'
+    if (nextTab !== activeTab) {
+      setActiveTab(nextTab)
       setPage(1)
     }
   }, [searchParams, activeTab])
@@ -122,18 +123,21 @@ export default function InventoryPage() {
   }, [fetchProducts])
 
   // Load stats (total, low, out)
-  useEffect(() => {
-    Promise.allSettled([
+  const fetchStats = useCallback(async () => {
+    const [allRes, lowRes, outRes] = await Promise.allSettled([
       inventoryService.list({ per_page: 1 }),
       inventoryService.lowStock(),
       inventoryService.list({ per_page: 1, status: 'out' }),
-    ]).then(([allRes, lowRes, outRes]) => {
-      const total = allRes.status === 'fulfilled' ? allRes.value?.data?.meta?.total || 0 : '—'
-      const low = lowRes.status === 'fulfilled' ? lowRes.value?.data?.data?.length || 0 : '—'
-      const out = outRes.status === 'fulfilled' ? outRes.value?.data?.meta?.total || 0 : '—'
-      setStats({ total, low, out })
-    })
+    ])
+    const total = allRes.status === 'fulfilled' ? allRes.value?.data?.meta?.total ?? 0 : '—'
+    const low = lowRes.status === 'fulfilled' ? lowRes.value?.data?.data?.length ?? 0 : '—'
+    const out = outRes.status === 'fulfilled' ? outRes.value?.data?.meta?.total ?? 0 : '—'
+    setStats({ total, low, out })
   }, [])
+
+  useEffect(() => {
+    fetchStats()
+  }, [fetchStats])
 
   // Fetch Adjustments History
   const [adjustmentError, setAdjustmentError] = useState('')
@@ -224,6 +228,7 @@ export default function InventoryPage() {
 
       setAdjustTarget(null)
       fetchProducts()
+      fetchStats()
     } catch (err) {
       const msg = staffMessage(err, 'Could not adjust stock')
       toast.error(msg)
@@ -378,6 +383,12 @@ export default function InventoryPage() {
                     onClick={() => {
                       setActiveTab(tab.key)
                       setPage(1)
+                      setSearchParams((current) => {
+                        const next = new URLSearchParams(current)
+                        if (tab.key === 'all') next.delete('tab')
+                        else next.set('tab', tab.key)
+                        return next
+                      })
                     }}
                     className={`rounded-xl px-3.5 py-2 text-sm font-semibold transition-all duration-150 ${
                       activeTab === tab.key

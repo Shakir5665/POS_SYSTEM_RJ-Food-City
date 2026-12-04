@@ -5,6 +5,7 @@ import { createContext } from 'react'
 
 export const DEFAULT_SETTINGS = {
   store_name: 'NexTill Store',
+  store_name_color: '#1e40af',
   store_address: '14 Liberation Road, Accra, Ghana',
   store_phone: '030-200-0000',
   tax_rate: '0',

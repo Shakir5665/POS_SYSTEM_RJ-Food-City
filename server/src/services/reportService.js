@@ -437,12 +437,12 @@ async function getCashierPerformance({ start_date, end_date, is_legacy_import } 
 async function getInventoryStatus() {
   const [totalProducts, totalLowStock, totalOutOfStock, lowStockItems, outOfStockItems] = await Promise.all([
     prisma.product.count({ where: { is_active: true } }),
-    prisma.$queryRaw`SELECT COUNT(*)::int as cnt FROM "Product" WHERE is_active = true AND quantity > 0 AND quantity <= low_stock_threshold`,
+    prisma.$queryRaw`SELECT COUNT(*)::int as cnt FROM "Product" WHERE is_active = true AND quantity <= low_stock_threshold`,
     prisma.$queryRaw`SELECT COUNT(*)::int as cnt FROM "Product" WHERE is_active = true AND quantity = 0`,
     prisma.$queryRaw`
       SELECT id, name, sku, quantity, low_stock_threshold
       FROM "Product"
-      WHERE is_active = true AND quantity > 0 AND quantity <= low_stock_threshold
+      WHERE is_active = true AND quantity <= low_stock_threshold
       ORDER BY quantity ASC
       LIMIT 20
     `,
@@ -672,7 +672,7 @@ async function getDashboardSummary() {
       where: supplierDebtWhere,
       _sum: { balance_due: true },
     }),
-    prisma.$queryRaw`SELECT COUNT(*)::int as cnt FROM "Product" WHERE is_active = true AND quantity > 0 AND quantity <= low_stock_threshold`,
+    prisma.$queryRaw`SELECT COUNT(*)::int as cnt FROM "Product" WHERE is_active = true AND quantity <= low_stock_threshold`,
     prisma.$queryRaw`
       SELECT p.name, SUM(si.total)::float as revenue, ROUND(SUM(si.quantity)::numeric, 3)::float as quantity
       FROM "SaleItem" si

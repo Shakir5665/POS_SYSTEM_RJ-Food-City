@@ -7,6 +7,7 @@ const PRODUCT_IMAGE_CLEANUP_PREFIX = 'unified_product_image_cleanup:'
 // Public defaults for keys that haven't been saved yet.
 const DEFAULT_SETTINGS = {
   store_name: 'My POS Store',
+  store_name_color: '#1e40af',
   store_address: '',
   store_phone: '',
   tax_rate: '0',
