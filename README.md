@@ -158,7 +158,17 @@ npm run dev   # starts on http://localhost:5173
 
 ## Deploy to Render (Production)
 
-This repository includes a Render Blueprint in [`render.yaml`](render.yaml). It defines the NexTill web service and its PostgreSQL database. The build command creates the client and server builds, generates Prisma Client, and applies committed database migrations. The server's `/api/health` endpoint is also configured as Render's health check.
+This repository includes a Render Blueprint in [`render.yaml`](render.yaml). It defines the NexTill web service and its PostgreSQL database. The build command installs client and server dependencies, builds the client, and generates Prisma Client. The start command applies committed database migrations before starting the server. The server's `/api/health` endpoint is also configured as Render's health check.
+
+Render uses these commands:
+
+```bash
+# Build command
+npm --prefix client install --include=dev && npm --prefix client run build && npm --prefix server install && npm --prefix server run prisma:generate
+
+# Start command
+npm --prefix server run db:deploy && npm --prefix server start
+```
 
 > **Production plan:** The Blueprint currently sets both resources to the Free plan. Before deploying real store data, change the `plan: free` values in `render.yaml` to paid plans available to your Render workspace. Render Free web services can sleep when idle, and Free Postgres databases expire after 30 days and have no backups. See [Render's free instance limits](https://render.com/docs/free).
 
@@ -180,7 +190,7 @@ Render provisions the database and web service from the Blueprint. Its `DATABASE
 
 ### 3. Wait for the first deployment
 
-Open the `nextill` web service in Render and follow its **Events** and **Logs**. The configured build command runs `npm run render:build`, which installs dependencies, builds the frontend, generates Prisma Client, and runs `prisma migrate deploy`. Wait for the deploy to finish successfully before creating the owner account.
+Open the `nextill` web service in Render and follow its **Events** and **Logs**. The configured build command installs dependencies, builds the frontend, and generates Prisma Client. On startup, the start command runs `prisma migrate deploy` before launching the server. Wait for the deploy to finish successfully before creating the owner account.
 
 If the deploy fails, resolve the first build or migration error in the logs before retrying. Don't run `npm run db:seed` against the production database: the seed script deletes application data and its default accounts are for sample/demo setup.
 
