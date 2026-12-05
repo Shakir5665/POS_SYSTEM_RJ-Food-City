@@ -1415,16 +1415,36 @@ export default function POSPage() {
   const searchPending = useProductSearch(searchQuery, setAllProducts)
   const awaitingCatalog = searchPending && allProducts.length < catalogTotal
 
-  const rankedProducts = useMemo(() => {
+  const { rankedProducts, exactCodeMatch, hasCodePrefixCollision } = useMemo(() => {
     const query = searchQuery.trim().toLowerCase()
-    if (!query) return allProducts
+    if (!query) {
+      return { rankedProducts: allProducts, exactCodeMatch: null, hasCodePrefixCollision: false }
+    }
     const matches = []
+    let exactSkuMatch = null
+    let exactBarcodeMatch = null
+    let prefixCollision = false
+
     for (const product of allProducts) {
       if (product.is_active === false) continue
+      const sku = (product.sku || '').trim().toLowerCase()
+      const barcode = (product.barcode || '').trim().toLowerCase()
+
+      if (sku && sku === query && !exactSkuMatch) {
+        exactSkuMatch = product
+      } else if (barcode && barcode === query && !exactBarcodeMatch) {
+        exactBarcodeMatch = product
+      }
+      if (
+        (sku.length > query.length && sku.startsWith(query)) ||
+        (barcode.length > query.length && barcode.startsWith(query))
+      ) {
+        prefixCollision = true
+      }
+
       const skuRank = skuMatchRank(product.sku, query)
       if (awaitingCatalog && skuRank !== 2) continue
       const name = (product.name || '').toLowerCase()
-      const barcode = (product.barcode || '').toLowerCase()
       let score = 0
       if (name === query || barcode === query) score = 4
       else if (name.startsWith(query)) score = 3
@@ -1432,11 +1452,17 @@ export default function POSPage() {
       else if (barcode.includes(query)) score = 1
       if (skuRank || score) matches.push({ product, skuRank, score })
     }
-    return matches.sort((a, b) =>
+    const sorted = matches.sort((a, b) =>
       b.skuRank - a.skuRank || b.score - a.score ||
       Number(b.product.category_id === selectedCategory) - Number(a.product.category_id === selectedCategory) ||
       a.product.name.localeCompare(b.product.name)
     ).map(({ product }) => product)
+
+    return {
+      rankedProducts: sorted,
+      exactCodeMatch: exactSkuMatch || exactBarcodeMatch,
+      hasCodePrefixCollision: prefixCollision,
+    }
   }, [allProducts, searchQuery, selectedCategory, awaitingCatalog])
 
   const products = useMemo(() => selectedCategory === 'ALL' ? rankedProducts
@@ -1447,9 +1473,9 @@ export default function POSPage() {
     const code = String(barcode || '').trim()
     if (!code) return
 
-    // Prevent duplicate events from scanner key bounces (< 250ms)
+    // Prevent duplicate events from scanner key bounces (< 120ms) while allowing rapid repeat scans
     const now = Date.now()
-    if (lastScanRef.current.code === code && (now - lastScanRef.current.time) < 250) {
+    if (lastScanRef.current.code === code && (now - lastScanRef.current.time) < 120) {
       return
     }
     lastScanRef.current = { code, time: now }
@@ -1457,17 +1483,19 @@ export default function POSPage() {
     // Fast O(1) in-memory check for products already in the active cart
     const inCart = items.find((i) => i.barcode === code)
     if (inCart) {
-      const fullProduct = allProducts.find((p) => p.id === inCart.product_id) || inCart
+      const fullProduct = allProducts.find((p) => p.id === inCart.product_id && p.is_active !== false) || inCart
       handleAddProduct(fullProduct)
       setSearchQuery('')
+      setShowProductDropdown(false)
       return
     }
 
     // Fast in-memory check for products already loaded in product catalog
-    const localProduct = allProducts.find((p) => p.barcode === code)
+    const localProduct = allProducts.find((p) => p.barcode === code && p.is_active !== false)
     if (localProduct) {
       handleAddProduct(localProduct)
       setSearchQuery('')
+      setShowProductDropdown(false)
       return
     }
 
@@ -1482,6 +1510,7 @@ export default function POSPage() {
         })
         handleAddProduct(product)
         setSearchQuery('')
+        setShowProductDropdown(false)
       } else {
         toast.error('No item uses this barcode. Search by item name.')
       }
@@ -1496,11 +1525,11 @@ export default function POSPage() {
   }, { enabled: !isAnyModalOpen })
 
   function handleAddProduct(product) {
-    if (!product) return
+    if (!product) return false
     const availableStock = Number(product.quantity ?? product.quantity_available ?? 0)
     if (availableStock <= 0) {
       toast.error(`${product.name} is out of stock`)
-      return
+      return false
     }
     const pid = product.id || product.product_id
     const existing = items.find((i) => i.product_id === pid)
@@ -1510,12 +1539,13 @@ export default function POSPage() {
       if (currentQty >= maxStock) {
         const unitLabel = existing.unit || existing.base_unit || 'units'
         toast.error(`Cannot add more. Only ${maxStock} ${unitLabel} available in stock.`)
-        return
+        return false
       }
     }
     setLastAddedId(pid)
     addItem(product, 1)
     toast.success(`${product.name} added to cart`, { duration: 1500 })
+    return true
   }
 
   // Auto-scroll cart ONLY when a new product is added (never when editing quantities)
@@ -1568,6 +1598,37 @@ export default function POSPage() {
     isModalOpen: isAnyModalOpen,
     searchRef,
   })
+
+  const handleAddProductRef = useRef(handleAddProduct)
+  useEffect(() => {
+    handleAddProductRef.current = handleAddProduct
+  })
+  const lastAutoCodeQueryRef = useRef('')
+
+  // Auto-add product directly when an exact product code (SKU or barcode) is typed in the search bar
+  useEffect(() => {
+    const normalizedQuery = searchQuery.trim().toLowerCase()
+    if (!normalizedQuery) {
+      lastAutoCodeQueryRef.current = ''
+      return
+    }
+    if (isAnyModalOpen || awaitingCatalog || !exactCodeMatch) return
+    if (lastAutoCodeQueryRef.current === normalizedQuery) return
+
+    const delay = hasCodePrefixCollision ? 400 : 120
+    const timer = setTimeout(() => {
+      lastAutoCodeQueryRef.current = normalizedQuery
+      const added = handleAddProductRef.current(exactCodeMatch)
+      if (added) {
+        setSearchQuery('')
+        setShowProductDropdown(false)
+        setDropdownSelectedIndex(0)
+        setSelectedProductIndex(0)
+      }
+    }, delay)
+
+    return () => clearTimeout(timer)
+  }, [searchQuery, exactCodeMatch, hasCodePrefixCollision, awaitingCatalog, isAnyModalOpen, setSelectedProductIndex])
 
   // Reset selected product highlight when search query or filtered list changes
   useEffect(() => {

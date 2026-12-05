@@ -30,7 +30,7 @@ async function listProductPage({ where, search, skip, take, ...rowShape }) {
     const [{ ids, total }] = await tx.$queryRaw`
       WITH matches AS MATERIALIZED (
         SELECT id, name,
-               CASE WHEN lower(sku) = lower(${query}) THEN 0
+               CASE WHEN lower(sku) = lower(${query}) OR lower(barcode) = lower(${query}) THEN 0
                     WHEN sku ILIKE ${pattern} THEN 1 ELSE 2 END AS rank
         FROM "Product"
         WHERE ${Prisma.join(filters, ' AND ')}
