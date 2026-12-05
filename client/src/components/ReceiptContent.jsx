@@ -79,8 +79,8 @@ export function ReceiptContent({ sale, settings = {}, isPrint = false, paperWidt
                 <div className="font-semibold text-gray-900 break-words">{item.name}</div>
                 <div className="flex justify-between items-baseline text-[11px] text-gray-700 mt-0.5">
                   <span className="text-gray-600 print:text-black font-normal">{item.qty}{item.unitLabel}</span>
-                  <span className="text-gray-500">{fmt(item.marketPrice)}</span>
-                  <span className="text-gray-800 font-medium">{fmt(item.ourPrice)}</span>
+                  <span className="text-gray-500">{fmt(isPrint ? item.unitMarketPrice : item.marketPrice)}</span>
+                  <span className="text-gray-800 font-medium">{fmt(isPrint ? item.unitOurPrice : item.ourPrice)}</span>
                   <span className="font-bold text-gray-900 text-right">{fmt(item.lineTotal)}</span>
                 </div>
               </div>
@@ -113,10 +113,10 @@ export function ReceiptContent({ sale, settings = {}, isPrint = false, paperWidt
                         {item.qty}{item.unitLabel}
                       </div>
                       <div className="w-[25%] text-right px-1 whitespace-nowrap text-gray-500">
-                        {fmt(item.marketPrice)}
+                        {fmt(item.unitMarketPrice )}
                       </div>
                       <div className="w-[25%] text-right px-1 whitespace-nowrap text-gray-900 font-medium">
-                        {fmt(item.ourPrice)}
+                        {fmt(item.unitOurPrice)}
                       </div>
                       <div className="w-[25%] text-right pl-1 whitespace-nowrap font-bold text-gray-900">
                         {fmt(item.lineTotal)}
