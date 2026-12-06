@@ -75,20 +75,29 @@ export function formatAmount(amount) {
  *
  * @param {number|string} amount
  * @param {string} [symbol] - Currency symbol (defaults to active currency symbol configured by admin)
+ * @param {number} [maxDecimals=2] - Maximum decimal places for compact rounding
  * @returns {string}
  */
-export function formatCompactCurrency(amount, symbol = activeCurrencySymbol) {
+export function formatCompactCurrency(amount, symbol = activeCurrencySymbol, maxDecimals = 2) {
   const sym = symbol !== undefined && symbol !== null ? symbol : activeCurrencySymbol
+  const precision = Number.isInteger(maxDecimals) && maxDecimals >= 0 ? maxDecimals : 2
   const cleanAmount = typeof amount === 'string' ? amount.replace(/,/g, '') : amount
   const num = parseFloat(cleanAmount)
   if (isNaN(num)) return sym ? `${sym} 0.00` : '0.00'
 
   const isNegative = num < 0
   const abs = Math.abs(num)
+  const factor = 10 ** precision
 
   // Values below 1,000: Display normally (e.g., Rs. 950.00)
   if (abs < 1000) {
-    return formatCurrency(num, sym)
+    if (precision === 2) return formatCurrency(num, sym)
+    const roundedSmall = Math.round(num * factor) / factor
+    const formattedSmall = roundedSmall.toLocaleString('en-US', {
+      minimumFractionDigits: 0,
+      maximumFractionDigits: precision,
+    })
+    return sym ? `${sym} ${formattedSmall}` : formattedSmall
   }
 
   let suffix = 'K'
@@ -103,7 +112,7 @@ export function formatCompactCurrency(amount, symbol = activeCurrencySymbol) {
   }
 
   let scaled = abs / divisor
-  let rounded = Math.round(scaled * 100) / 100
+  let rounded = Math.round(scaled * factor) / factor
 
   // Handle boundary edge cases where rounding up rolls into the next suffix tier
   // e.g. 999,999 -> 1000K -> 1M
@@ -116,12 +125,12 @@ export function formatCompactCurrency(amount, symbol = activeCurrencySymbol) {
       divisor = 1e9
     }
     scaled = abs / divisor
-    rounded = Math.round(scaled * 100) / 100
+    rounded = Math.round(scaled * factor) / factor
   }
 
   const formattedNumber = rounded.toLocaleString('en-US', {
     minimumFractionDigits: 0,
-    maximumFractionDigits: 2,
+    maximumFractionDigits: precision,
   })
 
   const formatted = `${isNegative ? '-' : ''}${formattedNumber}${suffix}`

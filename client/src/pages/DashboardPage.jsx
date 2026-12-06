@@ -20,6 +20,8 @@ import { formatCurrency, formatCompactCurrency } from '../utils/formatCurrency'
 import { useSettings } from '../hooks/useSettings'
 import { subscribeRealtimeEvents } from '../utils/realtime'
 
+const formatDashboardCurrency = (amount) => formatCompactCurrency(amount, undefined, 1)
+
 // Distinct, restrained jewel tones keep neighboring product slices easy to compare.
 const PIE_COLORS = [
   '#3267D8', // Blue
@@ -93,7 +95,7 @@ function KpiCard({ title, value, subtitle, icon, iconBg, valueColor = 'text-slat
             {title}
           </p>
           <p
-            className={`text-2xl sm:text-3xl font-bold tracking-tight ${valueColor} mt-2 truncate`}
+            className={`text-xl sm:text-2xl font-bold tracking-tight ${valueColor} mt-2 break-words`}
             title={displayTooltip}
           >
             {value}
@@ -408,7 +410,7 @@ export default function DashboardPage() {
             <>
               <KpiCard
                 title="Today's Revenue"
-                value={formatCompactCurrency(todayRevenue)}
+                value={formatDashboardCurrency(todayRevenue)}
                 tooltip={formatCurrency(todayRevenue)}
                 subtitle="Daily gross sales performance"
                 valueColor="text-blue-700"
@@ -422,7 +424,7 @@ export default function DashboardPage() {
               />
               <KpiCard
                 title="Total Sales"
-                value={formatCompactCurrency(totalSalesAllTime)}
+                value={formatDashboardCurrency(totalSalesAllTime)}
                 tooltip={formatCurrency(totalSalesAllTime)}
                 subtitle="All-time gross sales turnover"
                 valueColor="text-emerald-700"
@@ -436,7 +438,7 @@ export default function DashboardPage() {
               />
               <KpiCard
                 title="Sales Returns"
-                value={formatCompactCurrency(salesReturnsAllTime)}
+                value={formatDashboardCurrency(salesReturnsAllTime)}
                 tooltip={formatCurrency(salesReturnsAllTime)}
                 subtitle="Customer refunds & return credits"
                 valueColor="text-rose-700"
@@ -450,7 +452,7 @@ export default function DashboardPage() {
               />
               <KpiCard
                 title="Customer Receivables"
-                value={formatCompactCurrency(customerReceivables)}
+                value={formatDashboardCurrency(customerReceivables)}
                 tooltip={formatCurrency(customerReceivables)}
                 subtitle="Outstanding credit due from customers"
                 valueColor="text-amber-700"
@@ -474,7 +476,7 @@ export default function DashboardPage() {
             <>
               <KpiCard
                 title="Total Purchases"
-                value={formatCompactCurrency(totalPurchasesAllTime)}
+                value={formatDashboardCurrency(totalPurchasesAllTime)}
                 tooltip={formatCurrency(totalPurchasesAllTime)}
                 subtitle="All-time inventory procurement"
                 valueColor="text-teal-700"
@@ -488,7 +490,7 @@ export default function DashboardPage() {
               />
               <KpiCard
                 title="Purchase Returns"
-                value={formatCompactCurrency(purchaseReturnsAllTime)}
+                value={formatDashboardCurrency(purchaseReturnsAllTime)}
                 tooltip={formatCurrency(purchaseReturnsAllTime)}
                 subtitle="Goods returned to suppliers"
                 valueColor="text-fuchsia-700"
@@ -502,7 +504,7 @@ export default function DashboardPage() {
               />
               <KpiCard
                 title="Supplier Payables"
-                value={formatCompactCurrency(supplierPayables)}
+                value={formatDashboardCurrency(supplierPayables)}
                 tooltip={formatCurrency(supplierPayables)}
                 subtitle="Outstanding payables due to vendors"
                 valueColor="text-cyan-800"
