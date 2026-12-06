@@ -95,7 +95,7 @@ function KpiCard({ title, value, subtitle, icon, iconBg, valueColor = 'text-slat
             {title}
           </p>
           <p
-            className={`text-xl sm:text-2xl font-bold tracking-tight ${valueColor} mt-2 break-words`}
+            className={`text-2xl sm:text-3xl font-bold tracking-tight ${valueColor} mt-2 break-words`}
             title={displayTooltip}
           >
             {value}
