@@ -29,11 +29,11 @@ export function useSuccessBell() {
       const start = context.currentTime
       const master = context.createGain()
       master.gain.setValueAtTime(0.0001, start)
-      master.gain.exponentialRampToValueAtTime(0.12, start + 0.008)
+      master.gain.exponentialRampToValueAtTime(0.68, start + 0.004)
       master.gain.exponentialRampToValueAtTime(0.0001, start + 0.135)
       master.connect(context.destination)
 
-      for (const [frequency, volume] of [[1046.5, 1], [1568, 0.28]]) {
+      for (const [frequency, volume] of [[4938, 62], [2310, 0.2], [3380, 0.08]]) {
         const oscillator = context.createOscillator()
         const voice = context.createGain()
         oscillator.type = 'sine'
