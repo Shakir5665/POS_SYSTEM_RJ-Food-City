@@ -23,6 +23,7 @@ import { broadcastRealtimeEvent } from '../utils/realtime'
 import { useAuth } from '../hooks/useAuth'
 import { useSettings } from '../hooks/useSettings'
 import { useBarcodeScanner } from '../hooks/useBarcodeScanner'
+import { useSuccessBell } from '../hooks/useSuccessBell'
 import { usePOSKeyboard } from '../hooks/usePOSKeyboard'
 
 function CostPrice({ value }) {
@@ -33,6 +34,24 @@ function CostPrice({ value }) {
       Cost: {formatAmount(value)}
     </span>
   )
+}
+
+function createBarcodeIndex(products) {
+  const index = new Map()
+  for (const product of products) {
+    const barcode = String(product.barcode || '').trim()
+    if (barcode && product.is_active !== false && !index.has(barcode)) index.set(barcode, product)
+  }
+  return index
+}
+
+function createBarcodeFrameEndIndex(products) {
+  const codes = [...createBarcodeIndex(products).keys()]
+  const prefixes = new Set()
+  for (const code of codes) {
+    for (let length = 1; length < code.length; length += 1) prefixes.add(code.slice(0, length))
+  }
+  return new Set(codes.filter((code) => !prefixes.has(code)))
 }
 
 // ─── Payment Modal (Cash, Credit & Partial Payments) ──────────────────────────
@@ -753,6 +772,7 @@ export function CartItem({
   allCartItems = [],
   productData = null,
   onUpdate,
+  onIncrement,
   onRemove,
   onToggleDiscount,
   onToggleWholesale,
@@ -819,8 +839,12 @@ export function CartItem({
 
   function handleIncrement() {
     if (isAtStockLimit) return
-    const nextVal = Math.min(maxStock, Number((currentVal + 1).toFixed(3)))
     setStockError('')
+    if (onIncrement) {
+      onIncrement(item.product_id, 1)
+      return
+    }
+    const nextVal = Math.min(maxStock, Number((currentVal + 1).toFixed(3)))
     onUpdate(item.product_id, String(nextVal))
   }
 
@@ -1346,6 +1370,7 @@ export default function POSPage() {
     distinct_items,
     total_quantity,
     addItem,
+    incrementItem,
     removeItem,
     updateQuantity,
     togglePredefinedDiscount,
@@ -1355,7 +1380,9 @@ export default function POSPage() {
     updateOurPrice,
     setCustomer,
     clearCart,
+    getCartSnapshot,
   } = useCart()
+  const { play: playSuccessBell, prime: primeSuccessBell } = useSuccessBell()
 
   const [searchQuery, setSearchQuery] = useState('')
   const [showProductDropdown, setShowProductDropdown] = useState(false)
@@ -1376,12 +1403,27 @@ export default function POSPage() {
   const [paymentError, setPaymentError] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
   const isAnyModalOpen = showPaymentModal || showReceiptModal || showClearConfirm || showQuickCustomerModal
+  const scannerModalRef = useRef(false)
+  scannerModalRef.current = isAnyModalOpen || isSubmitting
 
   const searchRef = useRef(null)
   const cartContainerRef = useRef(null)
   const cartEndRef = useRef(null)
   const [lastAddedId, setLastAddedId] = useState(null)
-  const lastScanRef = useRef({ code: '', time: 0 })
+  const barcodeIndexRef = useRef(new Map())
+  const barcodeFrameEndIndexRef = useRef(new Set())
+  const productIdIndexRef = useRef(new Map())
+  const barcodeLookupCacheRef = useRef(new Map())
+  const barcodeRequestsRef = useRef(new Map())
+  const scanQueueRef = useRef([])
+  const scanSessionRef = useRef(0)
+  const scanProcessingRef = useRef(false)
+  const scanProcessingPromiseRef = useRef(null)
+  const scanProcessorRef = useRef(null)
+  const scannerPausedRef = useRef(false)
+  const scannerFramePendingRef = useRef(false)
+  const scannerFrameIdleResolverRef = useRef(null)
+  const checkoutPreparingRef = useRef(false)
 
   const [catalogError, setCatalogError] = useState(false)
   const [catalogAttempt, setCatalogAttempt] = useState(0)
@@ -1398,7 +1440,11 @@ export default function POSPage() {
           productsService.categories(),
           customersService.list({ per_page: 100 }).catch(() => ({ data: { data: [] } })),
         ])
-        setAllProducts(productsRes.data?.data || [])
+        const loadedProducts = productsRes.data?.data || []
+        setAllProducts(loadedProducts)
+        barcodeIndexRef.current = createBarcodeIndex(loadedProducts)
+        barcodeFrameEndIndexRef.current = createBarcodeFrameEndIndex(loadedProducts)
+        productIdIndexRef.current = new Map(loadedProducts.map((product) => [product.id, product]))
         setCatalogTotal(productsRes.data?.meta?.total || 0)
         setCategories(categoriesRes.data?.data || [])
         setAllCustomers(customersRes.data?.data || [])
@@ -1414,6 +1460,12 @@ export default function POSPage() {
 
   const searchPending = useProductSearch(searchQuery, setAllProducts)
   const awaitingCatalog = searchPending && allProducts.length < catalogTotal
+  const barcodeIndex = useMemo(() => createBarcodeIndex(allProducts), [allProducts])
+  const barcodeFrameEndIndex = useMemo(() => createBarcodeFrameEndIndex(allProducts), [allProducts])
+  const productIdIndex = useMemo(() => new Map(allProducts.map((product) => [product.id, product])), [allProducts])
+  barcodeIndexRef.current = barcodeIndex
+  barcodeFrameEndIndexRef.current = barcodeFrameEndIndex
+  productIdIndexRef.current = productIdIndex
 
   const { rankedProducts, exactCodeMatch, hasCodePrefixCollision } = useMemo(() => {
     const query = searchQuery.trim().toLowerCase()
@@ -1469,85 +1521,196 @@ export default function POSPage() {
     : rankedProducts.filter(p => p.category_id === selectedCategory), [rankedProducts, selectedCategory])
   const searchDropdownResults = searchQuery.trim() ? rankedProducts.slice(0, 8) : []
 
-  async function handleBarcodeSearch(barcode) {
-    const code = String(barcode || '').trim()
-    if (!code) return
+  async function resolveBarcodeProduct(code) {
+    const localProduct = barcodeIndexRef.current.get(code)
+    if (localProduct) return localProduct
 
-    // Prevent duplicate events from scanner key bounces (< 120ms) while allowing rapid repeat scans
-    const now = Date.now()
-    if (lastScanRef.current.code === code && (now - lastScanRef.current.time) < 120) {
-      return
-    }
-    lastScanRef.current = { code, time: now }
+    const cached = barcodeLookupCacheRef.current.get(code)
+    if (cached && cached.expiresAt > Date.now()) return cached.product
 
-    // Fast O(1) in-memory check for products already in the active cart
-    const inCart = items.find((i) => i.barcode === code)
-    if (inCart) {
-      const fullProduct = allProducts.find((p) => p.id === inCart.product_id && p.is_active !== false) || inCart
-      handleAddProduct(fullProduct)
-      setSearchQuery('')
-      setShowProductDropdown(false)
-      return
-    }
+    const pending = barcodeRequestsRef.current.get(code)
+    if (pending) return pending
 
-    // Fast in-memory check for products already loaded in product catalog
-    const localProduct = allProducts.find((p) => p.barcode === code && p.is_active !== false)
-    if (localProduct) {
-      handleAddProduct(localProduct)
-      setSearchQuery('')
-      setShowProductDropdown(false)
-      return
-    }
-
-    // Single indexed backend query if not present in memory
-    try {
-      const res = await productsService.byBarcode(code)
-      const product = res.data?.data
-      if (product && product.is_active !== false) {
-        setAllProducts((prev) => {
-          if (prev.some((p) => p.id === product.id)) return prev
-          return [...prev, product]
-        })
-        handleAddProduct(product)
-        setSearchQuery('')
-        setShowProductDropdown(false)
-      } else {
-        toast.error('No item uses this barcode. Search by item name.')
-      }
-    } catch (err) {
-      toast.error(err.response?.status === 404 ? 'No item uses this barcode. Search by item name.' : 'Couldn’t check this barcode. Check the connection and scan again.')
-    }
+    const request = productsService.byBarcode(code)
+      .then((response) => {
+        const product = response.data?.data
+        const exactBarcode = String(product?.barcode || '').trim()
+        const activeProduct = product && product.is_active !== false && exactBarcode === code ? product : null
+        barcodeLookupCacheRef.current.set(code, { product: activeProduct, expiresAt: Date.now() + (activeProduct ? 60000 : 5000) })
+        if (activeProduct) {
+          barcodeIndexRef.current.set(code, activeProduct)
+          barcodeFrameEndIndexRef.current = createBarcodeFrameEndIndex([
+            ...productIdIndexRef.current.values(),
+            activeProduct,
+          ])
+          productIdIndexRef.current.set(activeProduct.id, activeProduct)
+          setAllProducts((previous) => previous.some((row) => row.id === activeProduct.id) ? previous : [...previous, activeProduct])
+        }
+        return activeProduct
+      })
+      .finally(() => barcodeRequestsRef.current.delete(code))
+    barcodeRequestsRef.current.set(code, request)
+    return request
   }
 
-  // Hardware barcode scanner
-  useBarcodeScanner((barcode) => {
-    handleBarcodeSearch(barcode)
-  }, { enabled: !isAnyModalOpen })
+  function processBarcodeQueue() {
+    if (scanProcessingRef.current) return scanProcessingPromiseRef.current
+    scanProcessingRef.current = true
+    const processing = (async () => {
+      while (scanQueueRef.current.length > 0) {
+        const scan = scanQueueRef.current.shift()
+        if (scan.session !== scanSessionRef.current) continue
+        try {
+          const product = await resolveBarcodeProduct(scan.code)
+          if (scan.session !== scanSessionRef.current) continue
+          if (!product) {
+            toast.error('No item uses this barcode. Search by item name.')
+            continue
+          }
+          const added = handleAddProductRef.current?.(product)
+          if (added) {
+            setSearchQuery('')
+            setShowProductDropdown(false)
+            setDropdownSelectedIndex(0)
+          }
+        } catch (error) {
+          if (scan.session !== scanSessionRef.current) continue
+          toast.error(error.response?.status === 404
+            ? 'No item uses this barcode. Search by item name.'
+            : 'Couldn’t check this barcode. Check the connection and scan again.')
+        }
+      }
+    })().finally(() => {
+      scanProcessingRef.current = false
+      scanProcessingPromiseRef.current = null
+      if (scanQueueRef.current.length > 0 && !scannerModalRef.current) {
+        scanProcessingPromiseRef.current = scanProcessorRef.current?.()
+      }
+    })
+    scanProcessingPromiseRef.current = processing
+    return processing
+  }
+  scanProcessorRef.current = processBarcodeQueue
+
+  const enqueueBarcodeScan = useCallback((barcode, frameSession = scanSessionRef.current) => {
+    const code = String(barcode || '').trim()
+    if (!code || frameSession !== scanSessionRef.current || scannerPausedRef.current || scannerModalRef.current) return
+    scanQueueRef.current.push({ code, session: frameSession })
+    scanProcessorRef.current?.()
+  }, [])
+
+  function invalidateBarcodeScans() {
+    scanSessionRef.current += 1
+    scanQueueRef.current.length = 0
+  }
+
+  useEffect(() => {
+    const sessionRef = scanSessionRef
+    const queueRef = scanQueueRef
+    return () => {
+      sessionRef.current += 1
+      queueRef.current.length = 0
+    }
+  }, [])
+
+  const handleScannerFramePending = useCallback((pending) => {
+    scannerFramePendingRef.current = pending
+    if (!pending) {
+      scannerFrameIdleResolverRef.current?.()
+      scannerFrameIdleResolverRef.current = null
+    }
+  }, [])
+  const isKnownBarcodeFrameEnd = useCallback((code) => barcodeFrameEndIndexRef.current.has(code), [])
+
+  useBarcodeScanner(enqueueBarcodeScan, {
+    enabled: true,
+    minLength: showPaymentModal ? 8 : 4,
+    sessionKey: scanSessionRef.current,
+    onInputStart: primeSuccessBell,
+    onFramePending: handleScannerFramePending,
+    isKnownFrameEnd: isKnownBarcodeFrameEnd,
+  })
 
   function handleAddProduct(product) {
     if (!product) return false
-    const availableStock = Number(product.quantity ?? product.quantity_available ?? 0)
-    if (availableStock <= 0) {
-      toast.error(`${product.name} is out of stock`)
+    const result = addItem(product, 1)
+    if (!result.added) {
+      if (result.reason === 'stock' && result.available <= 0) {
+        toast.error(`${product.name} is out of stock`)
+      } else if (result.reason === 'stock') {
+        const unitLabel = result.unit || product.pricing_unit || product.base_unit || 'units'
+        toast.error(`Cannot add more. Only ${result.available} ${unitLabel} available in stock.`)
+      }
       return false
     }
-    const pid = product.id || product.product_id
-    const existing = items.find((i) => i.product_id === pid)
-    if (existing) {
-      const maxStock = getAvailableStockForItem(existing, items, product)
-      const currentQty = Number(existing.quantity || 0)
-      if (currentQty >= maxStock) {
-        const unitLabel = existing.unit || existing.base_unit || 'units'
-        toast.error(`Cannot add more. Only ${maxStock} ${unitLabel} available in stock.`)
-        return false
-      }
-    }
-    setLastAddedId(pid)
-    addItem(product, 1)
+    const productId = product.id || product.product_id
+    setLastAddedId(productId)
+    playSuccessBell()
     toast.success(`${product.name} added to cart`, { duration: 1500 })
     return true
   }
 
+  function handleCartIncrement(productId, amount = 1) {
+    const result = incrementItem(productId, amount, productIdIndexRef.current.get(productId))
+    if (!result.updated) {
+      if (result.reason === 'stock') {
+        toast.error(`Cannot add more. Only ${result.available} ${result.unit || 'units'} available in stock.`)
+      }
+      return false
+    }
+    playSuccessBell()
+    return true
+  }
+
+  function handleCartQuantityUpdate(productId, quantity) {
+    const result = updateQuantity(productId, quantity)
+    if (!result.updated && result.reason === 'stock') {
+      toast.error(`That quantity exceeds the available stock of ${result.available} ${result.unit || 'units'}.`)
+    }
+    return result
+  }
+
+  function openClearConfirm() {
+    scannerPausedRef.current = true
+    scannerModalRef.current = true
+    setShowClearConfirm(true)
+  }
+
+  function closeClearConfirm() {
+    setShowClearConfirm(false)
+    scannerPausedRef.current = false
+    scannerModalRef.current = false
+  }
+
+  function openQuickCustomerModal() {
+    invalidateBarcodeScans()
+    scannerPausedRef.current = true
+    scannerModalRef.current = true
+    setShowQuickCustomerModal(true)
+  }
+
+  function closeQuickCustomerModal() {
+    setShowQuickCustomerModal(false)
+    scannerPausedRef.current = false
+    scannerModalRef.current = false
+  }
+
+  function handleClosePayment() {
+    setShowPaymentModal(false)
+    scannerPausedRef.current = false
+    scannerModalRef.current = false
+  }
+
+  function closeReceipt() {
+    setShowReceiptModal(false)
+    scannerPausedRef.current = false
+    scannerModalRef.current = false
+  }
+
+  function handleCustomerChange(nextCustomer) {
+    invalidateBarcodeScans()
+    setCustomer(nextCustomer)
+  }
   // Auto-scroll cart ONLY when a new product is added (never when editing quantities)
   useEffect(() => {
     if (!lastAddedId) return
@@ -1572,7 +1735,8 @@ export default function POSPage() {
     products,
     cartItems: items,
     onAddProduct: handleAddProduct,
-    onUpdateCartQuantity: updateQuantity,
+    onIncrementCartItem: handleCartIncrement,
+    onUpdateCartQuantity: handleCartQuantityUpdate,
     onRemoveCartItem: removeItem,
     onToggleCartUnit: (productId) => {
       const item = items.find((i) => i.product_id === productId)
@@ -1588,7 +1752,7 @@ export default function POSPage() {
       }
     },
     onOpenPayment: () => handleOpenPayment(),
-    onOpenClearConfirm: () => setShowClearConfirm(true),
+    onOpenClearConfirm: () => openClearConfirm(),
     onOpenCustomerModal: () => {
       const input = document.querySelector('[data-testid="customer-search-inline-input"]')
       if (input) {
@@ -1600,9 +1764,7 @@ export default function POSPage() {
   })
 
   const handleAddProductRef = useRef(handleAddProduct)
-  useEffect(() => {
-    handleAddProductRef.current = handleAddProduct
-  })
+  handleAddProductRef.current = handleAddProduct
   const lastAutoCodeQueryRef = useRef('')
 
   // Auto-add product directly when an exact product code (SKU or barcode) is typed in the search bar
@@ -1686,9 +1848,10 @@ export default function POSPage() {
 
     const target = rankedProducts[0]
     if (target) {
-      handleAddProduct(target)
-      setSearchQuery('')
-      setSelectedProductIndex(0)
+      if (handleAddProduct(target)) {
+        setSearchQuery('')
+        setSelectedProductIndex(0)
+      }
       return
     }
 
@@ -1703,9 +1866,10 @@ export default function POSPage() {
           const newOnes = found.filter((p) => !existingIds.has(p.id))
           return newOnes.length > 0 ? [...prev, ...newOnes] : prev
         })
-        handleAddProduct(found[0])
-        setSearchQuery('')
-        setSelectedProductIndex(0)
+        if (handleAddProduct(found[0])) {
+          setSearchQuery('')
+          setSelectedProductIndex(0)
+        }
         return
       }
     } catch {
@@ -1713,50 +1877,77 @@ export default function POSPage() {
     }
 
     // Direct barcode scanner endpoint fallback
-    await handleBarcodeSearch(q)
+    enqueueBarcodeScan(q)
   }
 
-  function handleOpenPayment() {
-    if (items.length === 0) return
-    const unentered = items.find(
-      (i) => i.quantity === '' || isNaN(parseFloat(i.quantity)) || parseFloat(i.quantity) <= 0
-    )
-    if (unentered) {
-      toast.error(`Please enter a quantity for ${unentered.name}`)
-      return
-    }
-    const badPrice = items.find((i) => {
-      const p = parseFloat(i.our_price)
-      return i.our_price === '' || isNaN(p) || p < 0
-    })
-    if (badPrice) {
-      toast.error(`Enter the selling price for ${badPrice.name}`)
-      return
-    }
+  async function handleOpenPayment() {
+    if (scannerPausedRef.current || checkoutPreparingRef.current || paymentPending.current) return
+    checkoutPreparingRef.current = true
+    let paymentOpened = false
+    try {
+      // Include a legacy scanner frame that is still waiting for its idle boundary.
+      while (true) {
+        if (scannerFramePendingRef.current) {
+          await new Promise((resolve) => { scannerFrameIdleResolverRef.current = resolve })
+        }
+        const pendingScans = scanProcessingPromiseRef.current
+        if (pendingScans) await pendingScans
+        if (!scannerFramePendingRef.current && !scanProcessingRef.current && scanQueueRef.current.length === 0) break
+      }
 
-    // Verify all cart items against available stock before opening payment modal
-    for (const item of items) {
-      const product = allProducts.find((p) => p.id === item.product_id)
-      const maxStock = getAvailableStockForItem(item, items, product)
-      const requested = parseFloat(item.quantity) || 0
-      if (requested > maxStock) {
-        const unitLabel = item.unit || item.base_unit || 'units'
-        toast.error(`Cannot checkout. Only ${maxStock} ${unitLabel} of ${item.name} available in stock.`)
+      scannerPausedRef.current = true
+      const cart = getCartSnapshot()
+      const cartItems = cart.items
+      if (cartItems.length === 0) return
+      const unentered = cartItems.find(
+        (i) => i.quantity === '' || isNaN(parseFloat(i.quantity)) || parseFloat(i.quantity) <= 0
+      )
+      if (unentered) {
+        toast.error(`Please enter a quantity for ${unentered.name}`)
         return
       }
-    }
+      const badPrice = cartItems.find((i) => {
+        const p = parseFloat(i.our_price)
+        return i.our_price === '' || isNaN(p) || p < 0
+      })
+      if (badPrice) {
+        toast.error(`Enter the selling price for ${badPrice.name}`)
+        return
+      }
 
-    setShowPaymentModal(true)
+      // Verify all cart items against available stock before opening payment modal.
+      for (const item of cartItems) {
+        const product = productIdIndexRef.current.get(item.product_id)
+        const maxStock = getAvailableStockForItem(item, cartItems, product)
+        const requested = parseFloat(item.quantity) || 0
+        if (requested > maxStock) {
+          const unitLabel = item.unit || item.base_unit || 'units'
+          toast.error(`Cannot checkout. Only ${maxStock} ${unitLabel} of ${item.name} available in stock.`)
+          return
+        }
+      }
+
+      invalidateBarcodeScans()
+      scannerModalRef.current = true
+      setShowPaymentModal(true)
+      paymentOpened = true
+    } finally {
+      checkoutPreparingRef.current = false
+      if (!paymentOpened) scannerPausedRef.current = false
+    }
   }
 
   async function handlePaymentConfirm({ amount_paid, payment_method = 'CASH' }) {
     if (paymentPending.current) return
     paymentPending.current = true
+    scannerPausedRef.current = true
+    scannerModalRef.current = true
     setPaymentError('')
     setIsSubmitting(true)
     try {
+      const checkoutCart = getCartSnapshot()
       const payload = {
-        items: items.map((i) => ({
+        items: checkoutCart.items.map((i) => ({
           product_id: i.product_id,
           quantity: parseFloat(i.quantity) || 0,
           unit: i.unit,
@@ -1766,7 +1957,7 @@ export default function POSPage() {
           our_price: parseFloat(i.our_price),
           discount: parseFloat(i.discount) || 0,
         })),
-        customer_id: customer?.id || null,
+        customer_id: checkoutCart.customer?.id || null,
         payment_method,
         amount_paid,
       }
@@ -1775,12 +1966,17 @@ export default function POSPage() {
       setCompletedSale(sale)
       setShowPaymentModal(false)
       setShowReceiptModal(true)
+      invalidateBarcodeScans()
       clearCart()
       toast.success('Sale completed successfully!')
       broadcastRealtimeEvent('sale:created', sale)
       try {
         const productsRes = await productsService.list({ per_page: 100, is_active: true })
-        setAllProducts(productsRes.data?.data || [])
+        const refreshedProducts = productsRes.data?.data || []
+        setAllProducts(refreshedProducts)
+        barcodeIndexRef.current = createBarcodeIndex(refreshedProducts)
+        barcodeFrameEndIndexRef.current = createBarcodeFrameEndIndex(refreshedProducts)
+        productIdIndexRef.current = new Map(refreshedProducts.map((product) => [product.id, product]))
         setCatalogTotal(productsRes.data?.meta?.total || 0)
       } catch (e) {
         console.warn('Failed to refresh products:', e)
@@ -1791,7 +1987,11 @@ export default function POSPage() {
         : err.response.data?.error?.message || 'Check the items and payment amount before confirming.')
       try {
         const productsRes = await productsService.list({ per_page: 100, is_active: true })
-        setAllProducts(productsRes.data?.data || [])
+        const refreshedProducts = productsRes.data?.data || []
+        setAllProducts(refreshedProducts)
+        barcodeIndexRef.current = createBarcodeIndex(refreshedProducts)
+        barcodeFrameEndIndexRef.current = createBarcodeFrameEndIndex(refreshedProducts)
+        productIdIndexRef.current = new Map(refreshedProducts.map((product) => [product.id, product]))
         setCatalogTotal(productsRes.data?.meta?.total || 0)
       } catch (e) {
         console.warn('Failed to refresh products:', e)
@@ -1868,6 +2068,7 @@ export default function POSPage() {
             type="text"
             value={searchQuery}
             onFocus={() => {
+              primeSuccessBell()
               if (searchQuery.trim().length > 0) {
                 setShowProductDropdown(true)
               }
@@ -1960,11 +2161,12 @@ export default function POSPage() {
                 if (hasDropdown) {
                   const target = searchDropdownResults[dropdownSelectedIndex] || searchDropdownResults[0]
                   if (target) {
-                    handleAddProduct(target)
-                    setSearchQuery('')
-                    setShowProductDropdown(false)
-                    setDropdownSelectedIndex(0)
-                    searchRef.current?.focus()
+                    if (handleAddProduct(target)) {
+                      setSearchQuery('')
+                      setShowProductDropdown(false)
+                      setDropdownSelectedIndex(0)
+                      searchRef.current?.focus()
+                    }
                     return
                   }
                 }
@@ -2014,11 +2216,12 @@ export default function POSPage() {
                     onMouseDown={(e) => e.preventDefault()}
                     onMouseEnter={() => setDropdownSelectedIndex(idx)}
                     onClick={() => {
-                      handleAddProduct(product)
-                      setSearchQuery('')
-                      setShowProductDropdown(false)
-                      setDropdownSelectedIndex(0)
-                      searchRef.current?.focus()
+                      if (handleAddProduct(product)) {
+                        setSearchQuery('')
+                        setShowProductDropdown(false)
+                        setDropdownSelectedIndex(0)
+                        searchRef.current?.focus()
+                      }
                     }}
                     className={`pos-search-suggestion relative flex items-center gap-3 rounded-xl border px-3 py-2.5 cursor-pointer transition-all duration-150 select-none ${
                       isSelected
@@ -2240,7 +2443,7 @@ export default function POSPage() {
           </div>
           {items.length > 0 && (
             <button
-              onClick={() => setShowClearConfirm(true)}
+              onClick={openClearConfirm}
               className="text-xs font-bold text-danger-500 hover:text-danger-700 hover:bg-danger-50 px-2.5 py-1 rounded-lg transition"
               title="Clear cart (F4)"
             >
@@ -2254,12 +2457,12 @@ export default function POSPage() {
           <InlineCustomerSelector
             customer={customer}
             customersList={allCustomers}
-            onSelect={setCustomer}
-            onOpenQuickCustomer={() => setShowQuickCustomerModal(true)}
+            onSelect={handleCustomerChange}
+            onOpenQuickCustomer={openQuickCustomerModal}
           />
           <button
             type="button"
-            onClick={() => setShowQuickCustomerModal(true)}
+            onClick={openQuickCustomerModal}
             className="px-3 py-1.5 bg-primary-50/80 hover:bg-primary-100 text-primary-700 border border-primary-200/80 rounded-xl flex items-center gap-1 text-xs font-bold transition shadow-2xs flex-shrink-0"
             title="Quick Register Customer (+)"
           >
@@ -2291,10 +2494,11 @@ export default function POSPage() {
                   index={idx}
                   itemCount={items.length}
                   allCartItems={items}
-                  productData={allProducts.find((p) => p.id === item.product_id)}
+                  productData={productIdIndexRef.current.get(item.product_id)}
                   isSelected={activeZone === 'CART' && selectedCartIndex === idx}
                   isLastAdded={lastAddedId === item.product_id}
-                  onUpdate={updateQuantity}
+                  onUpdate={handleCartQuantityUpdate}
+                  onIncrement={handleCartIncrement}
                   onRemove={(pid) => {
                     if (lastAddedId === pid) setLastAddedId(null)
                     removeItem(pid)
@@ -2361,12 +2565,12 @@ export default function POSPage() {
       {showPaymentModal && (
         <PaymentModal
           isOpen
-          onClose={() => setShowPaymentModal(false)}
+          onClose={handleClosePayment}
           total={total}
           customer={customer}
           onConfirm={handlePaymentConfirm}
           paymentError={paymentError}
-          onOpenQuickCustomer={() => setShowQuickCustomerModal(true)}
+          onOpenQuickCustomer={openQuickCustomerModal}
           isLoading={isSubmitting}
         />
       )}
@@ -2374,9 +2578,9 @@ export default function POSPage() {
       {showQuickCustomerModal && (
         <QuickCustomerModal
           isOpen
-          onClose={() => setShowQuickCustomerModal(false)}
+          onClose={closeQuickCustomerModal}
           onCustomerCreated={(newCust) => {
-            setCustomer(newCust)
+            handleCustomerChange(newCust)
             setAllCustomers((prev) => [newCust, ...prev.filter((c) => c.id !== newCust.id)])
           }}
         />
@@ -2384,27 +2588,27 @@ export default function POSPage() {
 
       <Modal
         isOpen={showReceiptModal}
-        onClose={() => setShowReceiptModal(false)}
+        onClose={closeReceipt}
         title="Sale Complete — Receipt"
         size="md"
       >
-        <Receipt sale={completedSale} onClose={() => setShowReceiptModal(false)} />
+        <Receipt sale={completedSale} onClose={closeReceipt} />
       </Modal>
 
       {/* Clear cart confirmation */}
       <Modal
         isOpen={showClearConfirm}
-        onClose={() => setShowClearConfirm(false)}
+        onClose={closeClearConfirm}
         title="Clear this bill?"
         size="sm"
       >
         <p className="text-sm text-slate-600 mb-4 font-medium">This removes every item from the current bill.</p>
         <div className="flex gap-3">
-          <Button variant="secondary" className="flex-1" onClick={() => setShowClearConfirm(false)}>Keep bill</Button>
+          <Button variant="secondary" className="flex-1" onClick={closeClearConfirm}>Keep bill</Button>
           <Button
             variant="danger"
             className="flex-1"
-            onClick={() => { clearCart(); setPaymentError(''); setShowClearConfirm(false); toast.success('Cart cleared') }}
+            onClick={() => { invalidateBarcodeScans(); clearCart(); setPaymentError(''); closeClearConfirm(); toast.success('Cart cleared') }}
           >
             Clear bill
           </Button>

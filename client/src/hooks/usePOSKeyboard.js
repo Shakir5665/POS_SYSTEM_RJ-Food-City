@@ -15,6 +15,7 @@ export function usePOSKeyboard({
   products = [],
   cartItems = [],
   onAddProduct,
+  onIncrementCartItem,
   onUpdateCartQuantity,
   onRemoveCartItem,
   onToggleCartUnit,
@@ -185,7 +186,11 @@ export function usePOSKeyboard({
           e.preventDefault()
           if (currentItem) {
             const step = currentItem.unit_category === 'COUNT' ? 1 : currentItem.unit === 'g' || currentItem.unit === 'ml' ? 100 : 0.5
-            onUpdateCartQuantity?.(currentItem.product_id, Number((Number(currentItem.quantity) + step).toFixed(3)))
+            if (onIncrementCartItem) {
+              onIncrementCartItem(currentItem.product_id, step)
+            } else {
+              onUpdateCartQuantity?.(currentItem.product_id, Number((Number(currentItem.quantity) + step).toFixed(3)))
+            }
           }
           return
         }
@@ -236,6 +241,7 @@ export function usePOSKeyboard({
     productColumnCount,
     isModalOpen,
     onAddProduct,
+    onIncrementCartItem,
     onUpdateCartQuantity,
     onRemoveCartItem,
     onToggleCartUnit,

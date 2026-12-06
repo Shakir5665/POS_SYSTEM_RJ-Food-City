@@ -1,4 +1,4 @@
-import { useReducer } from 'react'
+import { useRef, useState } from 'react'
 import { CartContext } from './contexts'
 import { useSettings } from '../hooks/useSettings'
 import { cartTotals } from '../utils/money'
@@ -12,9 +12,8 @@ function cartReducer(state, action) {
       if (existing) {
         const step = existing.unit_category === 'COUNT' ? 1 : (existing.unit === 'g' || existing.unit === 'ml' ? 100 : (existing.unit === 'cm' || existing.unit === 'mm' ? 10 : 1))
         const currentQty = Number(existing.quantity || 0)
-        const maxStock = getAvailableStockForItem(existing, state.items)
         const addAmount = product.initialQuantity !== undefined ? Number(product.initialQuantity) : step
-        const nextQty = Math.min(maxStock, Number((currentQty + addAmount).toFixed(3)))
+        const nextQty = Number((currentQty + addAmount).toFixed(3))
         return {
           ...state,
           items: state.items.map((i) =>
@@ -25,7 +24,7 @@ function cartReducer(state, action) {
         }
       }
       const initialUnit = product.pricing_unit || product.base_unit || 'pcs'
-      const initialQty = product.initialQuantity !== undefined ? product.initialQuantity : 1
+      const initialQty = Number(product.initialQuantity !== undefined ? product.initialQuantity : 1)
       return {
         ...state,
         items: [
@@ -94,13 +93,10 @@ function cartReducer(state, action) {
           const factorOld = getUnitFactor(i.unit_category, i.unit)
           const factorNew = getUnitFactor(i.unit_category, newUnit)
           const convertedQty = Number(((Number(i.quantity) * factorOld) / factorNew).toFixed(3))
-          const tempItem = { ...i, unit: newUnit }
-          const maxStock = getAvailableStockForItem(tempItem, state.items)
-          const clampedQty = Math.min(maxStock, convertedQty > 0 ? convertedQty : 1)
           return {
             ...i,
             unit: newUnit,
-            quantity: clampedQty,
+            quantity: convertedQty > 0 ? convertedQty : 1,
           }
         }),
       }
@@ -138,7 +134,17 @@ const initialState = {
 }
 
 export function CartProvider({ children }) {
-  const [state, dispatch] = useReducer(cartReducer, initialState)
+  const [state, setState] = useState(initialState)
+  // Keep a synchronous shadow of reducer state so back-to-back scanner events
+  // validate against each other even when React batches their renders.
+  const currentStateRef = useRef(state)
+
+  function dispatchAtomic(action) {
+    const nextState = cartReducer(currentStateRef.current, action)
+    currentStateRef.current = nextState
+    setState(nextState)
+    return nextState
+  }
 
   const settings = useSettings()
   // Exact totals, including tax, matching what the server will charge
@@ -153,40 +159,83 @@ export function CartProvider({ children }) {
   } = cartTotals(state.items, settings.tax_rate)
 
   function addItem(product, initialQuantity = 1) {
-    dispatch({
-      type: 'ADD_ITEM',
-      payload: {
-        product_id: product.id || product.product_id,
-        name: product.name,
-        price: product.price,
-        usual_price: product.usual_price ?? product.price,
-        our_price: product.our_price ?? product.price,
-        wholesale_price: product.wholesale_price ?? 0,
-        cost_price: product.cost_price ?? null,
-        sku: product.sku,
-        barcode: product.barcode,
-        quantity_available: product.quantity ?? product.quantity_available,
-        unit_category: product.unit_category || 'COUNT',
-        base_unit: product.base_unit || 'pcs',
-        pricing_unit: product.pricing_unit || 'pcs',
-        initialQuantity,
-      },
-    })
+    if (!product) return { added: false, reason: 'missing-product' }
+    const currentState = currentStateRef.current
+    const productId = product.id || product.product_id
+    const existing = currentState.items.find((item) => item.product_id === productId)
+    const payload = {
+      product_id: productId,
+      name: product.name,
+      price: product.price,
+      usual_price: product.usual_price ?? product.price,
+      our_price: product.our_price ?? product.price,
+      wholesale_price: product.wholesale_price ?? 0,
+      cost_price: product.cost_price ?? null,
+      sku: product.sku,
+      barcode: product.barcode,
+      quantity_available: product.quantity ?? product.quantity_available,
+      unit_category: product.unit_category || 'COUNT',
+      base_unit: product.base_unit || 'pcs',
+      pricing_unit: product.pricing_unit || 'pcs',
+      initialQuantity: Number(initialQuantity),
+    }
+    const candidate = existing || {
+      ...payload,
+      unit: payload.pricing_unit,
+      quantity: 0,
+    }
+    const available = getAvailableStockForItem(candidate, currentState.items, product)
+    const currentQuantity = Number(existing?.quantity || 0)
+    const requestedQuantity = existing
+      ? Number((currentQuantity + payload.initialQuantity).toFixed(3))
+      : payload.initialQuantity
+
+    if (!Number.isFinite(payload.initialQuantity) || payload.initialQuantity <= 0 || requestedQuantity > available) {
+      return { added: false, reason: 'stock', available, unit: candidate.unit || candidate.pricing_unit }
+    }
+
+    dispatchAtomic({ type: 'ADD_ITEM', payload })
+    return { added: true, quantity: requestedQuantity }
   }
-  function removeItem(product_id) { dispatch({ type: 'REMOVE_ITEM', payload: product_id }) }
-  function updateQuantity(product_id, quantity) { dispatch({ type: 'UPDATE_QUANTITY', payload: { product_id, quantity } }) }
-  function togglePredefinedDiscount(product_id, applied) { dispatch({ type: 'TOGGLE_PREDEFINED_DISCOUNT', payload: { product_id, applied } }) }
-  function toggleWholesale(product_id, is_wholesale) { dispatch({ type: 'TOGGLE_WHOLESALE', payload: { product_id, is_wholesale } }) }
-  function updateUnit(product_id, newUnit) { dispatch({ type: 'UPDATE_UNIT', payload: { product_id, newUnit } }) }
-  function updateDiscount(product_id, discount) { dispatch({ type: 'UPDATE_DISCOUNT', payload: { product_id, discount } }) }
-  function updateOurPrice(product_id, our_price) { dispatch({ type: 'UPDATE_OUR_PRICE', payload: { product_id, our_price } }) }
-  function setCustomer(customer) { dispatch({ type: 'SET_CUSTOMER', payload: customer }) }
-  function clearCart() { dispatch({ type: 'CLEAR_CART' }) }
+  function incrementItem(product_id, amount = 1, productData = null) {
+    const currentState = currentStateRef.current
+    const item = currentState.items.find((row) => row.product_id === product_id)
+    if (!item) return { updated: false, reason: 'missing-item' }
+    const available = getAvailableStockForItem(item, currentState.items, productData)
+    const nextQuantity = Number((Number(item.quantity || 0) + Number(amount)).toFixed(3))
+    if (!Number.isFinite(nextQuantity) || nextQuantity <= Number(item.quantity || 0) || nextQuantity > available) {
+      return { updated: false, reason: 'stock', available, unit: item.unit || item.base_unit }
+    }
+    dispatchAtomic({ type: 'UPDATE_QUANTITY', payload: { product_id, quantity: String(nextQuantity) } })
+    return { updated: true, quantity: nextQuantity }
+  }
+  function removeItem(product_id) { dispatchAtomic({ type: 'REMOVE_ITEM', payload: product_id }) }
+  function updateQuantity(product_id, quantity) {
+    const currentState = currentStateRef.current
+    const item = currentState.items.find((row) => row.product_id === product_id)
+    const parsedQuantity = quantity === '' || quantity === '0.' ? null : Number(quantity)
+    if (item && parsedQuantity !== null && Number.isFinite(parsedQuantity)) {
+      const available = getAvailableStockForItem(item, currentState.items)
+      if (parsedQuantity < 0 || parsedQuantity > available) {
+        return { updated: false, reason: 'stock', available, unit: item.unit || item.base_unit }
+      }
+    }
+    dispatchAtomic({ type: 'UPDATE_QUANTITY', payload: { product_id, quantity } })
+    return { updated: true }
+  }
+  function togglePredefinedDiscount(product_id, applied) { dispatchAtomic({ type: 'TOGGLE_PREDEFINED_DISCOUNT', payload: { product_id, applied } }) }
+  function toggleWholesale(product_id, is_wholesale) { dispatchAtomic({ type: 'TOGGLE_WHOLESALE', payload: { product_id, is_wholesale } }) }
+  function updateUnit(product_id, newUnit) { dispatchAtomic({ type: 'UPDATE_UNIT', payload: { product_id, newUnit } }) }
+  function updateDiscount(product_id, discount) { dispatchAtomic({ type: 'UPDATE_DISCOUNT', payload: { product_id, discount } }) }
+  function updateOurPrice(product_id, our_price) { dispatchAtomic({ type: 'UPDATE_OUR_PRICE', payload: { product_id, our_price } }) }
+  function setCustomer(customer) { dispatchAtomic({ type: 'SET_CUSTOMER', payload: customer }) }
+  function clearCart() { dispatchAtomic({ type: 'CLEAR_CART' }) }
 
   return (
     <CartContext.Provider
       value={{
         ...state,
+        getCartSnapshot: () => currentStateRef.current,
         usual_subtotal,
         predefined_discounts,
         subtotal,
@@ -195,6 +244,7 @@ export function CartProvider({ children }) {
         distinct_items,
         total_quantity,
         addItem,
+        incrementItem,
         removeItem,
         updateQuantity,
         togglePredefinedDiscount,

@@ -1,146 +1,207 @@
 import { useEffect, useRef } from 'react'
 
-function restoreInputSnapshot(snapshot) {
-  const el = snapshot?.element
-  if (!el || !el.isConnected) return
-  if (el.value !== snapshot.value) {
-    const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype
-    const nativeSetter = Object.getOwnPropertyDescriptor(proto, 'value')?.set
-    if (nativeSetter) {
-      nativeSetter.call(el, snapshot.value)
-    } else {
-      el.value = snapshot.value
-    }
-    el.dispatchEvent(new Event('input', { bubbles: true }))
-  }
-  try {
-    if (typeof snapshot.selectionStart === 'number' && typeof snapshot.selectionEnd === 'number') {
-      el.setSelectionRange(snapshot.selectionStart, snapshot.selectionEnd)
-    }
-  } catch {
-    // Some input types (e.g. number) do not support setSelectionRange.
-  }
-}
-
-function captureInputSnapshot() {
-  const el = document.activeElement
-  if (!el || (el.tagName !== 'INPUT' && el.tagName !== 'TEXTAREA')) return null
+function captureInputSnapshot(element) {
+  if (!element || (element.tagName !== 'INPUT' && element.tagName !== 'TEXTAREA')) return null
   let selectionStart = null
   let selectionEnd = null
   try {
-    selectionStart = el.selectionStart
-    selectionEnd = el.selectionEnd
+    selectionStart = element.selectionStart
+    selectionEnd = element.selectionEnd
   } catch {
-    // Ignore non-selectable input types.
+    // Some input types do not expose text selection.
   }
-  return { element: el, value: el.value, selectionStart, selectionEnd }
+  return { element, value: element.value, selectionStart, selectionEnd }
+}
+
+function restoreInputSnapshots(snapshots) {
+  for (const snapshot of snapshots.values()) {
+    const { element, value, selectionStart, selectionEnd } = snapshot
+    if (!element?.isConnected || element.value === value) continue
+    const proto = element.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype
+    const nativeSetter = Object.getOwnPropertyDescriptor(proto, 'value')?.set
+    if (nativeSetter) nativeSetter.call(element, value)
+    else element.value = value
+    element.dispatchEvent(new Event('input', { bubbles: true }))
+    try {
+      if (typeof selectionStart === 'number' && typeof selectionEnd === 'number') {
+        element.setSelectionRange(selectionStart, selectionEnd)
+      }
+    } catch {
+      // Some input types do not support setSelectionRange.
+    }
+  }
+}
+
+function isEditableElement(element) {
+  return element?.tagName === 'INPUT' || element?.tagName === 'TEXTAREA' || element?.tagName === 'SELECT' || element?.isContentEditable
 }
 
 /**
- * Hook for hardware barcode scanners configured in keyboard wedge mode.
- * Distinguishes scanner input from human typing by measuring inter-key latency (<= maxInterval)
- * and flushes either on Enter/Tab or automatically after a brief idle pause.
- *
- * @param {(barcode: string) => void} onScan - Callback when a valid barcode is scanned
- * @param {object} [options]
- * @param {number} [options.maxInterval=60] - Max ms between keystrokes to qualify as scanner
- * @param {number} [options.minLength=4] - Min characters for a barcode
- * @param {boolean} [options.enabled=true] - Whether scanner listening is active
+ * Reads keyboard-wedge scanner frames. Enter and Tab are treated as frame
+ * terminators; a short idle fallback supports older scanners without suffixes.
+ * Human-paced typing is left to the focused field and the normal POS handlers.
  */
-export function useBarcodeScanner(onScan, { maxInterval = 60, minLength = 4, enabled = true } = {}) {
+export function useBarcodeScanner(onScan, {
+  enabled = true,
+  minLength = 4,
+  maxInterval = 75,
+  idleDelay = 80,
+  maxLength = 128,
+  sessionKey = 0,
+  onInputStart,
+  onFramePending,
+  isKnownFrameEnd,
+} = {}) {
   const onScanRef = useRef(onScan)
+  const onInputStartRef = useRef(onInputStart)
+  const onFramePendingRef = useRef(onFramePending)
+  const isKnownFrameEndRef = useRef(isKnownFrameEnd)
+
+  useEffect(() => { onScanRef.current = onScan }, [onScan])
+  useEffect(() => { onInputStartRef.current = onInputStart }, [onInputStart])
+  useEffect(() => { onFramePendingRef.current = onFramePending }, [onFramePending])
+  useEffect(() => { isKnownFrameEndRef.current = isKnownFrameEnd }, [isKnownFrameEnd])
 
   useEffect(() => {
-    onScanRef.current = onScan
-  }, [onScan])
+    if (!enabled) return undefined
 
-  const bufferRef = useRef([])
-  const lastKeyTimeRef = useRef(0)
-  const timerRef = useRef(null)
-  const snapshotRef = useRef(null)
+    let buffer = ''
+    let lastKeyTime = 0
+    let fastFrame = true
+    let suppressingInput = false
+    let inputStartNotified = false
+    let originalFocus = null
+    let frameSessionKey = sessionKey
+    const inputSnapshots = new Map()
+    let idleTimer = null
 
-  useEffect(() => {
-    if (!enabled) return
-
-    const idleDelay = Math.max(Math.round(maxInterval * 1.35), 80)
-
-    function resetBuffer() {
-      bufferRef.current = []
-      snapshotRef.current = null
-      clearTimeout(timerRef.current)
+    function resetFrame() {
+      const hadFrame = Boolean(buffer)
+      buffer = ''
+      lastKeyTime = 0
+      fastFrame = true
+      suppressingInput = false
+      inputStartNotified = false
+      originalFocus = null
+      frameSessionKey = sessionKey
+      inputSnapshots.clear()
+      clearTimeout(idleTimer)
+      idleTimer = null
+      if (hadFrame) onFramePendingRef.current?.(false)
     }
 
-    function flushScan() {
-      const chars = bufferRef.current
-      if (chars.length < minLength) {
-        resetBuffer()
+    function finishFrame(isSuffix) {
+      const code = buffer.trim()
+      const knownFrameEnd = isKnownFrameEndRef.current?.(code)
+      const hasReliableBoundary = isSuffix || suppressingInput || (knownFrameEnd && !isEditableElement(originalFocus))
+      const shouldProcess = code.length >= minLength && (fastFrame || hasReliableBoundary)
+      const completedSessionKey = frameSessionKey
+      const hadSuppressedInput = suppressingInput
+      const focusToRestore = originalFocus
+      const snapshots = new Map(inputSnapshots)
+      resetFrame()
+
+      if (!shouldProcess) {
+        if (hadSuppressedInput) {
+          restoreInputSnapshots(snapshots)
+          if (focusToRestore?.isConnected && document.activeElement !== focusToRestore) {
+            focusToRestore.focus({ preventScroll: true })
+          }
+        }
         return false
       }
-      const barcode = chars.join('')
-      const snapshot = snapshotRef.current
-      resetBuffer()
-      // Restore any prefix characters only after the full barcode has arrived,
-      // so React re-renders never stall the main thread mid-scan.
-      if (snapshot) {
-        restoreInputSnapshot(snapshot)
+
+      restoreInputSnapshots(snapshots)
+      if (focusToRestore?.isConnected && document.activeElement !== focusToRestore) {
+        focusToRestore.focus({ preventScroll: true })
       }
-      onScanRef.current?.(barcode)
+      onScanRef.current?.(code, completedSessionKey)
       return true
     }
 
-    function handleKeyDown(e) {
-      // Ignore functional modifier keys and held-key auto-repeats
-      if (e.ctrlKey || e.altKey || e.metaKey || e.repeat) return
+    function discardFrame() {
+      const wasSuppressed = suppressingInput
+      const focusToRestore = originalFocus
+      const snapshots = new Map(inputSnapshots)
+      resetFrame()
+      if (!wasSuppressed) return
+      restoreInputSnapshots(snapshots)
+      if (focusToRestore?.isConnected && document.activeElement !== focusToRestore) {
+        focusToRestore.focus({ preventScroll: true })
+      }
+    }
 
-      const now = performance.now()
-      const delta = now - lastKeyTimeRef.current
-      lastKeyTimeRef.current = now
+    function preventScannerInput(event) {
+      event.preventDefault()
+      event.stopPropagation()
+    }
 
-      if (e.key === 'Enter' || e.key === 'Tab') {
-        if (bufferRef.current.length >= minLength) {
-          // Prevent form submits, focus jumps, or search triggers caused by the scanner's suffix key
-          e.preventDefault()
-          e.stopPropagation()
-          flushScan()
-          return
+    function handleKeyDown(event) {
+      if (event.ctrlKey || event.altKey || event.metaKey || event.repeat) return
+
+      if (event.key === 'Enter' || event.key === 'Tab') {
+        if (!buffer) return
+        const target = event.target
+        const isEditable = isEditableElement(target)
+        const knownFrameEnd = isKnownFrameEndRef.current?.(buffer.trim())
+        if (buffer.length >= minLength && (fastFrame || suppressingInput || !isEditable || knownFrameEnd)) {
+          preventScannerInput(event)
+          finishFrame(true)
+        } else {
+          finishFrame(false)
         }
-        resetBuffer()
         return
       }
 
-      // Single printable characters
-      if (e.key.length === 1) {
-        if (delta > maxInterval && bufferRef.current.length > 0) {
-          if (bufferRef.current.length >= minLength) {
-            // Previous scan is already complete; flush it before starting the next scan
-            flushScan()
-          }
-          bufferRef.current = [e.key]
-          snapshotRef.current = captureInputSnapshot()
-        } else {
-          if (bufferRef.current.length === 0) {
-            snapshotRef.current = captureInputSnapshot()
-          }
-          bufferRef.current.push(e.key)
-        }
-
-        // Block further leakage into focused inputs / shortcuts once rapid burst reaches minLength
-        if (bufferRef.current.length >= minLength) {
-          e.preventDefault()
-          e.stopPropagation()
-        }
-
-        clearTimeout(timerRef.current)
-        timerRef.current = setTimeout(() => {
-          flushScan()
-        }, idleDelay)
+      if (event.key.length !== 1 || event.key < ' ' || event.key > '~') {
+        if (buffer && !['Shift', 'CapsLock', 'AltGraph'].includes(event.key)) discardFrame()
+        return
       }
+
+      if (buffer && isKnownFrameEndRef.current?.(buffer.trim())) finishFrame(true)
+
+      const now = performance.now()
+      const gap = lastKeyTime ? now - lastKeyTime : 0
+      if (lastKeyTime && gap > maxInterval) fastFrame = false
+      lastKeyTime = now
+
+      if (!buffer) {
+        originalFocus = document.activeElement
+        frameSessionKey = sessionKey
+        onFramePendingRef.current?.(true)
+      }
+
+      const target = event.target
+      if (target?.tagName === 'INPUT' || target?.tagName === 'TEXTAREA') {
+        if (!inputSnapshots.has(target)) {
+          const snapshot = captureInputSnapshot(target)
+          if (snapshot) inputSnapshots.set(target, snapshot)
+        }
+      }
+
+      buffer += event.key
+      if (buffer.length > maxLength) {
+        discardFrame()
+        return
+      }
+
+      if (buffer.length >= minLength && fastFrame) {
+        suppressingInput = true
+        if (!inputStartNotified) {
+          inputStartNotified = true
+          onInputStartRef.current?.()
+        }
+      }
+      if (suppressingInput) preventScannerInput(event)
+
+      clearTimeout(idleTimer)
+      idleTimer = setTimeout(() => finishFrame(false), Math.max(idleDelay, maxInterval + 20))
     }
 
-    window.addEventListener('keydown', handleKeyDown, true) // capture phase so scanner is intercepted first
+    window.addEventListener('keydown', handleKeyDown, true)
     return () => {
       window.removeEventListener('keydown', handleKeyDown, true)
-      clearTimeout(timerRef.current)
+      discardFrame()
     }
-  }, [maxInterval, minLength, enabled])
+  }, [enabled, idleDelay, maxInterval, maxLength, minLength, sessionKey])
 }
