@@ -179,6 +179,15 @@ export function useBarcodeScanner(onScan, {
     function handleKeyDown(event) {
       if (event.ctrlKey || event.altKey || event.metaKey || event.repeat) return
 
+      // Let the shared POS shortcut handle S from the quantity field.
+      if (
+        (event.key === 's' || event.key === 'S' || event.code === 'KeyS') &&
+        event.target?.matches?.('input[data-field="qty"]')
+      ) {
+        if (buffer) discardFrame()
+        return
+      }
+
       if (event.key === 'Enter' || event.key === 'Tab') {
         if (!buffer) return
         const target = event.target

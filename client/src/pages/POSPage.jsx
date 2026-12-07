@@ -961,16 +961,6 @@ export function CartItem({
   }
 
   function handleQtyKeyDown(e) {
-    if ((e.key === 's' || e.key === 'S' || e.code === 'KeyS') && !e.ctrlKey && !e.metaKey && !e.altKey) {
-      e.preventDefault()
-      const searchInput = document.getElementById('pos-product-search')
-      if (searchInput) {
-        searchInput.focus()
-        searchInput.select?.()
-      }
-      return
-    }
-
     if (e.key === 'ArrowRight') {
       e.preventDefault()
       ourPriceInputRef.current?.focus()
@@ -1249,13 +1239,6 @@ export function CartItem({
                 commitOurPrice(ourPriceDraft)
               }}
               onKeyDown={(e) => {
-                if ((e.key === 's' || e.key === 'S' || e.code === 'KeyS') && !e.ctrlKey && !e.metaKey && !e.altKey) {
-                  e.preventDefault()
-                  const searchInput = document.getElementById('pos-product-search')
-                  searchInput?.focus()
-                  searchInput?.select?.()
-                  return
-                }
                 if (e.key === 'ArrowUp') {
                   e.preventDefault()
                   commitOurPrice(ourPriceDraft)
