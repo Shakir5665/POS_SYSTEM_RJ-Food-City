@@ -1462,7 +1462,7 @@ export default function POSPage() {
   barcodeFrameEndIndexRef.current = barcodeFrameEndIndex
   productIdIndexRef.current = productIdIndex
 
-  const { rankedProducts, exactCodeMatch, exactSkuMatch, hasCodePrefixCollision } = useMemo(() => {
+  const { rankedProducts, exactCodeMatch, hasCodePrefixCollision } = useMemo(() => {
     const query = searchQuery.trim().toLowerCase()
     if (!query) {
       return { rankedProducts: allProducts, exactCodeMatch: null, exactSkuMatch: null, hasCodePrefixCollision: false }
@@ -1563,11 +1563,14 @@ export default function POSPage() {
             toast.error('No item uses this barcode. Search by item name.')
             continue
           }
-          const added = handleAddProductRef.current?.(product)
+          const added = handleAddProductRef.current?.(product, { focusQuantity: false })
           if (added) {
             setSearchQuery('')
             setShowProductDropdown(false)
             setDropdownSelectedIndex(0)
+            setActiveZone('SEARCH')
+            searchRef.current?.focus()
+            searchRef.current?.select?.()
           }
         } catch (error) {
           if (scan.session !== scanSessionRef.current) continue
@@ -1794,25 +1797,22 @@ export default function POSPage() {
     const delay = hasCodePrefixCollision ? 400 : 120
     const timer = setTimeout(() => {
       lastAutoCodeQueryRef.current = normalizedQuery
-      const isExactSkuAutoAdd = Boolean(exactSkuMatch && exactSkuMatch.id === exactCodeMatch.id)
       const added = handleAddProductRef.current(exactCodeMatch, {
-        focusQuantity: !isExactSkuAutoAdd,
+        focusQuantity: false,
       })
       if (added) {
         setSearchQuery('')
         setShowProductDropdown(false)
         setDropdownSelectedIndex(0)
         setSelectedProductIndex(0)
-        if (isExactSkuAutoAdd) {
-          setActiveZone('SEARCH')
-          searchRef.current?.focus()
-          searchRef.current?.select?.()
-        }
+        setActiveZone('SEARCH')
+        searchRef.current?.focus()
+        searchRef.current?.select?.()
       }
     }, delay)
 
     return () => clearTimeout(timer)
-  }, [searchQuery, exactCodeMatch, exactSkuMatch, hasCodePrefixCollision, awaitingCatalog, isAnyModalOpen, setSelectedProductIndex, setActiveZone])
+  }, [searchQuery, exactCodeMatch, hasCodePrefixCollision, awaitingCatalog, isAnyModalOpen, setSelectedProductIndex, setActiveZone])
 
   // Reset selected product highlight when search query or filtered list changes
   useEffect(() => {
