@@ -6,7 +6,7 @@ const { toBaseUnitQuantity, toPricingUnitQuantity, calculateLineGross, calculate
 const { verifyTransaction, createRefund } = require('./paystackService')
 const { getSettingValue } = require('./settingsService')
 
-async function createSale({ items, customer_id, payment_method, amount_paid, discount_amount = 0, notes, reference, sale_date, is_legacy_import = false }, userId) {
+async function createSale({ items, customer_id, payment_method, amount_paid, discount_amount = 0, additional_charge = 0, notes, reference, sale_date, is_legacy_import = false }, userId) {
   // Step 1: Validate all items exist and have sufficient stock
   const productIds = items.map((i) => i.product_id)
   const products = await prisma.product.findMany({
@@ -165,7 +165,13 @@ async function createSale({ items, customer_id, payment_method, amount_paid, dis
   const taxableAmount = subtotal.minus(discountAmt)
   // Tax is rounded once, on the taxable amount, half away from zero
   const taxAmount = roundMoney(taxableAmount.mul(taxRate).div(100))
-  const totalAmount = taxableAmount.plus(taxAmount)
+  const additionalCharge = toMoney(additional_charge)
+  if (additionalCharge.lt(0) || additionalCharge.gt(toMoney('99999999.99'))) {
+    throw new ValidationError('Invalid additional charge', [
+      { field: 'additional_charge', message: 'Additional charge must be between 0 and 99999999.99' },
+    ])
+  }
+  const totalAmount = taxableAmount.plus(taxAmount).plus(additionalCharge)
 
   // Validate payment and compute amount_paid, balance_due, payment_status, change_given
   let amountPaid = toMoney(amount_paid || 0)
@@ -265,6 +271,7 @@ async function createSale({ items, customer_id, payment_method, amount_paid, dis
         is_legacy_import: Boolean(is_legacy_import),
         subtotal,
         discount_amount: discountAmt,
+        additional_charge: additionalCharge,
         tax_amount: taxAmount,
         total_amount: totalAmount,
         amount_paid: amountPaid,
@@ -1088,7 +1095,15 @@ async function updateSale(saleId, data, userId) {
     const taxRate = toMoney(await getSettingValue('tax_rate', 0))
     const taxableAmount = Decimal.max(0, newSubtotal.minus(discountAmt))
     const taxAmount = roundMoney(taxableAmount.mul(taxRate).div(100))
-    const newTotal = taxableAmount.plus(taxAmount)
+    const additionalCharge = data.additional_charge !== undefined
+      ? toMoney(data.additional_charge)
+      : toMoney(sale.additional_charge || 0)
+    if (additionalCharge.lt(0) || additionalCharge.gt(toMoney('99999999.99'))) {
+      throw new ValidationError('Invalid additional charge', [
+        { field: 'additional_charge', message: 'Additional charge must be between 0 and 99999999.99' },
+      ])
+    }
+    const newTotal = taxableAmount.plus(taxAmount).plus(additionalCharge)
 
     // Check Paystack constraint: card/mobile money settled payment total cannot change
     const hasPaystack = sale.payments.some((p) => (p.method === 'CARD' || p.method === 'MOBILE_MONEY') && p.reference && !p.is_void)
@@ -1222,6 +1237,7 @@ async function updateSale(saleId, data, userId) {
       data: {
         subtotal: newSubtotal,
         discount_amount: discountAmt,
+        additional_charge: additionalCharge,
         tax_amount: taxAmount,
         total_amount: newTotal,
         amount_paid: amountPaid,

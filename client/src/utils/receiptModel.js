@@ -246,11 +246,12 @@ export function calculateReceiptSummary(sale, computedItems = []) {
 
   // 7. Applicable Taxes
   const applicableTaxes = Number(sale.tax_amount || 0)
+  const additionalCharge = Number(sale.additional_charge || 0)
 
   // 8. Final Total
   const finalTotal = sale.total_amount != null
     ? Number(sale.total_amount)
-    : Number((grossSubtotal - totalProductDiscounts - additionalCartDiscount + applicableTaxes).toFixed(2))
+    : Number((grossSubtotal - totalProductDiscounts - additionalCartDiscount + applicableTaxes + additionalCharge).toFixed(2))
 
   // 9. Payment & Outstanding Balance
   const paymentObj = sale.payment || (sale.payments && sale.payments[0]) || null
@@ -275,6 +276,7 @@ export function calculateReceiptSummary(sale, computedItems = []) {
     totalDiscounts,
     ourTotalDiscount,
     applicableTaxes,
+    additionalCharge,
     finalTotal,
     grandTotal: finalTotal,
     amountPaid,

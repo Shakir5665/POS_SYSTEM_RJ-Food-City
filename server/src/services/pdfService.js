@@ -263,6 +263,17 @@ async function generateInvoicePdf(saleId, format = 'a4') {
       doc.moveDown(1.5)
     })
 
+    const additionalCharge = Number(sale.additional_charge || 0)
+    if (additionalCharge > 0) {
+      const rowY = doc.y
+      if (rowY > doc.page.height - 90) doc.addPage()
+      const chargeY = doc.y
+      doc.font(fontRegular).fontSize(8).fillColor('#4B5563')
+      doc.text(formatMoney(additionalCharge, ''), colTotalX, chargeY, { width: colTotalW, align: 'right' })
+      doc.y = chargeY + 12
+      doc.moveDown(0.5)
+    }
+
     doc.moveDown(0.3)
     doc.strokeColor('#E5E7EB').lineWidth(0.5).moveTo(margin, doc.y).lineTo(pageWidth - margin, doc.y).stroke()
     doc.moveDown(0.6)
@@ -326,6 +337,10 @@ async function generateInvoicePdf(saleId, format = 'a4') {
 
     if (Number(sale.tax_amount || 0) > 0) {
       summaryRow('Tax:', `+${formatMoney(sale.tax_amount, currency)}`)
+    }
+
+    if (additionalCharge > 0) {
+      summaryRow('Additional Charge:', formatMoney(additionalCharge, currency))
     }
 
     // Divider line before Grand Total

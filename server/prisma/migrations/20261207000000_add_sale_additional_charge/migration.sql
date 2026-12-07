@@ -1,0 +1,2 @@
+ALTER TABLE "Sale"
+ADD COLUMN "additional_charge" DECIMAL(10,2) NOT NULL DEFAULT 0;

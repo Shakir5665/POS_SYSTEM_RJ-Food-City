@@ -81,12 +81,13 @@ export function lineTotalPesewas(item) {
  * @param {Array<{price, usual_price, our_price, quantity, discount, apply_predefined_discount}>} items
  * @param {number|string} taxRate - percent, e.g. 12.5
  */
-export function cartTotals(items, taxRate) {
+export function cartTotals(items, taxRate, additionalCharge = 0) {
   const usualSubtotal = items.reduce((sum, item) => sum + lineUsualGrossPesewas(item), 0)
   const predefinedDiscounts = items.reduce((sum, item) => sum + linePredefinedDiscountPesewas(item), 0)
   const subtotal = items.reduce((sum, item) => sum + lineTotalPesewas(item), 0)
   const rateHundredths = Math.round(Number(taxRate || 0) * 100) // 12.5% → 1250
   const tax = rateHundredths > 0 ? divideRoundHalfUp(subtotal * rateHundredths, 10000) : 0
+  const additionalChargePesewas = toPesewas(additionalCharge)
   const totalQuantity = items.reduce((sum, item) => sum + Number(item.quantity || 0), 0)
 
   return {
@@ -94,7 +95,8 @@ export function cartTotals(items, taxRate) {
     predefined_discounts: fromPesewas(predefinedDiscounts),
     subtotal: fromPesewas(subtotal),
     tax: fromPesewas(tax),
-    total: fromPesewas(subtotal + tax),
+    additional_charge: fromPesewas(additionalChargePesewas),
+    total: fromPesewas(subtotal + tax + additionalChargePesewas),
     distinct_items: items.length,
     total_quantity: Number(totalQuantity.toFixed(3)),
   }

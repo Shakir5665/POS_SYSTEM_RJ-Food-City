@@ -30,7 +30,7 @@ function CostPrice({ value }) {
   if (value == null || value === '') return null
 
   return (
-    <span className="shrink-0 whitespace-nowrap text-[13px] font-bold leading-4 text-primary-900">
+    <span className="shrink-0 whitespace-nowrap text-[10px] font-bold leading-4 text-primary-900">
       Cost: {formatAmount(value)}
     </span>
   )
@@ -1034,6 +1034,10 @@ export function CartItem({
           <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
             <p className="min-w-0 truncate text-sm font-extrabold tracking-tight text-slate-900">{item.name}</p>
             <CostPrice value={item.cost_price} />
+            <span className="shrink-0 whitespace-nowrap text-[10px] font-bold leading-4 text-orange-600">
+              සා.මිල: {formatCurrency(item.usual_price != null ? item.usual_price : item.price)}
+              {item.pricing_unit && item.pricing_unit !== 'pcs' ? ` / ${item.pricing_unit}` : ''}
+            </span>
           </div>
 
           <div className="mt-1.5 flex max-sm:flex-wrap items-center justify-between gap-2 rounded-xl border border-blue-100/90 bg-gradient-to-r from-blue-50/85 via-white/70 to-indigo-50/65 px-2.5 py-1.5 text-xs shadow-[inset_0_1px_0_rgba(255,255,255,0.95)] backdrop-blur-sm">
@@ -1325,7 +1329,7 @@ export function CartItem({
 // ─── Main POSPage ──────────────────────────────────────────────────────────────
 export default function POSPage() {
   const { user, logout } = useAuth()
-  const { logo_url: logoUrl, store_name: storeName, store_name_color: storeNameColor, unified_product_image_url: unifiedProductImageUrl } = useSettings()
+  const { currency_symbol: currencySymbol = 'LKR', logo_url: logoUrl, store_name: storeName, store_name_color: storeNameColor, unified_product_image_url: unifiedProductImageUrl } = useSettings()
   const navigate = useNavigate()
   const [showLogoutModal, setShowLogoutModal] = useState(false)
   const [logoutError, setLogoutError] = useState('')
@@ -1351,6 +1355,8 @@ export default function POSPage() {
     predefined_discounts,
     tax,
     total,
+    additional_charge,
+    updateAdditionalCharge,
     distinct_items,
     total_quantity,
     addItem,
@@ -1949,6 +1955,7 @@ export default function POSPage() {
         customer_id: checkoutCart.customer?.id || null,
         payment_method,
         amount_paid,
+        additional_charge: Number(checkoutCart.additional_charge) || 0,
       }
       const res = await salesService.create(payload)
       const sale = res.data?.data
@@ -2521,6 +2528,37 @@ export default function POSPage() {
                 <span className="font-bold">{formatCurrency(tax)}</span>
               </div>
             )}
+          </div>
+
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200/90 bg-white/85 px-3 py-2 text-sm shadow-2xs">
+            <label htmlFor="pos-additional-charge" className="font-semibold text-slate-700">Additional Charge</label>
+            <div className="flex w-36 items-center rounded-lg border border-slate-200 bg-white px-2 focus-within:border-primary-400 focus-within:ring-2 focus-within:ring-primary-500/20">
+              <span className="mr-1 text-xs font-semibold text-slate-500">{currencySymbol}</span>
+              <input
+                id="pos-additional-charge"
+                data-testid="pos-additional-charge"
+                type="text"
+                inputMode="decimal"
+                value={additional_charge}
+                disabled={items.length === 0}
+                onChange={(event) => {
+                  let value = event.target.value.replace(/[^\d.]/g, '')
+                  const parts = value.split('.')
+                  if (parts.length > 2) value = `${parts[0]}.${parts.slice(1).join('')}`
+                  const decimalParts = value.split('.')
+                  if (decimalParts.length === 2) value = `${decimalParts[0]}.${decimalParts[1].slice(0, 2)}`
+                  updateAdditionalCharge(value)
+                }}
+                onBlur={() => {
+                  if (additional_charge !== '' && Number.isFinite(Number(additional_charge))) {
+                    updateAdditionalCharge(Number(additional_charge).toFixed(2))
+                  }
+                }}
+                placeholder="0.00"
+                aria-label="Additional charge"
+                className="min-w-0 flex-1 bg-transparent py-1 text-right font-mono font-bold text-slate-900 outline-none disabled:text-slate-400"
+              />
+            </div>
           </div>
 
           {/* Total */}

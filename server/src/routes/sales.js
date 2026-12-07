@@ -35,6 +35,7 @@ const saleValidation = [
     .withMessage('Payment method must be CASH, MOBILE_MONEY, CARD, or CREDIT'),
   body('amount_paid').optional().isFloat({ min: 0 }).withMessage('Amount paid must be >= 0'),
   body('discount_amount').optional().isFloat({ min: 0 }).withMessage('Discount must be >= 0'),
+  body('additional_charge').optional().isFloat({ min: 0, max: 99999999.99, decimal_digits: '0,2' }).withMessage('Additional charge must be a non-negative amount with up to two decimal places'),
   body('customer_id').optional({ nullable: true }).isString().trim().notEmpty().withMessage('Customer ID must be a valid ID'),
   body('sale_date').optional({ nullable: true }).isISO8601().withMessage('Sale date must be a valid ISO 8601 date').custom((val, { req }) => {
     if (val && req.user && !['ADMIN', 'SUPERADMIN'].includes(req.user.role)) {
@@ -83,6 +84,7 @@ router.put(
   '/:id',
   authorize(['ADMIN', 'MANAGER']),
   param('id').isString().trim().notEmpty().withMessage('Invalid sale ID'),
+  body('additional_charge').optional().isFloat({ min: 0, max: 99999999.99, decimal_digits: '0,2' }).withMessage('Additional charge must be a non-negative amount with up to two decimal places'),
   validate,
   salesController.updateSale
 )

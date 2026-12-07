@@ -1016,6 +1016,15 @@ export default function SalesPage() {
                           </tr>
                         )
                       })}
+                      {receiptSummary.additionalCharge > 0 && (
+                        <tr data-testid="sale-additional-charge-row">
+                          <td className="px-3 py-2" />
+                          <td className="px-2 py-2 text-center" />
+                          <td className="px-2 py-2 text-right" />
+                          <td className="px-2 py-2 text-right" />
+                          <td className="px-3 py-2 text-right font-mono font-bold text-slate-900">{fmt(receiptSummary.additionalCharge)}</td>
+                        </tr>
+                      )}
                     </tbody>
                   </table>
                 </div>
@@ -1074,6 +1083,12 @@ export default function SalesPage() {
                     <div className="flex justify-between text-slate-600">
                       <span>Tax:</span>
                       <span className="font-mono">+{fmt(detailsSale.tax_amount)}</span>
+                    </div>
+                  )}
+                  {receiptSummary.additionalCharge > 0 && (
+                    <div className="flex justify-between text-slate-600">
+                      <span>Additional Charge:</span>
+                      <span className="font-mono">{fmt(receiptSummary.additionalCharge)}</span>
                     </div>
                   )}
                   <div className="border-t border-slate-200 pt-1.5 flex justify-between font-bold text-slate-900 text-sm">

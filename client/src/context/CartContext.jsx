@@ -50,6 +50,8 @@ function cartReducer(state, action) {
           i.product_id === action.payload.product_id ? { ...i, quantity: action.payload.quantity } : i
         ),
       }
+    case 'UPDATE_ADDITIONAL_CHARGE':
+      return { ...state, additional_charge: action.payload }
     case 'TOGGLE_PREDEFINED_DISCOUNT': {
       const { product_id, applied } = action.payload
       return {
@@ -131,6 +133,7 @@ function cartReducer(state, action) {
 const initialState = {
   items: [],
   customer: null,
+  additional_charge: '',
 }
 
 export function CartProvider({ children }) {
@@ -156,7 +159,8 @@ export function CartProvider({ children }) {
     total,
     distinct_items,
     total_quantity,
-  } = cartTotals(state.items, settings.tax_rate)
+    additional_charge: calculatedAdditionalCharge,
+  } = cartTotals(state.items, settings.tax_rate, state.additional_charge)
 
   function addItem(product, initialQuantity = 1) {
     if (!product) return { added: false, reason: 'missing-product' }
@@ -229,6 +233,9 @@ export function CartProvider({ children }) {
   function updateDiscount(product_id, discount) { dispatchAtomic({ type: 'UPDATE_DISCOUNT', payload: { product_id, discount } }) }
   function updateOurPrice(product_id, our_price) { dispatchAtomic({ type: 'UPDATE_OUR_PRICE', payload: { product_id, our_price } }) }
   function setCustomer(customer) { dispatchAtomic({ type: 'SET_CUSTOMER', payload: customer }) }
+  function updateAdditionalCharge(additionalCharge) {
+    dispatchAtomic({ type: 'UPDATE_ADDITIONAL_CHARGE', payload: additionalCharge })
+  }
   function clearCart() { dispatchAtomic({ type: 'CLEAR_CART' }) }
 
   return (
@@ -243,6 +250,8 @@ export function CartProvider({ children }) {
         total,
         distinct_items,
         total_quantity,
+        additional_charge: state.additional_charge,
+        calculated_additional_charge: calculatedAdditionalCharge,
         addItem,
         incrementItem,
         removeItem,
@@ -253,6 +262,7 @@ export function CartProvider({ children }) {
         updateDiscount,
         updateOurPrice,
         setCustomer,
+        updateAdditionalCharge,
         clearCart,
       }}
     >
