@@ -1403,6 +1403,7 @@ export default function POSPage() {
   const cartEndRef = useRef(null)
   const [lastAddedId, setLastAddedId] = useState(null)
   const [lastAddedRevision, setLastAddedRevision] = useState(0)
+  const [quantityFocusRequest, setQuantityFocusRequest] = useState({ productId: null, revision: 0 })
   const barcodeIndexRef = useRef(new Map())
   const barcodeFrameEndIndexRef = useRef(new Set())
   const productIdIndexRef = useRef(new Map())
@@ -1460,10 +1461,10 @@ export default function POSPage() {
   barcodeFrameEndIndexRef.current = barcodeFrameEndIndex
   productIdIndexRef.current = productIdIndex
 
-  const { rankedProducts, exactCodeMatch, hasCodePrefixCollision } = useMemo(() => {
+  const { rankedProducts, exactCodeMatch, exactSkuMatch, hasCodePrefixCollision } = useMemo(() => {
     const query = searchQuery.trim().toLowerCase()
     if (!query) {
-      return { rankedProducts: allProducts, exactCodeMatch: null, hasCodePrefixCollision: false }
+      return { rankedProducts: allProducts, exactCodeMatch: null, exactSkuMatch: null, hasCodePrefixCollision: false }
     }
     const matches = []
     let exactSkuMatch = null
@@ -1506,6 +1507,7 @@ export default function POSPage() {
     return {
       rankedProducts: sorted,
       exactCodeMatch: exactSkuMatch || exactBarcodeMatch,
+      exactSkuMatch,
       hasCodePrefixCollision: prefixCollision,
     }
   }, [allProducts, searchQuery, selectedCategory, awaitingCatalog])
@@ -1627,7 +1629,7 @@ export default function POSPage() {
     isKnownBarcode,
   })
 
-  function handleAddProduct(product) {
+  function handleAddProduct(product, { focusQuantity = true } = {}) {
     if (!product) return false
     const result = addItem(product, 1)
     if (!result.added) {
@@ -1642,6 +1644,10 @@ export default function POSPage() {
     const productId = product.id || product.product_id
     setLastAddedId(productId)
     setLastAddedRevision((revision) => revision + 1)
+    setQuantityFocusRequest((current) => ({
+      productId: focusQuantity ? productId : null,
+      revision: current.revision + 1,
+    }))
     playSuccessBell()
     toast.success(`${product.name} added to cart`, { duration: 1500 })
     return true
@@ -1777,17 +1783,25 @@ export default function POSPage() {
     const delay = hasCodePrefixCollision ? 400 : 120
     const timer = setTimeout(() => {
       lastAutoCodeQueryRef.current = normalizedQuery
-      const added = handleAddProductRef.current(exactCodeMatch)
+      const isExactSkuAutoAdd = Boolean(exactSkuMatch && exactSkuMatch.id === exactCodeMatch.id)
+      const added = handleAddProductRef.current(exactCodeMatch, {
+        focusQuantity: !isExactSkuAutoAdd,
+      })
       if (added) {
         setSearchQuery('')
         setShowProductDropdown(false)
         setDropdownSelectedIndex(0)
         setSelectedProductIndex(0)
+        if (isExactSkuAutoAdd) {
+          setActiveZone('SEARCH')
+          searchRef.current?.focus()
+          searchRef.current?.select?.()
+        }
       }
     }, delay)
 
     return () => clearTimeout(timer)
-  }, [searchQuery, exactCodeMatch, hasCodePrefixCollision, awaitingCatalog, isAnyModalOpen, setSelectedProductIndex])
+  }, [searchQuery, exactCodeMatch, exactSkuMatch, hasCodePrefixCollision, awaitingCatalog, isAnyModalOpen, setSelectedProductIndex, setActiveZone])
 
   // Reset selected product highlight when search query or filtered list changes
   useEffect(() => {
@@ -2495,7 +2509,7 @@ export default function POSPage() {
                   productData={productIdIndexRef.current.get(item.product_id)}
                   isSelected={activeZone === 'CART' && selectedCartIndex === idx}
                   isLastAdded={lastAddedId === item.product_id}
-                  focusSignal={lastAddedId === item.product_id ? lastAddedRevision : 0}
+                  focusSignal={quantityFocusRequest.productId === item.product_id ? quantityFocusRequest.revision : 0}
                   onUpdate={handleCartQuantityUpdate}
                   onIncrement={handleCartIncrement}
                   onRemove={(pid) => {
