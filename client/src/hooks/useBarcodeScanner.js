@@ -32,14 +32,35 @@ function restoreInputSnapshots(snapshots) {
   }
 }
 
+function replayBufferedInput(snapshot, text) {
+  const { element, value, selectionStart, selectionEnd } = snapshot || {}
+  if (!element?.isConnected || !text) return
+
+  const start = typeof selectionStart === 'number' ? selectionStart : value.length
+  const end = typeof selectionEnd === 'number' ? selectionEnd : start
+  const nextValue = `${value.slice(0, start)}${text}${value.slice(end)}`
+  const proto = element.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype
+  const nativeSetter = Object.getOwnPropertyDescriptor(proto, 'value')?.set
+  if (nativeSetter) nativeSetter.call(element, nextValue)
+  else element.value = nextValue
+  element.dispatchEvent(new Event('input', { bubbles: true }))
+  try {
+    const caret = start + text.length
+    element.setSelectionRange(caret, caret)
+  } catch {
+    // Some input types do not support setSelectionRange.
+  }
+}
+
 function isEditableElement(element) {
   return element?.tagName === 'INPUT' || element?.tagName === 'TEXTAREA' || element?.tagName === 'SELECT' || element?.isContentEditable
 }
 
 /**
  * Reads keyboard-wedge scanner frames. Enter and Tab are treated as frame
- * terminators; a short idle fallback supports older scanners without suffixes.
- * Human-paced typing is left to the focused field and the normal POS handlers.
+ * terminators; an idle fallback supports scanners without suffixes. Text aimed
+ * at a cart quantity field is buffered so barcode characters cannot edit it;
+ * unmatched text is replayed into the field for normal manual entry.
  */
 export function useBarcodeScanner(onScan, {
   enabled = true,
@@ -95,16 +116,18 @@ export function useBarcodeScanner(onScan, {
     }
 
     function finishFrame(isSuffix) {
+      const rawCode = buffer
       const code = buffer.trim()
       const knownFrameEnd = isKnownFrameEndRef.current?.(code)
       const knownBarcode = isKnownBarcodeRef.current?.(code)
       const isCartQuantityInput = originalFocus?.matches?.('input[data-field="qty"]')
-      // A complete known barcode is also a safe idle boundary when the cart qty field has focus.
+      const isLikelyQuantityBarcode = isCartQuantityInput && (knownBarcode || code.length >= 8)
+      // A known barcode or a full-length barcode is a safe idle boundary for the cart qty field.
       const hasReliableBoundary =
         isSuffix ||
         suppressingInput ||
         (knownFrameEnd && !isEditableElement(originalFocus)) ||
-        (knownBarcode && isCartQuantityInput)
+        isLikelyQuantityBarcode
       const shouldProcess = code.length >= minLength && (fastFrame || hasReliableBoundary)
       const completedSessionKey = frameSessionKey
       const hadSuppressedInput = suppressingInput
@@ -115,6 +138,10 @@ export function useBarcodeScanner(onScan, {
       if (!shouldProcess) {
         if (hadSuppressedInput) {
           restoreInputSnapshots(snapshots)
+        } else if (isCartQuantityInput) {
+          replayBufferedInput(snapshots.get(focusToRestore), rawCode)
+        }
+        if (hadSuppressedInput) {
           if (focusToRestore?.isConnected && document.activeElement !== focusToRestore) {
             focusToRestore.focus({ preventScroll: true })
           }
@@ -122,7 +149,7 @@ export function useBarcodeScanner(onScan, {
         return false
       }
 
-      restoreInputSnapshots(snapshots)
+      if (!isCartQuantityInput || hadSuppressedInput) restoreInputSnapshots(snapshots)
       if (focusToRestore?.isConnected && document.activeElement !== focusToRestore) {
         focusToRestore.focus({ preventScroll: true })
       }
@@ -132,12 +159,14 @@ export function useBarcodeScanner(onScan, {
 
     function discardFrame() {
       const wasSuppressed = suppressingInput
+      const rawCode = buffer
       const focusToRestore = originalFocus
+      const isCartQuantityInput = focusToRestore?.matches?.('input[data-field="qty"]')
       const snapshots = new Map(inputSnapshots)
       resetFrame()
-      if (!wasSuppressed) return
-      restoreInputSnapshots(snapshots)
-      if (focusToRestore?.isConnected && document.activeElement !== focusToRestore) {
+      if (wasSuppressed) restoreInputSnapshots(snapshots)
+      else if (isCartQuantityInput) replayBufferedInput(snapshots.get(focusToRestore), rawCode)
+      if (wasSuppressed && focusToRestore?.isConnected && document.activeElement !== focusToRestore) {
         focusToRestore.focus({ preventScroll: true })
       }
     }
@@ -158,9 +187,11 @@ export function useBarcodeScanner(onScan, {
         const isKnownQuantityBarcode =
           originalFocus?.matches?.('input[data-field="qty"]') &&
           isKnownBarcodeRef.current?.(buffer.trim())
+        const isLongQuantityScan =
+          originalFocus?.matches?.('input[data-field="qty"]') && buffer.trim().length >= 8
         if (
           buffer.length >= minLength &&
-          (fastFrame || suppressingInput || !isEditable || knownFrameEnd || isKnownQuantityBarcode)
+          (fastFrame || suppressingInput || !isEditable || knownFrameEnd || isKnownQuantityBarcode || isLongQuantityScan)
         ) {
           preventScannerInput(event)
           finishFrame(true)
@@ -197,6 +228,8 @@ export function useBarcodeScanner(onScan, {
       }
 
       buffer += event.key
+      const isCartQuantityInput = originalFocus?.matches?.('input[data-field="qty"]')
+      if (isCartQuantityInput && target === originalFocus) preventScannerInput(event)
       if (buffer.length > maxLength) {
         discardFrame()
         return
