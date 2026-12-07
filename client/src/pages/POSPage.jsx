@@ -2314,23 +2314,32 @@ export default function POSPage() {
                     <div className="flex flex-shrink-0 items-center gap-3 sm:gap-5 text-right">
                       <div className="min-w-0 sm:min-w-[90px]">
                         {isOut ? (
-                          <span className="inline-flex items-center rounded-full border border-danger-200 bg-danger-50 px-2.5 py-1 text-[10px] font-bold text-danger-700">
+                          <span className="inline-flex items-center gap-1.5 rounded-xl border border-danger-200 bg-gradient-to-b from-danger-50 to-white px-2.5 py-1 text-[10px] font-bold text-danger-700 shadow-sm">
+                            <span className="h-1.5 w-1.5 rounded-full bg-danger-500 ring-2 ring-danger-100" />
                             Out of Stock
                           </span>
                         ) : (
                           <span
                             className={`inline-flex items-center rounded-full border px-2.5 py-1 text-[10px] font-bold ${
                               lowStock
-                                ? 'bg-amber-50 text-amber-800 border border-amber-200'
-                                : 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                                ? 'gap-1.5 bg-gradient-to-b from-amber-50 to-white text-amber-800 border-amber-200 shadow-sm'
+                                : 'gap-1.5 bg-gradient-to-b from-emerald-50 to-white text-emerald-800 border-emerald-200 shadow-sm'
                             }`}
                           >
+                            <span className={`h-1.5 w-1.5 rounded-full ring-2 ${lowStock ? 'bg-amber-500 ring-amber-100' : 'bg-emerald-500 ring-emerald-100'}`} />
                             {formatQuantityWithUnit(product.quantity, product.base_unit)}
                           </span>
                         )}
                       </div>
-                      <div className="min-w-[84px] sm:min-w-[102px]">
-                        <CostPrice value={product.cost_price} />
+                      <div className="min-w-[84px] sm:min-w-[200px]">
+                        {product.cost_price != null && product.cost_price !== '' && (
+                          <div className="inline-flex flex-col items-end rounded-xl border border-slate-200/80 bg-gradient-to-b from-white to-slate-50 px-2.5 py-1 leading-tight shadow-sm">
+                            <span className="text-[8px] font-bold uppercase tracking-[0.12em] text-slate-400">Cost</span>
+                            <span className="whitespace-nowrap font-mono text-[11px] font-bold tabular-nums text-slate-700">
+                              {formatAmount(product.cost_price)}
+                            </span>
+                          </div>
+                        )}
                       </div>
                     </div>
                   </div>
