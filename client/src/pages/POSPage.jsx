@@ -780,6 +780,7 @@ export function CartItem({
   onUnitChange,
   isSelected,
   isLastAdded,
+  focusSignal = 0,
 }) {
   const qtyInputRef = useRef(null)
   const ourPriceInputRef = useRef(null)
@@ -821,11 +822,11 @@ export function CartItem({
     : 0
 
   useEffect(() => {
-    if (isLastAdded) {
+    if (focusSignal > 0) {
       qtyInputRef.current?.focus()
       qtyInputRef.current?.select()
     }
-  }, [isLastAdded])
+  }, [focusSignal])
 
   function handleDecrement() {
     setStockError('')
@@ -1410,6 +1411,7 @@ export default function POSPage() {
   const cartContainerRef = useRef(null)
   const cartEndRef = useRef(null)
   const [lastAddedId, setLastAddedId] = useState(null)
+  const [lastAddedRevision, setLastAddedRevision] = useState(0)
   const barcodeIndexRef = useRef(new Map())
   const barcodeFrameEndIndexRef = useRef(new Set())
   const productIdIndexRef = useRef(new Map())
@@ -1621,14 +1623,17 @@ export default function POSPage() {
     }
   }, [])
   const isKnownBarcodeFrameEnd = useCallback((code) => barcodeFrameEndIndexRef.current.has(code), [])
+  const isKnownBarcode = useCallback((code) => barcodeIndexRef.current.has(code), [])
 
   useBarcodeScanner(enqueueBarcodeScan, {
     enabled: true,
     minLength: showPaymentModal ? 8 : 4,
+    editableQuantityIdleDelay: 350,
     sessionKey: scanSessionRef.current,
     onInputStart: primeSuccessBell,
     onFramePending: handleScannerFramePending,
     isKnownFrameEnd: isKnownBarcodeFrameEnd,
+    isKnownBarcode,
   })
 
   function handleAddProduct(product) {
@@ -1645,6 +1650,7 @@ export default function POSPage() {
     }
     const productId = product.id || product.product_id
     setLastAddedId(productId)
+    setLastAddedRevision((revision) => revision + 1)
     playSuccessBell()
     toast.success(`${product.name} added to cart`, { duration: 1500 })
     return true
@@ -1722,7 +1728,7 @@ export default function POSPage() {
       setLastAddedId(null)
     }, 80)
     return () => clearTimeout(timer)
-  }, [lastAddedId])
+  }, [lastAddedId, lastAddedRevision])
 
   const {
     selectedProductIndex,
@@ -2497,6 +2503,7 @@ export default function POSPage() {
                   productData={productIdIndexRef.current.get(item.product_id)}
                   isSelected={activeZone === 'CART' && selectedCartIndex === idx}
                   isLastAdded={lastAddedId === item.product_id}
+                  focusSignal={lastAddedId === item.product_id ? lastAddedRevision : 0}
                   onUpdate={handleCartQuantityUpdate}
                   onIncrement={handleCartIncrement}
                   onRemove={(pid) => {

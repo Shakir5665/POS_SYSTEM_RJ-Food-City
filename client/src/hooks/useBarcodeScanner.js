@@ -46,21 +46,25 @@ export function useBarcodeScanner(onScan, {
   minLength = 4,
   maxInterval = 75,
   idleDelay = 80,
+  editableQuantityIdleDelay = 350,
   maxLength = 128,
   sessionKey = 0,
   onInputStart,
   onFramePending,
   isKnownFrameEnd,
+  isKnownBarcode,
 } = {}) {
   const onScanRef = useRef(onScan)
   const onInputStartRef = useRef(onInputStart)
   const onFramePendingRef = useRef(onFramePending)
   const isKnownFrameEndRef = useRef(isKnownFrameEnd)
+  const isKnownBarcodeRef = useRef(isKnownBarcode)
 
   useEffect(() => { onScanRef.current = onScan }, [onScan])
   useEffect(() => { onInputStartRef.current = onInputStart }, [onInputStart])
   useEffect(() => { onFramePendingRef.current = onFramePending }, [onFramePending])
   useEffect(() => { isKnownFrameEndRef.current = isKnownFrameEnd }, [isKnownFrameEnd])
+  useEffect(() => { isKnownBarcodeRef.current = isKnownBarcode }, [isKnownBarcode])
 
   useEffect(() => {
     if (!enabled) return undefined
@@ -93,7 +97,14 @@ export function useBarcodeScanner(onScan, {
     function finishFrame(isSuffix) {
       const code = buffer.trim()
       const knownFrameEnd = isKnownFrameEndRef.current?.(code)
-      const hasReliableBoundary = isSuffix || suppressingInput || (knownFrameEnd && !isEditableElement(originalFocus))
+      const knownBarcode = isKnownBarcodeRef.current?.(code)
+      const isCartQuantityInput = originalFocus?.matches?.('input[data-field="qty"]')
+      // A complete known barcode is also a safe idle boundary when the cart qty field has focus.
+      const hasReliableBoundary =
+        isSuffix ||
+        suppressingInput ||
+        (knownFrameEnd && !isEditableElement(originalFocus)) ||
+        (knownBarcode && isCartQuantityInput)
       const shouldProcess = code.length >= minLength && (fastFrame || hasReliableBoundary)
       const completedSessionKey = frameSessionKey
       const hadSuppressedInput = suppressingInput
@@ -144,7 +155,13 @@ export function useBarcodeScanner(onScan, {
         const target = event.target
         const isEditable = isEditableElement(target)
         const knownFrameEnd = isKnownFrameEndRef.current?.(buffer.trim())
-        if (buffer.length >= minLength && (fastFrame || suppressingInput || !isEditable || knownFrameEnd)) {
+        const isKnownQuantityBarcode =
+          originalFocus?.matches?.('input[data-field="qty"]') &&
+          isKnownBarcodeRef.current?.(buffer.trim())
+        if (
+          buffer.length >= minLength &&
+          (fastFrame || suppressingInput || !isEditable || knownFrameEnd || isKnownQuantityBarcode)
+        ) {
           preventScannerInput(event)
           finishFrame(true)
         } else {
@@ -195,7 +212,10 @@ export function useBarcodeScanner(onScan, {
       if (suppressingInput) preventScannerInput(event)
 
       clearTimeout(idleTimer)
-      idleTimer = setTimeout(() => finishFrame(false), Math.max(idleDelay, maxInterval + 20))
+      const frameIdleDelay = originalFocus?.matches?.('input[data-field="qty"]')
+        ? Math.max(idleDelay, editableQuantityIdleDelay)
+        : idleDelay
+      idleTimer = setTimeout(() => finishFrame(false), Math.max(frameIdleDelay, maxInterval + 20))
     }
 
     window.addEventListener('keydown', handleKeyDown, true)
@@ -203,5 +223,5 @@ export function useBarcodeScanner(onScan, {
       window.removeEventListener('keydown', handleKeyDown, true)
       discardFrame()
     }
-  }, [enabled, idleDelay, maxInterval, maxLength, minLength, sessionKey])
+  }, [enabled, editableQuantityIdleDelay, idleDelay, maxInterval, maxLength, minLength, sessionKey])
 }
