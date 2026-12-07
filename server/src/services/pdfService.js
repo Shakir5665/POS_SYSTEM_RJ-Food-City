@@ -263,17 +263,6 @@ async function generateInvoicePdf(saleId, format = 'a4') {
       doc.moveDown(1.5)
     })
 
-    const additionalCharge = Number(sale.additional_charge || 0)
-    if (additionalCharge > 0) {
-      const rowY = doc.y
-      if (rowY > doc.page.height - 90) doc.addPage()
-      const chargeY = doc.y
-      doc.font(fontRegular).fontSize(8).fillColor('#4B5563')
-      doc.text(formatMoney(additionalCharge, ''), colTotalX, chargeY, { width: colTotalW, align: 'right' })
-      doc.y = chargeY + 12
-      doc.moveDown(0.5)
-    }
-
     doc.moveDown(0.3)
     doc.strokeColor('#E5E7EB').lineWidth(0.5).moveTo(margin, doc.y).lineTo(pageWidth - margin, doc.y).stroke()
     doc.moveDown(0.6)
@@ -283,6 +272,7 @@ async function generateInvoicePdf(saleId, format = 'a4') {
     const cartDiscount = Number(sale.discount_amount || 0)
     const totalItemDiscounts = computedItems.reduce((acc, it) => acc + (it.lineDiscount || 0), 0)
     const totalDiscounts = Number((totalItemDiscounts + cartDiscount).toFixed(2))
+    const additionalCharge = Number(sale.additional_charge || 0)
     const grandTotal = Number(sale.total_amount)
     const amountPaid = Number(sale.amount_paid != null ? sale.amount_paid : sale.total_amount)
     const balanceDue = Number(sale.balance_due ?? Math.max(0, grandTotal - amountPaid))

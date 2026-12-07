@@ -1016,15 +1016,6 @@ export default function SalesPage() {
                           </tr>
                         )
                       })}
-                      {receiptSummary.additionalCharge > 0 && (
-                        <tr data-testid="sale-additional-charge-row">
-                          <td className="px-3 py-2" />
-                          <td className="px-2 py-2 text-center" />
-                          <td className="px-2 py-2 text-right" />
-                          <td className="px-2 py-2 text-right" />
-                          <td className="px-3 py-2 text-right font-mono font-bold text-slate-900">{fmt(receiptSummary.additionalCharge)}</td>
-                        </tr>
-                      )}
                     </tbody>
                   </table>
                 </div>

@@ -85,17 +85,6 @@ export function ReceiptContent({ sale, settings = {}, isPrint = false, paperWidt
                 </div>
               </div>
             ))}
-            {summary.additionalCharge > 0 && (
-              <div className="receipt-table-row border-b border-dotted border-gray-200 pb-1">
-                <div className="font-semibold text-gray-900" />
-                <div className="flex justify-between items-baseline text-[11px] text-gray-700 mt-0.5">
-                  <span className="w-[25%]" />
-                  <span className="w-[25%]" />
-                  <span className="w-[25%]" />
-                  <span className="w-[25%] text-right font-bold">{fmt(summary.additionalCharge)}</span>
-                </div>
-              </div>
-            )}
           </div>
         ) : (
           /* Standard Layout: 4-Column Grid Table with full-width item name on first line */
@@ -136,18 +125,6 @@ export function ReceiptContent({ sale, settings = {}, isPrint = false, paperWidt
                   </td>
                 </tr>
               ))}
-              {summary.additionalCharge > 0 && (
-                <tr className="receipt-table-row border-b border-dotted border-gray-200 last:border-0">
-                  <td colSpan={4} className="py-1">
-                    <div className="flex w-full items-baseline pt-0.5">
-                      <div className="w-[25%] text-left" />
-                      <div className="w-[25%] px-1" />
-                      <div className="w-[25%] px-1" />
-                      <div className="w-[25%] pl-1 text-right font-bold text-gray-900">{fmt(summary.additionalCharge)}</div>
-                    </div>
-                  </td>
-                </tr>
-              )}
             </tbody>
           </table>
         )}

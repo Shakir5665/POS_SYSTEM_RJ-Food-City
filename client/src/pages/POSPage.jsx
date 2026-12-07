@@ -9,7 +9,7 @@ import { useCart } from '../hooks/useCart'
 import { productsService } from '../services/products'
 import { salesService } from '../services/sales'
 import { customersService } from '../services/customers'
-import { formatAmount, formatCurrency } from '../utils/formatCurrency'
+import { formatAmount,formatCurrency } from '../utils/formatCurrency'
 import { toPesewas, fromPesewas, lineTotalPesewas } from '../utils/money'
 import { formatQuantityWithUnit, getAvailableStockForItem, getUnitFactor } from '../utils/uom'
 import { Button } from '../components/Button'
@@ -30,7 +30,7 @@ function CostPrice({ value }) {
   if (value == null || value === '') return null
 
   return (
-    <span className="shrink-0 whitespace-nowrap text-[10px] font-bold leading-4 text-primary-900">
+    <span className="shrink-0 whitespace-nowrap text-[12px] font-bold leading-4 text-primary-900">
       Cost: {formatAmount(value)}
     </span>
   )
@@ -1031,13 +1031,15 @@ export function CartItem({
     >
       <div className="flex items-start justify-between gap-2">
         <div className="flex-1 min-w-0">
-          <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
+          <div className="min-w-0">
             <p className="min-w-0 truncate text-sm font-extrabold tracking-tight text-slate-900">{item.name}</p>
-            <CostPrice value={item.cost_price} />
-            <span className="shrink-0 whitespace-nowrap text-[10px] font-bold leading-4 text-orange-600">
-              සා.මිල: {formatCurrency(item.usual_price != null ? item.usual_price : item.price)}
-              {item.pricing_unit && item.pricing_unit !== 'pcs' ? ` / ${item.pricing_unit}` : ''}
-            </span>
+            <div className="mt-0.5 flex min-w-0 items-baseline justify-between gap-2">
+              <CostPrice value={item.cost_price} />
+              <span className="shrink-0 whitespace-nowrap text-[12px] font-bold leading-4 text-orange-600">
+                සා.මිල: {formatAmount(item.usual_price != null ? item.usual_price : item.price)}
+                {item.pricing_unit && item.pricing_unit !== 'pcs' ? ` / ${item.pricing_unit}` : ''}
+              </span>
+            </div>
           </div>
 
           <div className="mt-1.5 flex max-sm:flex-wrap items-center justify-between gap-2 rounded-xl border border-blue-100/90 bg-gradient-to-r from-blue-50/85 via-white/70 to-indigo-50/65 px-2.5 py-1.5 text-xs shadow-[inset_0_1px_0_rgba(255,255,255,0.95)] backdrop-blur-sm">
@@ -2548,6 +2550,12 @@ export default function POSPage() {
                   const decimalParts = value.split('.')
                   if (decimalParts.length === 2) value = `${decimalParts[0]}.${decimalParts[1].slice(0, 2)}`
                   updateAdditionalCharge(value)
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') {
+                    event.preventDefault()
+                    document.querySelector('[data-testid="pos-charge-button"]')?.click()
+                  }
                 }}
                 onBlur={() => {
                   if (additional_charge !== '' && Number.isFinite(Number(additional_charge))) {
