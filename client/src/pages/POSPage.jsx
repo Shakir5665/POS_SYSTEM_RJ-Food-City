@@ -1401,6 +1401,7 @@ export default function POSPage() {
   const searchRef = useRef(null)
   const cartContainerRef = useRef(null)
   const cartEndRef = useRef(null)
+  const lastAddedProductIdRef = useRef(null)
   const [lastAddedId, setLastAddedId] = useState(null)
   const [lastAddedRevision, setLastAddedRevision] = useState(0)
   const [quantityFocusRequest, setQuantityFocusRequest] = useState({ productId: null, revision: 0 })
@@ -1642,6 +1643,7 @@ export default function POSPage() {
       return false
     }
     const productId = product.id || product.product_id
+    lastAddedProductIdRef.current = productId
     setLastAddedId(productId)
     setLastAddedRevision((revision) => revision + 1)
     setQuantityFocusRequest((current) => ({
@@ -1671,6 +1673,14 @@ export default function POSPage() {
       toast.error(`That quantity exceeds the available stock of ${result.available} ${result.unit || 'units'}.`)
     }
     return result
+  }
+
+  function handleCartRemove(productId) {
+    if (lastAddedProductIdRef.current === productId) {
+      lastAddedProductIdRef.current = [...items].reverse().find((item) => item.product_id !== productId)?.product_id || null
+    }
+    if (lastAddedId === productId) setLastAddedId(null)
+    removeItem(productId)
   }
 
   function openClearConfirm() {
@@ -1731,6 +1741,7 @@ export default function POSPage() {
     selectedProductIndex,
     setSelectedProductIndex,
     selectedCartIndex,
+    setSelectedCartIndex,
     activeZone,
     setActiveZone,
     productColumnCount,
@@ -1740,7 +1751,7 @@ export default function POSPage() {
     onAddProduct: handleAddProduct,
     onIncrementCartItem: handleCartIncrement,
     onUpdateCartQuantity: handleCartQuantityUpdate,
-    onRemoveCartItem: removeItem,
+    onRemoveCartItem: handleCartRemove,
     onToggleCartUnit: (productId) => {
       const item = items.find((i) => i.product_id === productId)
       if (!item) return
@@ -2168,6 +2179,26 @@ export default function POSPage() {
               }
 
               if (e.key === 'Enter') {
+                if (!e.currentTarget.value.trim()) {
+                  let lastProductId = lastAddedProductIdRef.current
+                  let lastItemIndex = items.findIndex((item) => item.product_id === lastProductId)
+                  if (lastItemIndex < 0 && items.length > 0) {
+                    lastItemIndex = items.length - 1
+                    lastProductId = items[lastItemIndex].product_id
+                    lastAddedProductIdRef.current = lastProductId
+                  }
+                  if (lastItemIndex >= 0) {
+                    e.preventDefault()
+                    e.stopPropagation()
+                    setActiveZone('CART')
+                    setSelectedCartIndex(lastItemIndex)
+                    setQuantityFocusRequest((current) => ({
+                      productId: lastProductId,
+                      revision: current.revision + 1,
+                    }))
+                    return
+                  }
+                }
                 e.preventDefault()
                 e.stopPropagation()
                 if (hasDropdown) {
@@ -2268,7 +2299,9 @@ export default function POSPage() {
                               </span>
                             )}
                           </div>
-                          <CostPrice value={product.cost_price} />
+                          <span className="text-sm font-extrabold tracking-tight text-blue-700">
+                            {formatCurrency(currentPrice)}
+                          </span>
                         </div>
                         <div className="mt-0.5 flex min-w-0 items-center gap-2 truncate text-[10px] font-medium text-slate-400">
                           <span className="truncate font-mono tracking-wide">({product.sku || 'Product'})</span>
@@ -2297,9 +2330,7 @@ export default function POSPage() {
                         )}
                       </div>
                       <div className="min-w-[84px] sm:min-w-[102px]">
-                        <span className="text-sm font-extrabold tracking-tight text-blue-700">
-                          {formatCurrency(currentPrice)}
-                        </span>
+                        <CostPrice value={product.cost_price} />
                       </div>
                     </div>
                   </div>
@@ -2512,10 +2543,7 @@ export default function POSPage() {
                   focusSignal={quantityFocusRequest.productId === item.product_id ? quantityFocusRequest.revision : 0}
                   onUpdate={handleCartQuantityUpdate}
                   onIncrement={handleCartIncrement}
-                  onRemove={(pid) => {
-                    if (lastAddedId === pid) setLastAddedId(null)
-                    removeItem(pid)
-                  }}
+                  onRemove={handleCartRemove}
                   onToggleDiscount={togglePredefinedDiscount}
                   onToggleWholesale={toggleWholesale}
                   onDiscountChange={updateDiscount}

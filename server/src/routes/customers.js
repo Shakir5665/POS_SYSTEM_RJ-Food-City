@@ -24,7 +24,11 @@ const paymentValidation = [
 
 router.get(
   '/',
-  [query('page').optional().isInt({ min: 1 }), query('per_page').optional().isInt({ min: 1, max: 100 })],
+  [
+    query('page').optional().isInt({ min: 1 }),
+    query('per_page').optional().isInt({ min: 1, max: 100 }),
+    query('archived').optional().isBoolean(),
+  ],
   validate,
   customerController.listCustomers
 )
@@ -36,6 +40,27 @@ router.put(
   [param('id').isString().trim().notEmpty().withMessage('Invalid customer ID'), ...customerValidation.map((v) => v.optional())],
   validate,
   customerController.updateCustomer
+)
+router.post(
+  '/:id/restore',
+  authorize(['ADMIN', 'MANAGER']),
+  param('id').isString().trim().notEmpty().withMessage('Invalid customer ID'),
+  validate,
+  customerController.restoreCustomer
+)
+router.delete(
+  '/:id/permanent',
+  authorize(['ADMIN']),
+  param('id').isString().trim().notEmpty().withMessage('Invalid customer ID'),
+  validate,
+  customerController.permanentlyDeleteCustomer
+)
+router.delete(
+  '/:id',
+  authorize(['ADMIN', 'MANAGER']),
+  param('id').isString().trim().notEmpty().withMessage('Invalid customer ID'),
+  validate,
+  customerController.archiveCustomer
 )
 router.get(
   '/:id/purchases',

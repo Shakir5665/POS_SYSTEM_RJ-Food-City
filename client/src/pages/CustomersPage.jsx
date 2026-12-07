@@ -13,6 +13,8 @@ import { Table } from '../components/Table'
 import { Pagination } from '../components/Pagination'
 import { customersService } from '../services/customers'
 import { formatCurrency } from '../utils/formatCurrency'
+import { Badge } from '../components/Badge'
+import { useAuth } from '../hooks/useAuth'
 
 const EMPTY_FORM = { name: '', phone: '', email: '', address: '' }
 
@@ -24,13 +26,20 @@ function validate(form) {
 
 export default function CustomersPage() {
   const navigate = useNavigate()
+  const { user } = useAuth()
+  const canManageCustomers = ['ADMIN', 'MANAGER', 'SUPERADMIN'].includes(user?.role)
+  const canPermanentlyDelete = ['ADMIN', 'SUPERADMIN'].includes(user?.role)
 
   const [customers, setCustomers] = useState([])
   const [meta, setMeta] = useState({ page: 1, total_pages: 1 })
   const [searchInput, setSearch] = useState('')
   const search = useSearchTerm(searchInput)
   const [page, setPage] = useState(1)
+  const [showArchived, setShowArchived] = useState(false)
   const [loading, setLoading] = useState(true)
+  const [actionLoading, setActionLoading] = useState('')
+  const [archiveTarget, setArchiveTarget] = useState(null)
+  const [permanentDeleteTarget, setPermanentDeleteTarget] = useState(null)
 
   const [modalOpen, setModalOpen] = useState(false)
   const [editTarget, setEditTarget] = useState(null)
@@ -45,7 +54,7 @@ export default function CustomersPage() {
     setCustomersError('')
     setLoading(true)
     try {
-      const res = await customersService.list({ page, search: search || undefined, per_page: 20 }, signal)
+      const res = await customersService.list({ page, search: search || undefined, per_page: 20, archived: showArchived }, signal)
       if (signal.aborted) return
       setCustomers(res.data?.data ?? res.data ?? [])
       setMeta(res.data?.meta ?? { page: 1, total_pages: 1 })
@@ -55,7 +64,7 @@ export default function CustomersPage() {
     } finally {
       if (!signal.aborted) setLoading(false)
     }
-  }, [startCustomersRequest, page, search])
+  }, [startCustomersRequest, page, search, showArchived])
 
   useEffect(() => {
     fetchCustomers()
@@ -133,17 +142,63 @@ export default function CustomersPage() {
     }
   }
 
+  async function handleArchive() {
+    if (!archiveTarget) return
+    setActionLoading(`archive:${archiveTarget.id}`)
+    try {
+      await customersService.archive(archiveTarget.id)
+      toast.success(`${archiveTarget.name} archived. Their sales history remains available.`)
+      setArchiveTarget(null)
+      fetchCustomers()
+    } catch (err) {
+      toast.error(staffMessage(err, 'Could not archive customer'))
+    } finally {
+      setActionLoading('')
+    }
+  }
+
+  async function handleRestore(customer) {
+    setActionLoading(`restore:${customer.id}`)
+    try {
+      await customersService.restore(customer.id)
+      toast.success(`${customer.name} restored to active customers`)
+      fetchCustomers()
+    } catch (err) {
+      toast.error(staffMessage(err, 'Could not restore customer'))
+    } finally {
+      setActionLoading('')
+    }
+  }
+
+  async function handlePermanentDelete() {
+    if (!permanentDeleteTarget) return
+    setActionLoading(`permanent:${permanentDeleteTarget.id}`)
+    try {
+      await customersService.permanentlyDelete(permanentDeleteTarget.id)
+      toast.success(`${permanentDeleteTarget.name} permanently deleted`)
+      setPermanentDeleteTarget(null)
+      fetchCustomers()
+    } catch (err) {
+      toast.error(staffMessage(err, 'Could not permanently delete customer'))
+    } finally {
+      setActionLoading('')
+    }
+  }
+
   const columns = [
     {
       key: 'name',
       label: 'Customer Name',
       render: (val, row) => (
-        <span
-          onClick={() => navigate(`/customers/${row.id}`)}
-          className="font-bold text-slate-900 hover:text-primary-600 hover:underline cursor-pointer transition-colors"
-        >
-          {val}
-        </span>
+        <div className="flex items-center gap-2">
+          <span
+            onClick={() => navigate(`/customers/${row.id}`)}
+            className="font-bold text-slate-900 hover:text-primary-600 hover:underline cursor-pointer transition-colors"
+          >
+            {val}
+          </span>
+          {showArchived && <Badge variant="default">Archived</Badge>}
+        </div>
       ),
     },
     { key: 'phone', label: 'Phone', render: (v) => v || <span className="text-slate-400">—</span> },
@@ -168,9 +223,42 @@ export default function CustomersPage() {
           <Button size="sm" variant="ghost" onClick={() => navigate(`/customers/${row.id}`)}>
             View
           </Button>
-          <Button size="sm" variant="secondary" onClick={() => openEdit(row)}>
-            Edit
-          </Button>
+          {!showArchived && (
+            <Button size="sm" variant="secondary" onClick={() => openEdit(row)}>
+              Edit
+            </Button>
+          )}
+          {showArchived ? (
+            <>
+              {canManageCustomers && (
+                <Button size="sm" variant="success" onClick={() => handleRestore(row)} isLoading={actionLoading === `restore:${row.id}`}>
+                  Restore
+                </Button>
+              )}
+              {canPermanentlyDelete && (() => {
+                const counts = row._count || {}
+                const hasHistory = Number(counts.sales || 0) + Number(counts.customer_payments || 0) + Number(counts.sales_returns || 0) > 0
+                const reason = `Cannot permanently delete: linked records (sales: ${counts.sales || 0}, payments: ${counts.customer_payments || 0}, returns: ${counts.sales_returns || 0}).`
+                return (
+                  <Button
+                    size="sm"
+                    variant="danger"
+                    disabled={hasHistory}
+                    title={hasHistory ? reason : 'Permanently delete this customer'}
+                    onClick={() => setPermanentDeleteTarget(row)}
+                  >
+                    Delete Permanently
+                  </Button>
+                )
+              })()}
+            </>
+          ) : (
+            canManageCustomers && (
+              <Button size="sm" variant="ghost" className="text-rose-600 hover:text-rose-700 hover:bg-rose-50" onClick={() => setArchiveTarget(row)}>
+                Archive
+              </Button>
+            )
+          )}
         </div>
       ),
     },
@@ -196,6 +284,27 @@ export default function CustomersPage() {
           </div>
         </div>
 
+        <div className="inline-flex rounded-xl border border-slate-200 bg-white/70 p-1 shadow-sm" role="tablist" aria-label="Customer status">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={!showArchived}
+            onClick={() => { setPage(1); setShowArchived(false) }}
+            className={`rounded-lg px-4 py-2 text-xs font-semibold transition ${!showArchived ? 'bg-primary-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-50'}`}
+          >
+            Active Customers
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={showArchived}
+            onClick={() => { setPage(1); setShowArchived(true) }}
+            className={`rounded-lg px-4 py-2 text-xs font-semibold transition ${showArchived ? 'bg-primary-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-50'}`}
+          >
+            Archived
+          </button>
+        </div>
+
         {/* Search */}
         <div className="bg-white/80 backdrop-blur-md p-4 rounded-2xl border border-white/90 shadow-glass-sm flex items-center justify-between gap-4">
           <div className="max-w-md w-full">
@@ -215,7 +324,7 @@ export default function CustomersPage() {
           data={customers}
           isLoading={loading}
           onRowClick={(row) => navigate(`/customers/${row.id}`)}
-          error={customersError} onRetry={fetchCustomers} emptyMessage="No customers found. Try adjusting your search."
+          error={customersError} onRetry={fetchCustomers} emptyMessage={showArchived ? 'No archived customers.' : 'No customers found. Try adjusting your search.'}
         />
 
         {meta.total_pages > 1 && (
@@ -227,6 +336,30 @@ export default function CustomersPage() {
           </div>
         )}
       </div>
+
+      <Modal isOpen={!!archiveTarget} onClose={() => !actionLoading && setArchiveTarget(null)} title="Archive Customer" size="sm">
+        <div className="space-y-4">
+          <p className="text-sm text-slate-600">
+            Archive <strong className="text-slate-900">{archiveTarget?.name}</strong>? They will no longer appear in new-sale customer searches. Existing sales and account history will remain available, and you can restore them later.
+          </p>
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setArchiveTarget(null)} disabled={!!actionLoading}>Cancel</Button>
+            <Button variant="danger" onClick={handleArchive} isLoading={actionLoading === `archive:${archiveTarget?.id}`}>Archive Customer</Button>
+          </div>
+        </div>
+      </Modal>
+
+      <Modal isOpen={!!permanentDeleteTarget} onClose={() => !actionLoading && setPermanentDeleteTarget(null)} title="Permanently Delete Customer" size="sm">
+        <div className="space-y-4">
+          <p className="text-sm text-slate-600">
+            Permanently delete <strong className="text-slate-900">{permanentDeleteTarget?.name}</strong>? This cannot be undone. The server will refuse deletion if sales, returns, or customer payments are linked.
+          </p>
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setPermanentDeleteTarget(null)} disabled={!!actionLoading}>Cancel</Button>
+            <Button variant="danger" onClick={handlePermanentDelete} isLoading={actionLoading === `permanent:${permanentDeleteTarget?.id}`}>Delete Permanently</Button>
+          </div>
+        </div>
+      </Modal>
 
       {/* Add / Edit Modal */}
       <Modal isOpen={modalOpen} onClose={closeModal} title={editTarget ? 'Edit Customer' : 'Add Customer'}>

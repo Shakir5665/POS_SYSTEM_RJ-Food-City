@@ -5,7 +5,8 @@ async function listCustomers(req, res, next) {
     const page = parseInt(req.query.page) || 1
     const per_page = parseInt(req.query.per_page) || 20
     const { search } = req.query
-    const result = await customerService.listCustomers({ page, per_page, search })
+    const archived = req.query.archived === 'true'
+    const result = await customerService.listCustomers({ page, per_page, search, archived })
     res.json({
       success: true,
       data: result.customers,
@@ -38,6 +39,33 @@ async function updateCustomer(req, res, next) {
   try {
     const customer = await customerService.updateCustomer(req.params.id, req.body)
     res.json({ success: true, data: customer, message: 'Customer updated successfully' })
+  } catch (err) {
+    next(err)
+  }
+}
+
+async function archiveCustomer(req, res, next) {
+  try {
+    const customer = await customerService.archiveCustomer(req.params.id)
+    res.json({ success: true, data: customer, message: 'Customer archived successfully' })
+  } catch (err) {
+    next(err)
+  }
+}
+
+async function restoreCustomer(req, res, next) {
+  try {
+    const customer = await customerService.restoreCustomer(req.params.id)
+    res.json({ success: true, data: customer, message: 'Customer restored successfully' })
+  } catch (err) {
+    next(err)
+  }
+}
+
+async function permanentlyDeleteCustomer(req, res, next) {
+  try {
+    const result = await customerService.permanentlyDeleteCustomer(req.params.id)
+    res.json({ success: true, data: result, message: 'Customer permanently deleted' })
   } catch (err) {
     next(err)
   }
@@ -128,6 +156,9 @@ module.exports = {
   getCustomer,
   createCustomer,
   updateCustomer,
+  archiveCustomer,
+  restoreCustomer,
+  permanentlyDeleteCustomer,
   getCustomerPurchases,
   getCustomerCreditSales,
   getCustomerPayments,

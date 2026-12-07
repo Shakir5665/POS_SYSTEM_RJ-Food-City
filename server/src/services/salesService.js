@@ -7,6 +7,18 @@ const { verifyTransaction, createRefund } = require('./paystackService')
 const { getSettingValue } = require('./settingsService')
 
 async function createSale({ items, customer_id, payment_method, amount_paid, discount_amount = 0, additional_charge = 0, notes, reference, sale_date, is_legacy_import = false }, userId) {
+  if (customer_id) {
+    const activeCustomer = await prisma.customer.findFirst({
+      where: { id: customer_id, archived_at: null },
+      select: { id: true },
+    })
+    if (!activeCustomer) {
+      throw new ValidationError('Selected customer is archived or no longer available', [
+        { field: 'customer_id', message: 'Restore this customer before using them in a new sale' },
+      ])
+    }
+  }
+
   // Step 1: Validate all items exist and have sufficient stock
   const productIds = items.map((i) => i.product_id)
   const products = await prisma.product.findMany({
@@ -1135,6 +1147,17 @@ async function updateSale(saleId, data, userId) {
 
     // Recalculate balances and payment status
     const finalCustomerId = data.customer_id !== undefined ? (data.customer_id || null) : sale.customer_id
+    if (finalCustomerId && finalCustomerId !== sale.customer_id) {
+      const activeCustomer = await tx.customer.findFirst({
+        where: { id: finalCustomerId, archived_at: null },
+        select: { id: true },
+      })
+      if (!activeCustomer) {
+        throw new ValidationError('Selected customer is archived or no longer available', [
+          { field: 'customer_id', message: 'Restore this customer before assigning them to a sale' },
+        ])
+      }
+    }
     const newPaymentMethod = data.payment_method || sale.payment_method || 'CASH'
     const isExplicitPaymentUpdate = data.payment_method !== undefined || data.amount_paid !== undefined
     let amountPaid = data.amount_paid !== undefined ? toMoney(data.amount_paid) : toMoney(sale.amount_paid)

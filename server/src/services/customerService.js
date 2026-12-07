@@ -2,11 +2,11 @@ const prisma = require('../utils/prismaClient')
 const { NotFoundError, ConflictError, ValidationError } = require('../utils/errors')
 const { Decimal, toMoney } = require('../utils/money')
 
-async function listCustomers({ page = 1, per_page = 20, search } = {}) {
+async function listCustomers({ page = 1, per_page = 20, search, archived = false } = {}) {
   const skip = (page - 1) * per_page
   const take = Math.min(per_page, 100)
 
-  const where = {}
+  const where = { archived_at: archived ? { not: null } : null }
   if (search) {
     where.OR = [
       { name: { contains: search, mode: 'insensitive' } },
@@ -21,7 +21,7 @@ async function listCustomers({ page = 1, per_page = 20, search } = {}) {
       skip,
       take,
       orderBy: { name: 'asc' },
-      include: { _count: { select: { sales: true } } },
+      include: { _count: { select: { sales: true, customer_payments: true, sales_returns: true } } },
     }),
     prisma.customer.count({ where }),
   ])
@@ -91,6 +91,7 @@ async function createCustomer(data) {
 async function updateCustomer(id, data) {
   const existing = await prisma.customer.findUnique({ where: { id } })
   if (!existing) throw new NotFoundError('Customer not found')
+  if (existing.archived_at) throw new ConflictError('Restore this customer before editing their details')
 
   if (data.email && data.email !== existing.email) {
     const conflict = await prisma.customer.findUnique({ where: { email: data.email } })
@@ -105,6 +106,51 @@ async function updateCustomer(id, data) {
       ...(data.email !== undefined && { email: data.email || null }),
       ...(data.address !== undefined && { address: data.address || null }),
     },
+  })
+}
+
+async function archiveCustomer(id) {
+  const customer = await prisma.customer.findUnique({ where: { id }, select: { id: true, archived_at: true } })
+  if (!customer) throw new NotFoundError('Customer not found')
+  if (customer.archived_at) throw new ConflictError('Customer is already archived')
+
+  return prisma.customer.update({ where: { id }, data: { archived_at: new Date() } })
+}
+
+async function restoreCustomer(id) {
+  const customer = await prisma.customer.findUnique({ where: { id }, select: { id: true, archived_at: true } })
+  if (!customer) throw new NotFoundError('Customer not found')
+  if (!customer.archived_at) throw new ConflictError('Customer is already active')
+
+  return prisma.customer.update({ where: { id }, data: { archived_at: null } })
+}
+
+async function permanentlyDeleteCustomer(id) {
+  return prisma.$transaction(async (tx) => {
+    const customer = await tx.customer.findUnique({ where: { id }, select: { id: true, archived_at: true } })
+    if (!customer) throw new NotFoundError('Customer not found')
+    if (!customer.archived_at) throw new ConflictError('Archive the customer before permanent deletion')
+
+    const [sales, payments, returns] = await Promise.all([
+      tx.sale.count({ where: { customer_id: id } }),
+      tx.customerPayment.count({ where: { customer_id: id } }),
+      tx.salesReturn.count({ where: { customer_id: id } }),
+    ])
+    if (sales || payments || returns) {
+      throw new ConflictError(
+        `This customer has linked history and cannot be permanently deleted (sales: ${sales}, payments: ${payments}, returns: ${returns}).`
+      )
+    }
+
+    try {
+      await tx.customer.delete({ where: { id } })
+    } catch (error) {
+      if (error.code === 'P2003') {
+        throw new ConflictError('This customer now has linked records and cannot be permanently deleted')
+      }
+      throw error
+    }
+    return { id }
   })
 }
 
@@ -384,6 +430,9 @@ module.exports = {
   getCustomerById,
   createCustomer,
   updateCustomer,
+  archiveCustomer,
+  restoreCustomer,
+  permanentlyDeleteCustomer,
   getCustomerPurchases,
   getCustomerCreditSales,
   getCustomerPayments,

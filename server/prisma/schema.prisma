@@ -98,6 +98,7 @@ model Customer {
   email             String?           @unique
   address           String?
   loyalty_points    Int               @default(0)
+  archived_at       DateTime?         @db.Timestamptz(6)
   created_at        DateTime          @default(now())
   updated_at        DateTime          @updatedAt
   customer_payments CustomerPayment[]
@@ -105,6 +106,7 @@ model Customer {
   sales_returns     SalesReturn[]
 
   @@index([phone])
+  @@index([archived_at])
   @@index([name(ops: raw("gin_trgm_ops")), phone(ops: raw("gin_trgm_ops")), email(ops: raw("gin_trgm_ops"))], type: Gin, map: "Customer_search_trgm_idx")
 }
 
@@ -137,7 +139,7 @@ model Sale {
   customer_payment_allocations CustomerPaymentAllocation[]
   payments                     Payment[]
   paystack_payment             PaystackPayment?
-  customer                     Customer?                   @relation(fields: [customer_id], references: [id])
+  customer                     Customer?                   @relation(fields: [customer_id], references: [id], onDelete: Restrict)
   user                         User                        @relation(fields: [user_id], references: [id])
   sale_items                   SaleItem[]
   sales_returns                SalesReturn[]
@@ -213,7 +215,7 @@ model CustomerPayment {
   void_reason    String?
   voided_at      DateTime?
   voided_by      String?
-  customer       Customer                    @relation(fields: [customer_id], references: [id], onDelete: Cascade)
+  customer       Customer                    @relation(fields: [customer_id], references: [id], onDelete: Restrict)
   user           User                        @relation(fields: [user_id], references: [id])
   allocations    CustomerPaymentAllocation[]
 
@@ -588,7 +590,7 @@ model SalesReturn {
   cancelled_at        DateTime?
   cancelled_by        String?
   cancellation_reason String?
-  customer            Customer?         @relation(fields: [customer_id], references: [id])
+  customer            Customer?         @relation(fields: [customer_id], references: [id], onDelete: Restrict)
   sale                Sale              @relation(fields: [sale_id], references: [id])
   user                User              @relation(fields: [user_id], references: [id])
   items               SalesReturnItem[]

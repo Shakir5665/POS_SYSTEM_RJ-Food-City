@@ -12,6 +12,7 @@ import { Input } from '../components/Input'
 import { Pagination } from '../components/Pagination'
 import { customersService } from '../services/customers'
 import { formatCurrency } from '../utils/formatCurrency'
+import { useAuth } from '../hooks/useAuth'
 
 const PAYMENT_BADGE = {
   CASH: 'default',
@@ -163,6 +164,9 @@ function DebtRepaymentModal({ isOpen, onClose, customer, onSuccess }) {
 export default function CustomerDetailPage() {
   const { id } = useParams()
   const navigate = useNavigate()
+  const { user } = useAuth()
+  const canManageCustomers = ['ADMIN', 'MANAGER', 'SUPERADMIN'].includes(user?.role)
+  const [restoring, setRestoring] = useState(false)
 
   const [customer, setCustomer] = useState(null)
   const [sales, setSales] = useState([])
@@ -248,6 +252,21 @@ export default function CustomerDetailPage() {
   }
 
   const debt = Number(customer?.outstanding_debt || 0)
+  const isArchived = Boolean(customer?.archived_at)
+
+  async function handleRestoreCustomer() {
+    if (!customer || restoring) return
+    setRestoring(true)
+    try {
+      await customersService.restore(customer.id)
+      setCustomer((current) => ({ ...current, archived_at: null }))
+      toast.success(`${customer.name} restored to active customers`)
+    } catch (err) {
+      toast.error(staffMessage(err, 'Could not restore customer'))
+    } finally {
+      setRestoring(false)
+    }
+  }
 
   const salesColumns = [
     {
@@ -327,11 +346,19 @@ export default function CustomerDetailPage() {
           </button>
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
             <div>
-              <h1 className="text-2xl font-bold tracking-tight text-slate-900">{customer?.name}</h1>
+              <div className="flex items-center gap-2">
+                <h1 className="text-2xl font-bold tracking-tight text-slate-900">{customer?.name}</h1>
+                {isArchived && <Badge variant="default">Archived</Badge>}
+              </div>
               
             </div>
             <div className="flex flex-wrap items-center gap-2.5">
               <RefreshPageButton />
+              {isArchived && canManageCustomers && (
+                <Button variant="success" onClick={handleRestoreCustomer} isLoading={restoring}>
+                  Restore Customer
+                </Button>
+              )}
               {debt > 0 && (
                 <Button variant="primary" onClick={() => setIsRepaymentOpen(true)}>
                   Record Debt Repayment
