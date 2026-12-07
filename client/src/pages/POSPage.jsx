@@ -2312,7 +2312,7 @@ export default function POSPage() {
 
                     {/* Right: Stock Quantity & Cost Price */}
                     <div className="flex flex-shrink-0 items-center gap-3 sm:gap-24">
-                      <div className="flex min-w-0 justify-start sm:min-w-20">
+                      <div className="flex min-w-0 justify-start sm:w-[104px] sm:flex-shrink-0">
                         {isOut ? (
                           <span className="inline-flex h-7 items-center justify-start whitespace-nowrap rounded-lg border border-rose-300/85 bg-rose-100/80 px-2.5 text-left text-[11px] font-bold leading-none text-rose-900 shadow-[inset_0_1px_0_rgba(255,255,255,0.75)] sm:w-full">
                             Out of Stock
@@ -2322,17 +2322,17 @@ export default function POSPage() {
                             className={`inline-flex h-7 items-center justify-start whitespace-nowrap rounded-lg border px-2.5 text-left text-[12px] font-bold leading-none tabular-nums shadow-[inset_0_1px_0_rgba(255,255,255,0.8)] sm:w-full ${
                               lowStock
                                 ? 'border-amber-300/90 bg-amber-100/80 text-amber-900'
-                                : 'border-blue-200/90 bg-blue-100/80 text-blue-750'
+                                : 'border-blue-200/90 bg-blue-100/80 text-blue-950'
                             }`}
                           >
                             {formatQuantityWithUnit(product.quantity, product.base_unit)}
                           </span>
                         )}
                       </div>
-                      <div className="flex min-w-0 justify-end sm:min-w-[108px]">
+                      <div className="flex min-w-0 justify-end sm:min-w-[148px] sm:flex-shrink-0">
                         {product.cost_price != null && product.cost_price !== '' && (
                           <div
-                            className={`inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.85)] ${
+                            className={`inline-flex h-7 items-center justify-between gap-2 whitespace-nowrap rounded-lg border px-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.85)] sm:w-full ${
                               isSelected
                                 ? 'border-blue-300/80 bg-white'
                                 : 'border-slate-300/80 bg-slate-50/90'
