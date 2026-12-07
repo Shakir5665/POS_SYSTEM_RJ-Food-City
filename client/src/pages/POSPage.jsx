@@ -2310,32 +2310,38 @@ export default function POSPage() {
                       </div>
                     </div>
 
-                    {/* Right: Stock Badge & Price */}
-                    <div className="flex flex-shrink-0 items-center gap-3 sm:gap-5 text-right">
-                      <div className="min-w-0 sm:min-w-[90px]">
+                    {/* Right: Stock Quantity & Cost Price */}
+                    <div className="flex flex-shrink-0 items-center gap-2 sm:gap-2.5">
+                      <div className="flex min-w-0 justify-start sm:min-w-[104px] sm:justify-end">
                         {isOut ? (
-                          <span className="inline-flex items-center gap-1.5 rounded-xl border border-danger-200 bg-gradient-to-b from-danger-50 to-white px-2.5 py-1 text-[10px] font-bold text-danger-700 shadow-sm">
-                            <span className="h-1.5 w-1.5 rounded-full bg-danger-500 ring-2 ring-danger-100" />
+                          <span className="inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded-lg border border-rose-300/85 bg-rose-100/80 px-2.5 text-[11px] font-bold leading-none text-rose-900 shadow-[inset_0_1px_0_rgba(255,255,255,0.75)]">
+                            <span className="h-1.5 w-1.5 flex-shrink-0 rounded-full bg-rose-600" />
                             Out of Stock
                           </span>
                         ) : (
-                          <span
-                            className={`inline-flex items-center rounded-full border px-2.5 py-1 text-[10px] font-bold ${
-                              lowStock
-                                ? 'gap-1.5 bg-gradient-to-b from-amber-50 to-white text-amber-800 border-amber-200 shadow-sm'
-                                : 'gap-1.5 bg-gradient-to-b from-emerald-50 to-white text-emerald-800 border-emerald-200 shadow-sm'
-                            }`}
-                          >
-                            <span className={`h-1.5 w-1.5 rounded-full ring-2 ${lowStock ? 'bg-amber-500 ring-amber-100' : 'bg-emerald-500 ring-emerald-100'}`} />
+                          <span className="inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded-lg border border-blue-950/60 bg-blue-900 px-2.5 text-[11px] font-bold leading-none tabular-nums text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]">
+                            <span
+                              className={`h-1.5 w-1.5 flex-shrink-0 rounded-full ${
+                                lowStock ? 'bg-amber-400' : 'bg-emerald-400'
+                              }`}
+                            />
                             {formatQuantityWithUnit(product.quantity, product.base_unit)}
                           </span>
                         )}
                       </div>
-                      <div className="min-w-[84px] sm:min-w-[200px]">
+                      <div className="flex min-w-0 justify-end sm:min-w-[108px]">
                         {product.cost_price != null && product.cost_price !== '' && (
-                          <div className="inline-flex flex-col items-end rounded-xl border border-slate-200/80 bg-gradient-to-b from-white to-slate-50 px-2.5 py-1 leading-tight shadow-sm">
-                            <span className="text-[8px] font-bold uppercase tracking-[0.12em] text-slate-400">Cost</span>
-                            <span className="whitespace-nowrap font-mono text-[11px] font-bold tabular-nums text-slate-700">
+                          <div
+                            className={`inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.85)] ${
+                              isSelected
+                                ? 'border-blue-300/80 bg-white'
+                                : 'border-blue-200/80 bg-blue-50/70'
+                            }`}
+                          >
+                            <span className="text-[10px] font-bold uppercase leading-none tracking-wider text-blue-900/75">
+                              Cost
+                            </span>
+                            <span className="font-mono text-[11px] font-bold leading-none tabular-nums text-blue-950">
                               {formatAmount(product.cost_price)}
                             </span>
                           </div>
