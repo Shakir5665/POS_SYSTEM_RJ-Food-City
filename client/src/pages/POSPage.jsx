@@ -2311,20 +2311,20 @@ export default function POSPage() {
                     </div>
 
                     {/* Right: Stock Quantity & Cost Price */}
-                    <div className="flex flex-shrink-0 items-center gap-2 sm:gap-2.5">
-                      <div className="flex min-w-0 justify-start sm:min-w-[104px] sm:justify-end">
+                    <div className="flex flex-shrink-0 items-center gap-3 sm:gap-24">
+                      <div className="flex min-w-0 justify-start sm:min-w-20">
                         {isOut ? (
-                          <span className="inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded-lg border border-rose-300/85 bg-rose-100/80 px-2.5 text-[11px] font-bold leading-none text-rose-900 shadow-[inset_0_1px_0_rgba(255,255,255,0.75)]">
-                            <span className="h-1.5 w-1.5 flex-shrink-0 rounded-full bg-rose-600" />
+                          <span className="inline-flex h-7 items-center justify-start whitespace-nowrap rounded-lg border border-rose-300/85 bg-rose-100/80 px-2.5 text-left text-[11px] font-bold leading-none text-rose-900 shadow-[inset_0_1px_0_rgba(255,255,255,0.75)] sm:w-full">
                             Out of Stock
                           </span>
                         ) : (
-                          <span className="inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded-lg border border-blue-950/60 bg-blue-900 px-2.5 text-[11px] font-bold leading-none tabular-nums text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]">
-                            <span
-                              className={`h-1.5 w-1.5 flex-shrink-0 rounded-full ${
-                                lowStock ? 'bg-amber-400' : 'bg-emerald-400'
-                              }`}
-                            />
+                          <span
+                            className={`inline-flex h-7 items-center justify-start whitespace-nowrap rounded-lg border px-2.5 text-left text-[12px] font-bold leading-none tabular-nums shadow-[inset_0_1px_0_rgba(255,255,255,0.8)] sm:w-full ${
+                              lowStock
+                                ? 'border-amber-300/90 bg-amber-100/80 text-amber-900'
+                                : 'border-blue-200/90 bg-blue-100/80 text-blue-750'
+                            }`}
+                          >
                             {formatQuantityWithUnit(product.quantity, product.base_unit)}
                           </span>
                         )}
@@ -2335,13 +2335,13 @@ export default function POSPage() {
                             className={`inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.85)] ${
                               isSelected
                                 ? 'border-blue-300/80 bg-white'
-                                : 'border-blue-200/80 bg-blue-50/70'
+                                : 'border-slate-300/80 bg-slate-50/90'
                             }`}
                           >
-                            <span className="text-[10px] font-bold uppercase leading-none tracking-wider text-blue-900/75">
+                            <span className="text-[12px] font-bold uppercase leading-none tracking-wider text-blue-900">
                               Cost
                             </span>
-                            <span className="font-mono text-[11px] font-bold leading-none tabular-nums text-blue-950">
+                            <span className="font-mono text-[15px] font-extrabold leading-none tabular-nums text-blue-950">
                               {formatAmount(product.cost_price)}
                             </span>
                           </div>
