@@ -27,11 +27,11 @@ import { useBarcodeScanner } from '../hooks/useBarcodeScanner'
 import { useSuccessBell } from '../hooks/useSuccessBell'
 import { usePOSKeyboard } from '../hooks/usePOSKeyboard'
 
-function CostPrice({ value }) {
+function CostPrice({ value, className = 'text-slate-200' }) {
   if (value == null || value === '') return null
 
   return (
-    <span className="shrink-0 whitespace-nowrap text-[11px] font-bold leading-3.5 text-slate-200">
+    <span className={`shrink-0 whitespace-nowrap text-[11px] font-bold leading-3.5 ${className}`}>
       Cost: {formatAmount(value)}
     </span>
   )
@@ -784,8 +784,9 @@ export const CartItem = memo(function CartItem({
   onToggleWholesale,
   onOurPriceChange,
   onUnitChange,
+  onFocusItem,
+  onExitCart,
   isSelected,
-  isLastAdded,
   focusSignal = 0,
 }) {
   const qtyInputRef = useRef(null)
@@ -797,6 +798,7 @@ export const CartItem = memo(function CartItem({
   const [stockError, setStockError] = useState('')
   const [isEditingQuantity, setIsEditingQuantity] = useState(false)
   const [isEditingOurPrice, setIsEditingOurPrice] = useState(false)
+  const [isFocusedWithin, setIsFocusedWithin] = useState(false)
   const [ourPriceDraft, setOurPriceDraft] = useState(() =>
     String(item.our_price != null ? item.our_price : item.price ?? '')
   )
@@ -1093,66 +1095,117 @@ export const CartItem = memo(function CartItem({
       }
 
       // If this is the LAST product line in the cart, advance focus to Charge.
+      onExitCart?.()
       document.querySelector('[data-testid="pos-charge-button"]')?.focus()
       return
     }
   }
 
+  const isHighlighted = Boolean(isEditingQuantity || isEditingOurPrice || isFocusedWithin || isSelected)
+
   return (
     <div
       id={`cart-item-${item.product_id}`}
       data-cart-item
-      className={`relative rounded-xl border p-2 ${
-        isEditingQuantity || isEditingOurPrice
-          ? 'border-2 border-emerald-700 bg-gradient-to-br from-[#132a22] via-[#10221d] to-[#0d1916] shadow-[0_0_8px_rgba(16,185,129,0.28)]'
-          : isLastAdded
-          ? 'border-blue-400/90 bg-gradient-to-br from-[#082f75] via-[#071f50] to-[#041638] ring-1 ring-blue-400/40'
-          : isSelected
-          ? 'border-blue-400/75 bg-gradient-to-br from-[#082b6d] via-[#061e4b] to-[#041535] ring-1 ring-blue-400/30'
-          : 'border-blue-500/45 bg-gradient-to-br from-[#08265d] via-[#061a40] to-[#04132e] hover:border-blue-400/75'
+      onFocusCapture={() => {
+        setIsFocusedWithin(true)
+        onFocusItem?.(index)
+      }}
+      onBlurCapture={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget)) {
+          setIsFocusedWithin(false)
+        }
+      }}
+      className={`relative rounded-xl p-2 transition-colors ${
+        isHighlighted
+          ? 'border-2 border-[#00e5ff] bg-gradient-to-br from-[#022c23] via-[#01241c] to-[#011b15] shadow-[0_0_12px_rgba(0,229,255,0.22)]'
+          : 'border border-blue-500/45 bg-gradient-to-br from-[#08265d] via-[#061a40] to-[#04132e] hover:border-blue-400/75'
       }`}
     >
       <div className="relative z-10 flex items-start justify-between gap-1.5">
         <div className="flex-1 min-w-0">
           <div className="min-w-0">
-            <p className="min-w-0 truncate text-[13px] leading-4 font-extrabold tracking-tight text-white">{item.name}</p>
+            <div className="flex items-center justify-between gap-2">
+              <p className="min-w-0 truncate text-[13px] leading-4 font-extrabold tracking-tight text-white">{item.name}</p>
+              <div className="flex flex-shrink-0 items-center gap-2">
+                {isHighlighted && (
+                  <span
+                    className="flex h-[18px] w-[18px] items-center justify-center rounded-full bg-[#18bfff] text-white shadow-sm"
+                    aria-hidden="true"
+                  >
+                    <svg className="h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={3}>
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+                    </svg>
+                  </span>
+                )}
+                <button
+                  onClick={() => onRemove(item.product_id)}
+                  className={`flex-shrink-0 rounded-md border border-transparent p-0.5 transition hover:border-rose-500/30 hover:bg-rose-500/15 hover:text-rose-300 ${
+                    isHighlighted ? 'text-white' : 'text-slate-400'
+                  }`}
+                  title="Remove item"
+                >
+                  <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.2}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+                  </svg>
+                </button>
+              </div>
+            </div>
             <div className="mt-0.5 flex min-w-0 items-baseline justify-between gap-2">
-              <CostPrice value={item.cost_price} />
-              <span className="shrink-0 whitespace-nowrap text-[11px] font-bold leading-3.5 text-cyan-300">
-                සා.මිල: {formatAmount(item.usual_price != null ? item.usual_price : item.price)}
+              <CostPrice value={item.cost_price} className={isHighlighted ? 'text-white' : 'text-slate-200'} />
+              <span className={`shrink-0 whitespace-nowrap text-[11px] font-bold leading-3.5 ${isHighlighted ? 'text-[#1ad1ff]' : 'text-cyan-300'}`}>
+                <span className={isHighlighted ? 'text-white' : ''}>සා.මිල: </span>
+                {formatAmount(item.usual_price != null ? item.usual_price : item.price)}
                 {item.pricing_unit && item.pricing_unit !== 'pcs' ? ` / ${item.pricing_unit}` : ''}
               </span>
             </div>
           </div>
 
-          <div className="relative mt-1 flex max-sm:flex-wrap items-center justify-between gap-1.5 rounded-lg border border-blue-400/35 bg-[#061d49] px-2 py-1 text-[11px] leading-4">
+          <div
+            className={`relative mt-1 flex max-sm:flex-wrap items-center justify-between gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] leading-4 ${
+              isHighlighted
+                ? 'border-[#0d8b7d] bg-[#01221b]'
+                : 'border-blue-400/35 bg-[#061d49]'
+            }`}
+          >
             {/* Left: Discount Checkbox */}
-            <div className="flex items-center gap-1 min-w-0">
+            <div className="flex items-center gap-1.5 min-w-0">
               {hasPredefinedDiscount ? (
                 <>
-                  <label className={`flex items-center gap-1 select-none text-white font-bold ${item.is_wholesale ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer'}`}>
-                    <input
-                      type="checkbox"
-                      data-testid={`predefined-discount-toggle-${item.product_id}`}
-                      checked={!item.is_wholesale && isPredefinedApplied}
-                      disabled={Boolean(item.is_wholesale)}
-                      onChange={(e) => onToggleDiscount?.(item.product_id, e.target.checked)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
-                          e.preventDefault()
-                          if (isPredefinedApplied) {
-                            onToggleDiscount?.(item.product_id, false)
+                  <label className={`flex items-center gap-1.5 select-none text-white font-bold ${item.is_wholesale ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer'}`}>
+                    <span className="relative inline-flex h-3.5 w-3.5 flex-shrink-0 items-center justify-center">
+                      <input
+                        type="checkbox"
+                        data-testid={`predefined-discount-toggle-${item.product_id}`}
+                        checked={!item.is_wholesale && isPredefinedApplied}
+                        disabled={Boolean(item.is_wholesale)}
+                        onChange={(e) => onToggleDiscount?.(item.product_id, e.target.checked)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault()
+                            if (isPredefinedApplied) {
+                              onToggleDiscount?.(item.product_id, false)
+                            }
+                            qtyInputRef.current?.focus()
+                            qtyInputRef.current?.select?.()
                           }
-                          qtyInputRef.current?.focus()
-                          qtyInputRef.current?.select?.()
+                        }}
+                        className={
+                          isHighlighted
+                            ? 'peer h-3.5 w-3.5 appearance-none rounded-[4px] border border-white/80 bg-white checked:border-[#4dd8ff] checked:bg-[#4dd8ff] focus:outline-none focus:ring-2 focus:ring-cyan-300/40'
+                            : 'h-3.5 w-3.5 rounded accent-sky-300 text-sky-300 focus:ring-sky-300/40 border-blue-200/60 bg-transparent'
                         }
-                      }}
-                      className="h-3.5 w-3.5 rounded accent-sky-300 text-sky-300 focus:ring-sky-300/40 border-blue-200/60 bg-transparent"
-                    />
+                      />
+                      {isHighlighted && !item.is_wholesale && isPredefinedApplied && (
+                        <svg className="pointer-events-none absolute h-2.5 w-2.5 text-[#011b15]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={3.5}>
+                          <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+                        </svg>
+                      )}
+                    </span>
                     <span>Discount</span>
                   </label>
                   {!item.is_wholesale && (
-                    <span className="font-extrabold text-emerald-200 ml-0.5 text-[10px]">
+                    <span className={`font-extrabold ml-0.5 ${isHighlighted ? 'text-[11px] text-[#1ad1ff]' : 'text-[10px] text-emerald-200'}`}>
                       {isPredefinedApplied ? `-${formatCurrency(predefinedDiscountAmount)}` : 'Off'}
                     </span>
                   )}
@@ -1162,28 +1215,39 @@ export const CartItem = memo(function CartItem({
               )}
             </div>
 
-            <span className="hidden h-4 w-px flex-shrink-0 bg-blue-300/35 sm:block" />
+            <span className={`hidden h-3.5 w-px flex-shrink-0 sm:block ${isHighlighted ? 'bg-white/75' : 'bg-blue-300/35'}`} />
 
             {/* Right: Wholesale Checkbox */}
-            <div className="flex items-center gap-1 flex-shrink-0">
-              <label className="flex items-center gap-1 cursor-pointer select-none text-white font-bold">
-                <input
-                  type="checkbox"
-                  data-testid={`wholesale-toggle-${item.product_id}`}
-                  checked={Boolean(item.is_wholesale)}
-                  onChange={(e) => onToggleWholesale?.(item.product_id, e.target.checked)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault()
-                      if (!item.is_wholesale) {
-                        onToggleWholesale?.(item.product_id, true)
+            <div className="flex items-center gap-1.5 flex-shrink-0">
+              <label className="flex items-center gap-1.5 cursor-pointer select-none text-white font-bold">
+                <span className="relative inline-flex h-3.5 w-3.5 flex-shrink-0 items-center justify-center">
+                  <input
+                    type="checkbox"
+                    data-testid={`wholesale-toggle-${item.product_id}`}
+                    checked={Boolean(item.is_wholesale)}
+                    onChange={(e) => onToggleWholesale?.(item.product_id, e.target.checked)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault()
+                        if (!item.is_wholesale) {
+                          onToggleWholesale?.(item.product_id, true)
+                        }
+                        qtyInputRef.current?.focus()
+                        qtyInputRef.current?.select?.()
                       }
-                      qtyInputRef.current?.focus()
-                      qtyInputRef.current?.select?.()
+                    }}
+                    className={
+                      isHighlighted
+                        ? 'peer h-3.5 w-3.5 appearance-none rounded-[4px] border border-white/80 bg-white checked:border-[#4dd8ff] checked:bg-[#4dd8ff] focus:outline-none focus:ring-2 focus:ring-cyan-300/40'
+                        : 'h-3.5 w-3.5 rounded accent-sky-400 text-sky-400 focus:ring-sky-400/40 border-blue-200/60 bg-transparent'
                     }
-                  }}
-                  className="h-3.5 w-3.5 rounded accent-sky-400 text-sky-400 focus:ring-sky-400/40 border-blue-200/60 bg-transparent"
-                />
+                  />
+                  {isHighlighted && Boolean(item.is_wholesale) && (
+                    <svg className="pointer-events-none absolute h-2.5 w-2.5 text-[#011b15]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={3.5}>
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+                    </svg>
+                  )}
+                </span>
                 <span>Wholesale</span>
               </label>
               {item.is_wholesale && (
@@ -1194,27 +1258,32 @@ export const CartItem = memo(function CartItem({
             </div>
           </div>
         </div>
-        <button
-          onClick={() => onRemove(item.product_id)}
-          className="flex-shrink-0 rounded-md border border-transparent p-0.5 text-slate-400 transition hover:border-rose-500/30 hover:bg-rose-500/15 hover:text-rose-300"
-          title="Remove item"
-        >
-          <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-            <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-          </svg>
-        </button>
       </div>
 
-      <div className="relative z-10 mt-1.5 flex items-center justify-between gap-1.5 border-t border-blue-300/35 pt-1.5">
+      <div
+        className={`relative z-10 mt-1.5 flex items-center justify-between gap-1.5 border-t pt-1.5 ${
+          isHighlighted ? 'border-[#0d8b7d]/75' : 'border-blue-300/35'
+        }`}
+      >
         {/* Quantity control with - / + buttons and Our Price editing box */}
-        <div className="flex min-w-0 flex-1 items-center gap-1 flex-wrap">
-          <div className="flex items-center overflow-hidden rounded-lg border border-sky-400/80 bg-[#041a42] focus-within:border-cyan-300 focus-within:ring-2 focus-within:ring-cyan-400/25">
+        <div className="flex min-w-0 flex-1 items-center gap-1.5 flex-wrap">
+          <div
+            className={`flex items-center overflow-hidden rounded-lg border focus-within:border-cyan-300 focus-within:ring-2 focus-within:ring-cyan-400/25 ${
+              isHighlighted
+                ? 'border-[#00c8b4]/85 bg-[#01221b]'
+                : 'border-sky-400/80 bg-[#041a42]'
+            }`}
+          >
             <button
               type="button"
               id={`cart-qty-dec-${index}`}
               data-testid={`qty-dec-${item.product_id}`}
               onClick={handleDecrement}
-              className="flex h-6 w-5 select-none items-center justify-center border-r border-blue-300/30 text-xs font-bold text-white transition hover:bg-blue-400/20 active:bg-blue-400/30"
+              className={`flex h-6 w-5 select-none items-center justify-center text-xs font-bold text-white transition ${
+                isHighlighted
+                  ? 'hover:bg-cyan-400/15 active:bg-cyan-400/25'
+                  : 'border-r border-blue-300/30 hover:bg-blue-400/20 active:bg-blue-400/30'
+              }`}
               title="Decrease quantity (−)"
               aria-label="Decrease quantity"
             >
@@ -1235,7 +1304,9 @@ export const CartItem = memo(function CartItem({
               onBlur={handleQuantityBlur}
               placeholder="0"
               aria-label={`Quantity for ${item.name}`}
-              className="h-6 w-9 border-x border-blue-300/30 bg-transparent px-0.5 text-center text-[11px] font-bold text-white placeholder:text-blue-100 focus:outline-none"
+              className={`h-6 w-9 bg-transparent px-0.5 text-center text-[11px] font-bold text-white placeholder:text-blue-100 focus:outline-none ${
+                isHighlighted ? '' : 'border-x border-blue-300/30'
+              }`}
             />
             <button
               type="button"
@@ -1245,7 +1316,9 @@ export const CartItem = memo(function CartItem({
               disabled={isAtStockLimit}
               className={`flex h-6 w-5 select-none items-center justify-center text-xs font-bold transition ${
                 isAtStockLimit
-                  ? 'cursor-not-allowed border-l border-blue-300/30 bg-white/5 text-slate-600'
+                  ? `cursor-not-allowed bg-white/5 text-slate-600 ${isHighlighted ? '' : 'border-l border-blue-300/30'}`
+                  : isHighlighted
+                  ? 'text-white hover:bg-cyan-400/15 active:bg-cyan-400/25'
                   : 'border-l border-blue-300/30 text-white hover:bg-blue-400/20 active:bg-blue-400/30'
               }`}
               title={isAtStockLimit ? 'Stock limit reached' : 'Increase quantity (+)'}
@@ -1310,13 +1383,21 @@ export const CartItem = memo(function CartItem({
           )}
 
           {item.unit_category === 'COUNT' && (
-            <span className="px-1 text-[11px] font-bold text-blue-100">{item.unit || item.base_unit || 'pcs'}</span>
+            <span className={`px-1 text-[11px] font-bold ${isHighlighted ? 'text-white' : 'text-blue-100'}`}>{item.unit || item.base_unit || 'pcs'}</span>
           )}
-          {item.unit_category === 'COUNT' && <span className="h-5 w-px flex-shrink-0 bg-blue-300/35" />}
+          {item.unit_category === 'COUNT' && (
+            <span className={`h-5 w-px flex-shrink-0 ${isHighlighted ? 'bg-white/45' : 'bg-blue-300/35'}`} />
+          )}
 
           {/* Our Price editing box directly next to the product count box */}
-          <div className="flex items-center gap-1 rounded-lg border border-cyan-400/65 bg-[#061a40] px-1.5 py-0.5 focus-within:border-cyan-300 focus-within:ring-2 focus-within:ring-cyan-400/25">
-            <svg className="h-3 w-3 flex-shrink-0 text-cyan-300" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <div
+            className={`flex items-center gap-1 rounded-lg border px-1.5 py-0.5 focus-within:border-cyan-300 focus-within:ring-2 focus-within:ring-cyan-400/25 ${
+              isHighlighted
+                ? 'border-[#00c8b4]/85 bg-[#01221b]'
+                : 'border-cyan-400/65 bg-[#061a40]'
+            }`}
+          >
+            <svg className={`h-3 w-3 flex-shrink-0 ${isHighlighted ? 'text-[#1ad1ff]' : 'text-cyan-300'}`} viewBox="0 0 24 24" fill="none" aria-hidden="true">
               <path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0l-7.2-7.2a2 2 0 0 1 0-2.8l7.2-7.2a2 2 0 0 1 1.4-.6H20a2 2 0 0 1 2 2v8.1a2 2 0 0 1-1.4 1.5Z" transform="translate(-1 -1)" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
               <circle cx="16.5" cy="7.5" r="1.4" fill="currentColor" />
             </svg>
@@ -1383,7 +1464,7 @@ export const CartItem = memo(function CartItem({
               }}
               className="w-11 bg-transparent text-right text-[11px] font-extrabold text-white focus:outline-none"
             />
-            <span className="text-[11px] font-semibold text-blue-200">/{item.pricing_unit || 'pcs'}</span>
+            <span className={`text-[11px] font-semibold ${isHighlighted ? 'text-white/90' : 'text-blue-200'}`}>/{item.pricing_unit || 'pcs'}</span>
           </div>
 
           {/* Red Out of stock indicator beside the + button when stock limit is reached */}
@@ -1399,7 +1480,7 @@ export const CartItem = memo(function CartItem({
 
         {/* Line total */}
         <div className="flex flex-shrink-0 items-center gap-2">
-          <p className="min-w-[60px] whitespace-nowrap text-right text-sm font-extrabold tracking-tight text-cyan-300">
+          <p className={`min-w-[60px] whitespace-nowrap text-right font-extrabold tracking-tight ${isHighlighted ? 'text-[15px] text-[#1ad1ff]' : 'text-sm text-cyan-300'}`}>
             {formatCurrency(fromPesewas(lineTotalPesewas(item)))}
           </p>
         </div>
@@ -2917,6 +2998,8 @@ export default function POSPage() {
             type="text"
             value={searchQuery}
             onFocus={() => {
+              setActiveZone('SEARCH')
+              setSelectedCartIndex(-1)
               primeSuccessBell()
               if (searchQuery.trim().length > 0) {
                 setShowProductDropdown(true)
@@ -3352,7 +3435,17 @@ export default function POSPage() {
         </div>
 
         {/* Cart items */}
-        <div ref={cartContainerRef} data-cart-scroll-container className="flex-1 space-y-1.5 overflow-y-auto bg-gradient-to-b from-slate-50/75 via-white/80 to-primary-50/25 px-3 py-2">
+        <div
+          ref={cartContainerRef}
+          data-cart-scroll-container
+          onBlurCapture={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget) && activeZone === 'CART') {
+              setActiveZone('SEARCH')
+              setSelectedCartIndex(-1)
+            }
+          }}
+          className="flex-1 space-y-1.5 overflow-y-auto bg-gradient-to-b from-slate-50/75 via-white/80 to-primary-50/25 px-3 py-2"
+        >
           {items.length === 0 ? (
             <div className="flex flex-col items-center justify-center h-full text-slate-300 py-12">
               <div className="w-16 h-16 rounded-2xl bg-slate-50 border border-slate-100 flex items-center justify-center mb-3">
@@ -3372,7 +3465,6 @@ export default function POSPage() {
                   index={idx}
                   maxStock={getAvailableStockForItem(item, cartStockIndex, productIdIndexRef.current.get(item.product_id))}
                   isSelected={activeZone === 'CART' && selectedCartIndex === idx}
-                  isLastAdded={lastAddedId === item.product_id}
                   focusSignal={quantityFocusRequest.productId === item.product_id ? quantityFocusRequest.revision : 0}
                   onUpdate={handleCartQuantityUpdate}
                   onIncrement={handleCartIncrement}
@@ -3381,6 +3473,14 @@ export default function POSPage() {
                   onToggleWholesale={toggleWholesale}
                   onOurPriceChange={updateOurPrice}
                   onUnitChange={updateUnit}
+                  onFocusItem={(cartIdx) => {
+                    setActiveZone('CART')
+                    setSelectedCartIndex(cartIdx)
+                  }}
+                  onExitCart={() => {
+                    setActiveZone('SEARCH')
+                    setSelectedCartIndex(-1)
+                  }}
                 />
               ))}
               <div ref={cartEndRef} />
