@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useRef, useState, useCallback, useMemo } from 'react'
 import { CartContext } from './contexts'
 import { useSettings } from '../hooks/useSettings'
 import { cartTotals } from '../utils/money'
@@ -162,7 +162,9 @@ export function CartProvider({ children }) {
     additional_charge: calculatedAdditionalCharge,
   } = cartTotals(state.items, settings.tax_rate, state.additional_charge)
 
-  function addItem(product, initialQuantity = 1) {
+  const getCartSnapshot = useCallback(() => currentStateRef.current, [])
+
+  const addItem = useCallback((product, initialQuantity = 1) => {
     if (!product) return { added: false, reason: 'missing-product' }
     const currentState = currentStateRef.current
     const productId = product.id || product.product_id
@@ -200,8 +202,9 @@ export function CartProvider({ children }) {
 
     dispatchAtomic({ type: 'ADD_ITEM', payload })
     return { added: true, quantity: requestedQuantity }
-  }
-  function incrementItem(product_id, amount = 1, productData = null) {
+  }, [])
+
+  const incrementItem = useCallback((product_id, amount = 1, productData = null) => {
     const currentState = currentStateRef.current
     const item = currentState.items.find((row) => row.product_id === product_id)
     if (!item) return { updated: false, reason: 'missing-item' }
@@ -212,9 +215,11 @@ export function CartProvider({ children }) {
     }
     dispatchAtomic({ type: 'UPDATE_QUANTITY', payload: { product_id, quantity: String(nextQuantity) } })
     return { updated: true, quantity: nextQuantity }
-  }
-  function removeItem(product_id) { dispatchAtomic({ type: 'REMOVE_ITEM', payload: product_id }) }
-  function updateQuantity(product_id, quantity) {
+  }, [])
+
+  const removeItem = useCallback((product_id) => { dispatchAtomic({ type: 'REMOVE_ITEM', payload: product_id }) }, [])
+
+  const updateQuantity = useCallback((product_id, quantity) => {
     const currentState = currentStateRef.current
     const item = currentState.items.find((row) => row.product_id === product_id)
     const parsedQuantity = quantity === '' || quantity === '0.' ? null : Number(quantity)
@@ -226,46 +231,70 @@ export function CartProvider({ children }) {
     }
     dispatchAtomic({ type: 'UPDATE_QUANTITY', payload: { product_id, quantity } })
     return { updated: true }
-  }
-  function togglePredefinedDiscount(product_id, applied) { dispatchAtomic({ type: 'TOGGLE_PREDEFINED_DISCOUNT', payload: { product_id, applied } }) }
-  function toggleWholesale(product_id, is_wholesale) { dispatchAtomic({ type: 'TOGGLE_WHOLESALE', payload: { product_id, is_wholesale } }) }
-  function updateUnit(product_id, newUnit) { dispatchAtomic({ type: 'UPDATE_UNIT', payload: { product_id, newUnit } }) }
-  function updateDiscount(product_id, discount) { dispatchAtomic({ type: 'UPDATE_DISCOUNT', payload: { product_id, discount } }) }
-  function updateOurPrice(product_id, our_price) { dispatchAtomic({ type: 'UPDATE_OUR_PRICE', payload: { product_id, our_price } }) }
-  function setCustomer(customer) { dispatchAtomic({ type: 'SET_CUSTOMER', payload: customer }) }
-  function updateAdditionalCharge(additionalCharge) {
+  }, [])
+
+  const togglePredefinedDiscount = useCallback((product_id, applied) => { dispatchAtomic({ type: 'TOGGLE_PREDEFINED_DISCOUNT', payload: { product_id, applied } }) }, [])
+  const toggleWholesale = useCallback((product_id, is_wholesale) => { dispatchAtomic({ type: 'TOGGLE_WHOLESALE', payload: { product_id, is_wholesale } }) }, [])
+  const updateUnit = useCallback((product_id, newUnit) => { dispatchAtomic({ type: 'UPDATE_UNIT', payload: { product_id, newUnit } }) }, [])
+  const updateDiscount = useCallback((product_id, discount) => { dispatchAtomic({ type: 'UPDATE_DISCOUNT', payload: { product_id, discount } }) }, [])
+  const updateOurPrice = useCallback((product_id, our_price) => { dispatchAtomic({ type: 'UPDATE_OUR_PRICE', payload: { product_id, our_price } }) }, [])
+  const setCustomer = useCallback((customer) => { dispatchAtomic({ type: 'SET_CUSTOMER', payload: customer }) }, [])
+  const updateAdditionalCharge = useCallback((additionalCharge) => {
     dispatchAtomic({ type: 'UPDATE_ADDITIONAL_CHARGE', payload: additionalCharge })
-  }
-  function clearCart() { dispatchAtomic({ type: 'CLEAR_CART' }) }
+  }, [])
+  const clearCart = useCallback(() => { dispatchAtomic({ type: 'CLEAR_CART' }) }, [])
+
+  const contextValue = useMemo(() => ({
+    ...state,
+    getCartSnapshot,
+    usual_subtotal,
+    predefined_discounts,
+    subtotal,
+    tax,
+    total,
+    distinct_items,
+    total_quantity,
+    additional_charge: state.additional_charge,
+    calculated_additional_charge: calculatedAdditionalCharge,
+    addItem,
+    incrementItem,
+    removeItem,
+    updateQuantity,
+    togglePredefinedDiscount,
+    toggleWholesale,
+    updateUnit,
+    updateDiscount,
+    updateOurPrice,
+    setCustomer,
+    updateAdditionalCharge,
+    clearCart,
+  }), [
+    state,
+    getCartSnapshot,
+    usual_subtotal,
+    predefined_discounts,
+    subtotal,
+    tax,
+    total,
+    distinct_items,
+    total_quantity,
+    calculatedAdditionalCharge,
+    addItem,
+    incrementItem,
+    removeItem,
+    updateQuantity,
+    togglePredefinedDiscount,
+    toggleWholesale,
+    updateUnit,
+    updateDiscount,
+    updateOurPrice,
+    setCustomer,
+    updateAdditionalCharge,
+    clearCart,
+  ])
 
   return (
-    <CartContext.Provider
-      value={{
-        ...state,
-        getCartSnapshot: () => currentStateRef.current,
-        usual_subtotal,
-        predefined_discounts,
-        subtotal,
-        tax,
-        total,
-        distinct_items,
-        total_quantity,
-        additional_charge: state.additional_charge,
-        calculated_additional_charge: calculatedAdditionalCharge,
-        addItem,
-        incrementItem,
-        removeItem,
-        updateQuantity,
-        togglePredefinedDiscount,
-        toggleWholesale,
-        updateUnit,
-        updateDiscount,
-        updateOurPrice,
-        setCustomer,
-        updateAdditionalCharge,
-        clearCart,
-      }}
-    >
+    <CartContext.Provider value={contextValue}>
       {children}
     </CartContext.Provider>
   )

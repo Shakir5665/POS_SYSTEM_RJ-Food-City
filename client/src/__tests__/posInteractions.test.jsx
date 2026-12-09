@@ -1,0 +1,183 @@
+import { useState } from 'react'
+import { MemoryRouter } from 'react-router-dom'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { fireEvent, render, screen } from '@testing-library/react'
+import POSPage, { CartItem } from '../pages/POSPage'
+import { CartProvider } from '../context/CartContext'
+import { AuthContext, SettingsContext } from '../context/contexts'
+
+vi.mock('../services/products', () => {
+  const mockProducts = [
+    {
+      id: 'prod-1',
+      name: 'Fresh Milk 1L',
+      sku: 'MLK-001',
+      barcode: '111111',
+      price: 450,
+      our_price: 420,
+      usual_price: 450,
+      cost_price: 350,
+      quantity: 20,
+      low_stock_threshold: 5,
+      unit_category: 'VOLUME',
+      base_unit: 'L',
+      pricing_unit: 'L',
+      category_id: 'cat-1',
+      is_active: true,
+    },
+    {
+      id: 'prod-2',
+      name: 'Fresh Butter 200g',
+      sku: 'BTR-002',
+      barcode: '222222',
+      price: 600,
+      our_price: 600,
+      usual_price: 600,
+      cost_price: 500,
+      quantity: 12,
+      low_stock_threshold: 5,
+      unit_category: 'WEIGHT',
+      base_unit: 'kg',
+      pricing_unit: 'kg',
+      category_id: 'cat-1',
+      is_active: true,
+    },
+  ]
+  const mockResponse = {
+    data: {
+      data: mockProducts,
+      meta: { total: 2 },
+    },
+  }
+  return {
+    productsService: {
+      list: vi.fn().mockResolvedValue(mockResponse),
+      getAll: vi.fn().mockResolvedValue(mockResponse),
+      categories: vi.fn().mockResolvedValue({ data: { data: [] } }),
+      getCategories: vi.fn().mockResolvedValue({ data: { data: [] } }),
+      byBarcode: vi.fn(),
+    },
+  }
+})
+
+vi.mock('../services/customers', () => ({
+  customersService: {
+    getAll: vi.fn().mockResolvedValue({ data: { data: [] } }),
+    list: vi.fn().mockResolvedValue({ data: { data: [] } }),
+  },
+}))
+
+vi.mock('../services/sales', () => ({
+  salesService: {
+    create: vi.fn(),
+  },
+}))
+
+const mockSettings = {
+  currency_symbol: 'LKR',
+  tax_rate: 0,
+  store_name: 'Raja Food City',
+}
+
+const mockAuth = {
+  user: { id: 'u1', name: 'Cashier', role: 'CASHIER' },
+  logout: vi.fn(),
+}
+
+function CartItemHarness() {
+  const [qty, setQty] = useState('1')
+  const item = {
+    product_id: 'prod-w1',
+    name: 'Basmati Rice',
+    price: 300,
+    usual_price: 300,
+    our_price: 300,
+    cost_price: 240,
+    unit_category: 'WEIGHT',
+    unit: 'kg',
+    base_unit: 'kg',
+    pricing_unit: 'kg',
+    quantity: qty,
+    quantity_available: 50,
+  }
+  return (
+    <SettingsContext.Provider value={mockSettings}>
+      <CartItem
+        item={item}
+        index={0}
+        allCartItems={[item]}
+        onUpdate={(_, nextQty) => setQty(nextQty)}
+        onRemove={() => {}}
+      />
+    </SettingsContext.Provider>
+  )
+}
+
+function renderPOSPage() {
+  return render(
+    <MemoryRouter>
+      <AuthContext.Provider value={mockAuth}>
+        <SettingsContext.Provider value={mockSettings}>
+          <CartProvider>
+            <POSPage />
+          </CartProvider>
+        </SettingsContext.Provider>
+      </AuthContext.Provider>
+    </MemoryRouter>
+  )
+}
+
+describe('POSPage & CartItem interactions', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it('places the cursor immediately after "." when "." is entered in the cart quantity box', () => {
+    render(<CartItemHarness />)
+    const qtyInput = screen.getByTestId('cart-qty-prod-w1')
+    qtyInput.focus()
+    expect(document.activeElement).toBe(qtyInput)
+
+    fireEvent.change(qtyInput, { target: { value: '.' } })
+
+    expect(qtyInput.value).toBe('0.')
+    expect(qtyInput.selectionStart).toBe(2)
+    expect(qtyInput.selectionEnd).toBe(2)
+  })
+
+  it('allows left and right arrow keys in the search bar when text is present and renders dark selected suggestion', async () => {
+    renderPOSPage()
+    const searchInput = await screen.findByPlaceholderText(/Search by SKU, name, or scan barcode/i)
+    await screen.findByTestId('product-card-prod-1')
+
+    fireEvent.focus(searchInput)
+    fireEvent.change(searchInput, { target: { value: 'Fresh' } })
+
+    const firstSuggestion = await screen.findByTestId('search-dropdown-item-prod-2')
+    const secondSuggestion = await screen.findByTestId('search-dropdown-item-prod-1')
+
+    // First suggestion is selected with dark theme classes
+    expect(firstSuggestion.className).toContain('from-slate-950')
+    expect(firstSuggestion.className).toContain('via-blue-950')
+    expect(firstSuggestion.className).toContain('to-indigo-950')
+    expect(firstSuggestion.className).toContain('text-white')
+    expect(secondSuggestion.className).not.toContain('from-slate-950')
+
+    // ArrowRight / ArrowLeft should NOT be prevented when search bar has text,
+    // and should NOT change dropdownSelectedIndex away from the first item
+    const rightEvent = new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true })
+    searchInput.dispatchEvent(rightEvent)
+    expect(rightEvent.defaultPrevented).toBe(false)
+    expect(firstSuggestion.className).toContain('from-slate-950')
+
+    const leftEvent = new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true, cancelable: true })
+    searchInput.dispatchEvent(leftEvent)
+    expect(leftEvent.defaultPrevented).toBe(false)
+    expect(firstSuggestion.className).toContain('from-slate-950')
+
+    // ArrowDown still moves selection to the second suggestion with dark styling
+    fireEvent.keyDown(searchInput, { key: 'ArrowDown' })
+    expect(secondSuggestion.className).toContain('from-slate-950')
+    expect(firstSuggestion.className).not.toContain('from-slate-950')
+  })
+})

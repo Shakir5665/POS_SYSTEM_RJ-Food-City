@@ -2,7 +2,7 @@ import { SEARCH_DELAY_MS } from '../hooks/useSearchTerm'
 import { useProductSearch } from '../hooks/useProductSearch'
 import { skuMatchRank } from '../utils/productSearch'
 import { staffMessage } from '../utils/staffMessage'
-import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
+import { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, memo } from 'react'
 import { useNavigate } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import { useCart } from '../hooks/useCart'
@@ -766,7 +766,7 @@ function scrollCartItemToTop(input) {
   container.scrollTo({ top: Math.max(0, rowTop - 8), behavior: 'smooth' })
 }
 
-export function CartItem({
+export const CartItem = memo(function CartItem({
   item,
   index = 0,
   allCartItems = [],
@@ -784,6 +784,7 @@ export function CartItem({
 }) {
   const qtyInputRef = useRef(null)
   const ourPriceInputRef = useRef(null)
+  const pendingDotCursorRef = useRef(false)
   const [stockError, setStockError] = useState('')
   const [isEditingOurPrice, setIsEditingOurPrice] = useState(false)
   const [ourPriceDraft, setOurPriceDraft] = useState(() =>
@@ -827,6 +828,15 @@ export function CartItem({
       qtyInputRef.current?.select()
     }
   }, [focusSignal])
+
+  useLayoutEffect(() => {
+    if (!pendingDotCursorRef.current) return
+    pendingDotCursorRef.current = false
+    const input = qtyInputRef.current
+    if (input && document.activeElement === input && input.value === '0.') {
+      input.setSelectionRange(2, 2)
+    }
+  })
 
   function handleDecrement() {
     setStockError('')
@@ -892,6 +902,7 @@ export function CartItem({
     }
 
     if (val === '.') {
+      pendingDotCursorRef.current = true
       onUpdate(item.product_id, '0.')
       return
     }
@@ -1326,7 +1337,99 @@ export function CartItem({
       )}
     </div>
   )
-}
+})
+
+const ProductCard = memo(function ProductCard({
+  product,
+  isSelected,
+  unifiedProductImageUrl,
+  onAddProduct,
+}) {
+  const isOut = Number(product.quantity) <= 0
+  return (
+    <button
+      id={`product-card-${product.id}`}
+      data-testid={`product-card-${product.id}`}
+      onClick={() => onAddProduct(product)}
+      disabled={isOut}
+      className={`pos-product-card group relative bg-gradient-to-br from-white/95 via-white/84 to-blue-50/55 backdrop-blur-md rounded-2xl p-3.5 text-left shadow-glass-sm border transition-all duration-200 hover:shadow-glass hover:-translate-y-0.5 active:translate-y-0 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:translate-y-0 ${
+        isSelected
+          ? 'border-primary-500 ring-2 ring-primary-500/30 ring-offset-2 ring-offset-slate-50'
+          : isOut
+          ? 'border-slate-200/60'
+          : 'border-white/90 hover:border-primary-200/80'
+      }`}
+    >
+      <div className="pos-product-image relative w-full h-24 sm:h-28 overflow-hidden rounded-xl mb-3 border border-white shadow-inner">
+        {unifiedProductImageUrl || product.image_url ? (
+          <img src={unifiedProductImageUrl || product.image_url} alt={unifiedProductImageUrl ? '' : product.name} className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]" />
+        ) : (
+          <div className="w-full h-full bg-gradient-to-br from-blue-50 via-slate-50 to-indigo-100/80 flex items-center justify-center">
+            <div className="w-12 h-12 rounded-2xl border border-white/90 bg-white/70 shadow-sm flex items-center justify-center">
+              <svg className="w-7 h-7 text-blue-300" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.25}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
+              </svg>
+            </div>
+          </div>
+        )}
+      </div>
+      <div className="min-h-[38px]">
+        <p className="text-[13px] leading-4 font-bold tracking-tight text-slate-900 line-clamp-2">{product.name}</p>
+        <p className="mt-1 text-[10px] font-mono font-medium tracking-wide text-slate-400 truncate">{product.sku}</p>
+      </div>
+      <p className="mt-2 min-h-[15px] text-[10px] leading-4 text-slate-500 font-medium truncate">
+        cost price: {product.cost_price != null && product.cost_price !== '' ? formatCurrency(product.cost_price) : '—'}
+      </p>
+      <div className="mt-2.5 pt-2 border-t border-blue-100/70">
+        <div className="flex min-h-4 items-center gap-1.5">
+          {Number(product.usual_price) > Number(product.our_price || product.price) && (
+            <span className="text-[10px] text-slate-400 line-through font-medium">
+              {formatCurrency(product.usual_price)}
+            </span>
+          )}
+        </div>
+        <span className="mt-0.5 text-[15px] leading-5 font-extrabold text-blue-700 block tracking-tight truncate">
+            {formatCurrency(product.our_price || product.price)}
+            {product.pricing_unit && product.pricing_unit !== 'pcs' ? ` / ${product.pricing_unit}` : ''}
+        </span>
+
+        {/* Existing Quantity below the price */}
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/90 bg-white/55 px-2 py-1.5 text-xs shadow-[inset_0_1px_0_rgba(255,255,255,0.9)]">
+          <div className="flex items-center gap-1 text-slate-500">
+            <span className="font-normal text-slate-400 text-3xs">Qty:</span>
+            <span className={`font-bold text-xs ${isOut ? 'text-danger-600' : Number(product.quantity) <= Number(product.low_stock_threshold) ? 'text-amber-600' : 'text-slate-800'}`}>
+              {formatQuantityWithUnit(product.quantity, product.base_unit)}
+            </span>
+          </div>
+          <Badge variant={isOut ? 'danger' : Number(product.quantity) <= Number(product.low_stock_threshold) ? 'warning' : 'success'}>
+            {isOut ? 'Out' : Number(product.quantity) <= Number(product.low_stock_threshold) ? 'Low' : 'In Stock'}
+          </Badge>
+        </div>
+      </div>
+    </button>
+  )
+})
+
+const POSProductGrid = memo(function POSProductGrid({
+  products,
+  selectedProductIndex,
+  unifiedProductImageUrl,
+  onAddProduct,
+}) {
+  return (
+    <div className="pos-product-grid grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+      {products.map((product, idx) => (
+        <ProductCard
+          key={product.id}
+          product={product}
+          isSelected={selectedProductIndex === idx}
+          unifiedProductImageUrl={unifiedProductImageUrl}
+          onAddProduct={onAddProduct}
+        />
+      ))}
+    </div>
+  )
+})
 
 // ─── Main POSPage ──────────────────────────────────────────────────────────────
 export default function POSPage() {
@@ -1633,7 +1736,10 @@ export default function POSPage() {
     isKnownBarcode,
   })
 
-  function handleAddProduct(product, { focusQuantity = true } = {}) {
+  const itemsRef = useRef(items)
+  itemsRef.current = items
+
+  const handleAddProduct = useCallback((product, { focusQuantity = true } = {}) => {
     if (!product) return false
     const result = addItem(product, 1)
     if (!result.added) {
@@ -1656,9 +1762,9 @@ export default function POSPage() {
     playSuccessBell()
     toast.success(`${product.name} added to cart`, { duration: 1500 })
     return true
-  }
+  }, [addItem, playSuccessBell])
 
-  function handleCartIncrement(productId, amount = 1) {
+  const handleCartIncrement = useCallback((productId, amount = 1) => {
     const result = incrementItem(productId, amount, productIdIndexRef.current.get(productId))
     if (!result.updated) {
       if (result.reason === 'stock') {
@@ -1668,23 +1774,23 @@ export default function POSPage() {
     }
     playSuccessBell()
     return true
-  }
+  }, [incrementItem, playSuccessBell])
 
-  function handleCartQuantityUpdate(productId, quantity) {
+  const handleCartQuantityUpdate = useCallback((productId, quantity) => {
     const result = updateQuantity(productId, quantity)
     if (!result.updated && result.reason === 'stock') {
       toast.error(`That quantity exceeds the available stock of ${result.available} ${result.unit || 'units'}.`)
     }
     return result
-  }
+  }, [updateQuantity])
 
-  function handleCartRemove(productId) {
+  const handleCartRemove = useCallback((productId) => {
     if (lastAddedProductIdRef.current === productId) {
-      lastAddedProductIdRef.current = [...items].reverse().find((item) => item.product_id !== productId)?.product_id || null
+      lastAddedProductIdRef.current = [...itemsRef.current].reverse().find((item) => item.product_id !== productId)?.product_id || null
     }
-    if (lastAddedId === productId) setLastAddedId(null)
+    setLastAddedId((current) => (current === productId ? null : current))
     removeItem(productId)
-  }
+  }, [removeItem])
 
   function openClearConfirm() {
     scannerPausedRef.current = true
@@ -2140,16 +2246,11 @@ export default function POSPage() {
               }
 
               if (e.key === 'ArrowRight') {
+                if (e.currentTarget.value.length > 0) {
+                  return
+                }
                 e.preventDefault()
-                if (hasDropdown) {
-                  const nextIdx = Math.min(searchDropdownResults.length - 1, dropdownSelectedIndex + 1)
-                  setDropdownSelectedIndex(nextIdx)
-                  const target = searchDropdownResults[nextIdx]
-                  if (target) {
-                    const gridIdx = products.findIndex((p) => p.id === target.id)
-                    if (gridIdx >= 0) setSelectedProductIndex(gridIdx)
-                  }
-                } else if (products.length > 0) {
+                if (products.length > 0) {
                   setActiveZone('PRODUCTS')
                   setSelectedProductIndex((i) => Math.min(products.length - 1, i + 1))
                 }
@@ -2157,16 +2258,11 @@ export default function POSPage() {
               }
 
               if (e.key === 'ArrowLeft') {
+                if (e.currentTarget.value.length > 0) {
+                  return
+                }
                 e.preventDefault()
-                if (hasDropdown) {
-                  const prevIdx = Math.max(0, dropdownSelectedIndex - 1)
-                  setDropdownSelectedIndex(prevIdx)
-                  const target = searchDropdownResults[prevIdx]
-                  if (target) {
-                    const gridIdx = products.findIndex((p) => p.id === target.id)
-                    if (gridIdx >= 0) setSelectedProductIndex(gridIdx)
-                  }
-                } else if (products.length > 0) {
+                if (products.length > 0) {
                   setActiveZone('PRODUCTS')
                   setSelectedProductIndex((i) => Math.max(0, i - 1))
                 }
@@ -2268,7 +2364,7 @@ export default function POSPage() {
                     }}
                     className={`pos-search-suggestion relative flex items-center gap-3 rounded-xl border px-3 py-2.5 cursor-pointer transition-all duration-150 select-none ${
                       isSelected
-                        ? 'border-blue-200 bg-blue-50 text-primary-950 shadow-sm ring-1 ring-blue-100'
+                        ? 'border-blue-700/80 bg-gradient-to-r from-slate-950 via-blue-950 to-indigo-950 text-white shadow-[0_10px_24px_-12px_rgba(15,23,42,0.75)] ring-1 ring-blue-400/35'
                         : 'border-transparent text-slate-800 hover:border-slate-200 hover:bg-slate-50'
                     }`}
                   >
@@ -2278,10 +2374,16 @@ export default function POSPage() {
                         <img
                           src={unifiedProductImageUrl || product.image_url}
                           alt=""
-                          className="h-11 w-11 flex-shrink-0 rounded-xl border border-slate-200 object-cover shadow-sm"
+                          className={`h-11 w-11 flex-shrink-0 rounded-xl border object-cover shadow-sm ${
+                            isSelected ? 'border-white/20' : 'border-slate-200'
+                          }`}
                         />
                       ) : (
-                        <div className="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-xl border border-blue-100 bg-blue-50 text-blue-500 shadow-sm">
+                        <div className={`flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-xl border shadow-sm ${
+                          isSelected
+                            ? 'border-white/15 bg-white/10 text-blue-200'
+                            : 'border-blue-100 bg-blue-50 text-blue-500'
+                        }`}>
                           <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
                             <path strokeLinecap="round" strokeLinejoin="round" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
                           </svg>
@@ -2290,22 +2392,26 @@ export default function POSPage() {
                       <div className="min-w-0 flex-1">
                         <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
                           <div className="flex min-w-0 items-center gap-2">
-                            <span className="truncate text-[13px] font-bold leading-5 text-slate-900">
+                            <span className={`truncate text-[13px] font-bold leading-5 ${isSelected ? 'text-white' : 'text-slate-900'}`}>
                               {product.name}
                             </span>
                             {product.unit_category && (
-                              <span className="flex-shrink-0 rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-[0.12em] text-slate-500 shadow-[0_1px_3px_rgba(15,23,42,0.05)]">
+                              <span className={`flex-shrink-0 rounded-full border px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-[0.12em] ${
+                                isSelected
+                                  ? 'border-white/20 bg-white/15 text-blue-100'
+                                  : 'border-slate-200 bg-white text-slate-500 shadow-[0_1px_3px_rgba(15,23,42,0.05)]'
+                              }`}>
                                 {product.base_unit || product.unit_category}
                               </span>
                             )}
                           </div>
-                          <span className="text-sm font-extrabold tracking-tight text-blue-700">
+                          <span className={`text-sm font-extrabold tracking-tight ${isSelected ? 'text-sky-300' : 'text-blue-700'}`}>
                             {formatCurrency(currentPrice)}
                           </span>
                         </div>
-                        <div className="mt-0.5 flex min-w-0 items-center gap-2 truncate text-[10px] font-medium text-slate-400">
+                        <div className={`mt-0.5 flex min-w-0 items-center gap-2 truncate text-[10px] font-medium ${isSelected ? 'text-slate-300' : 'text-slate-400'}`}>
                           <span className="truncate font-mono tracking-wide">({product.sku || 'Product'})</span>
-                          {product.barcode && <span className="truncate border-l border-slate-200 pl-2">Barcode: {product.barcode}</span>}
+                          {product.barcode && <span className={`truncate border-l pl-2 ${isSelected ? 'border-white/20' : 'border-slate-200'}`}>Barcode: {product.barcode}</span>}
                         </div>
                       </div>
                     </div>
@@ -2314,15 +2420,23 @@ export default function POSPage() {
                     <div className="flex flex-shrink-0 items-center gap-3 sm:gap-24">
                       <div className="flex min-w-0 justify-start sm:w-[104px] sm:flex-shrink-0">
                         {isOut ? (
-                          <span className="inline-flex h-7 items-center justify-start whitespace-nowrap rounded-lg border border-rose-300/85 bg-rose-100/80 px-2.5 text-left text-[11px] font-bold leading-none text-rose-900 shadow-[inset_0_1px_0_rgba(255,255,255,0.75)] sm:w-full">
+                          <span className={`inline-flex h-7 items-center justify-start whitespace-nowrap rounded-lg border px-2.5 text-left text-[11px] font-bold leading-none sm:w-full ${
+                            isSelected
+                              ? 'border-rose-400/50 bg-rose-500/25 text-rose-200'
+                              : 'border-rose-300/85 bg-rose-100/80 text-rose-900 shadow-[inset_0_1px_0_rgba(255,255,255,0.75)]'
+                          }`}>
                             Out of Stock
                           </span>
                         ) : (
                           <span
-                            className={`inline-flex h-7 items-center justify-start whitespace-nowrap rounded-lg border px-2.5 text-left text-[12px] font-bold leading-none tabular-nums shadow-[inset_0_1px_0_rgba(255,255,255,0.8)] sm:w-full ${
-                              lowStock
-                                ? 'border-amber-300/90 bg-amber-100/80 text-amber-900'
-                                : 'border-blue-200/90 bg-blue-100/80 text-blue-950'
+                            className={`inline-flex h-7 items-center justify-start whitespace-nowrap rounded-lg border px-2.5 text-left text-[12px] font-bold leading-none tabular-nums sm:w-full ${
+                              isSelected
+                                ? lowStock
+                                  ? 'border-amber-400/50 bg-amber-500/20 text-amber-200'
+                                  : 'border-blue-400/40 bg-blue-500/20 text-blue-100'
+                                : lowStock
+                                  ? 'border-amber-300/90 bg-amber-100/80 text-amber-900 shadow-[inset_0_1px_0_rgba(255,255,255,0.8)]'
+                                  : 'border-blue-200/90 bg-blue-100/80 text-blue-950 shadow-[inset_0_1px_0_rgba(255,255,255,0.8)]'
                             }`}
                           >
                             {formatQuantityWithUnit(product.quantity, product.base_unit)}
@@ -2332,16 +2446,16 @@ export default function POSPage() {
                       <div className="flex min-w-0 justify-end sm:min-w-[148px] sm:flex-shrink-0">
                         {product.cost_price != null && product.cost_price !== '' && (
                           <div
-                            className={`inline-flex h-7 items-center justify-between gap-2 whitespace-nowrap rounded-lg border px-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.85)] sm:w-full ${
+                            className={`inline-flex h-7 items-center justify-between gap-2 whitespace-nowrap rounded-lg border px-2.5 sm:w-full ${
                               isSelected
-                                ? 'border-blue-300/80 bg-white'
-                                : 'border-slate-300/80 bg-slate-50/90'
+                                ? 'border-white/20 bg-white/10'
+                                : 'border-slate-300/80 bg-slate-50/90 shadow-[inset_0_1px_0_rgba(255,255,255,0.85)]'
                             }`}
                           >
-                            <span className="text-[12px] font-bold uppercase leading-none tracking-wider text-blue-900">
+                            <span className={`text-[12px] font-bold uppercase leading-none tracking-wider ${isSelected ? 'text-blue-200' : 'text-blue-900'}`}>
                               Cost
                             </span>
-                            <span className="font-mono text-[15px] font-extrabold leading-none tabular-nums text-blue-950">
+                            <span className={`font-mono text-[15px] font-extrabold leading-none tabular-nums ${isSelected ? 'text-white' : 'text-blue-950'}`}>
                               {formatAmount(product.cost_price)}
                             </span>
                           </div>
@@ -2409,75 +2523,12 @@ export default function POSPage() {
           )}
 
           {!isLoadingProducts && products.length > 0 && (
-            <div className="pos-product-grid grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
-              {products.map((product, idx) => {
-                const isSelected = selectedProductIndex === idx
-                const isOut = Number(product.quantity) <= 0
-                return (
-                  <button
-                    key={product.id}
-                    id={`product-card-${product.id}`}
-                    data-testid={`product-card-${product.id}`}
-                    onClick={() => handleAddProduct(product)}
-                    disabled={isOut}
-                    className={`pos-product-card group relative bg-gradient-to-br from-white/95 via-white/84 to-blue-50/55 backdrop-blur-md rounded-2xl p-3.5 text-left shadow-glass-sm border transition-all duration-200 hover:shadow-glass hover:-translate-y-0.5 active:translate-y-0 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:translate-y-0 ${
-                      isSelected
-                        ? 'border-primary-500 ring-2 ring-primary-500/30 ring-offset-2 ring-offset-slate-50'
-                        : isOut
-                        ? 'border-slate-200/60'
-                        : 'border-white/90 hover:border-primary-200/80'
-                    }`}
-                  >
-                    <div className="pos-product-image relative w-full h-24 sm:h-28 overflow-hidden rounded-xl mb-3 border border-white shadow-inner">
-                      {unifiedProductImageUrl || product.image_url ? (
-                        <img src={unifiedProductImageUrl || product.image_url} alt={unifiedProductImageUrl ? '' : product.name} className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]" />
-                      ) : (
-                        <div className="w-full h-full bg-gradient-to-br from-blue-50 via-slate-50 to-indigo-100/80 flex items-center justify-center">
-                          <div className="w-12 h-12 rounded-2xl border border-white/90 bg-white/70 shadow-sm flex items-center justify-center">
-                            <svg className="w-7 h-7 text-blue-300" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.25}>
-                              <path strokeLinecap="round" strokeLinejoin="round" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
-                            </svg>
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                    <div className="min-h-[38px]">
-                      <p className="text-[13px] leading-4 font-bold tracking-tight text-slate-900 line-clamp-2">{product.name}</p>
-                      <p className="mt-1 text-[10px] font-mono font-medium tracking-wide text-slate-400 truncate">{product.sku}</p>
-                    </div>
-                    <p className="mt-2 min-h-[15px] text-[10px] leading-4 text-slate-500 font-medium truncate">
-                      cost price: {product.cost_price != null && product.cost_price !== '' ? formatCurrency(product.cost_price) : '—'}
-                    </p>
-                    <div className="mt-2.5 pt-2 border-t border-blue-100/70">
-                      <div className="flex min-h-4 items-center gap-1.5">
-                        {Number(product.usual_price) > Number(product.our_price || product.price) && (
-                          <span className="text-[10px] text-slate-400 line-through font-medium">
-                            {formatCurrency(product.usual_price)}
-                          </span>
-                        )}
-                      </div>
-                      <span className="mt-0.5 text-[15px] leading-5 font-extrabold text-blue-700 block tracking-tight truncate">
-                          {formatCurrency(product.our_price || product.price)}
-                          {product.pricing_unit && product.pricing_unit !== 'pcs' ? ` / ${product.pricing_unit}` : ''}
-                      </span>
-
-                      {/* Existing Quantity below the price */}
-                      <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/90 bg-white/55 px-2 py-1.5 text-xs shadow-[inset_0_1px_0_rgba(255,255,255,0.9)]">
-                        <div className="flex items-center gap-1 text-slate-500">
-                          <span className="font-normal text-slate-400 text-3xs">Qty:</span>
-                          <span className={`font-bold text-xs ${isOut ? 'text-danger-600' : Number(product.quantity) <= Number(product.low_stock_threshold) ? 'text-amber-600' : 'text-slate-800'}`}>
-                            {formatQuantityWithUnit(product.quantity, product.base_unit)}
-                          </span>
-                        </div>
-                        <Badge variant={isOut ? 'danger' : Number(product.quantity) <= Number(product.low_stock_threshold) ? 'warning' : 'success'}>
-                          {isOut ? 'Out' : Number(product.quantity) <= Number(product.low_stock_threshold) ? 'Low' : 'In Stock'}
-                        </Badge>
-                      </div>
-                    </div>
-                  </button>
-                )
-              })}
-            </div>
+            <POSProductGrid
+              products={products}
+              selectedProductIndex={selectedProductIndex}
+              unifiedProductImageUrl={unifiedProductImageUrl}
+              onAddProduct={handleAddProduct}
+            />
           )}
         </div>
       </div>
@@ -2550,7 +2601,6 @@ export default function POSPage() {
                   key={item.product_id}
                   item={item}
                   index={idx}
-                  itemCount={items.length}
                   allCartItems={items}
                   productData={productIdIndexRef.current.get(item.product_id)}
                   isSelected={activeZone === 'CART' && selectedCartIndex === idx}
@@ -2563,7 +2613,7 @@ export default function POSPage() {
                   onToggleWholesale={toggleWholesale}
                   onDiscountChange={updateDiscount}
                   onOurPriceChange={updateOurPrice}
-                  onUnitChange={(pid, unit) => updateUnit(pid, unit)}
+                  onUnitChange={updateUnit}
                 />
               ))}
               <div ref={cartEndRef} />
