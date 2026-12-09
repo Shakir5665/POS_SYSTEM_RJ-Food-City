@@ -12,7 +12,7 @@ function NavItem({ to, icon, label, end = false, badge = null, onClick = null, i
       end={end}
       onClick={onClick}
       className={({ isActive }) =>
-        `group relative flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold tracking-wide transition-all duration-200 ${
+        `group relative flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-bold tracking-wide transition-all duration-200 ${
           isActive
             ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-primary-glow font-bold'
             : 'text-slate-700 hover:text-slate-950 hover:bg-white/90 hover:shadow-2xs active:scale-[0.99]'
@@ -59,7 +59,7 @@ function SubNavItem({ to, label, onClick = null }) {
       to={to}
       onClick={onClick}
       className={({ isActive }) =>
-        `group relative flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold transition-all duration-150 ${
+        `group relative flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-bold transition-all duration-150 ${
           isActive
             ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white font-bold shadow-2xs shadow-blue-500/25'
             : 'text-slate-600 hover:text-slate-900 hover:bg-white/90 hover:shadow-2xs'
@@ -103,7 +103,7 @@ function ExpandableNavGroup({ icon, label, children, activePaths = [], iconColor
       <button
         type="button"
         onClick={() => setUserToggled(!isOpen)}
-        className={`w-full group flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all duration-200 select-none ${
+        className={`w-full group flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-bold transition-all duration-200 select-none ${
           isAnyChildActive
             ? 'text-blue-700 bg-blue-50/90 font-bold border border-blue-200/70 shadow-2xs'
             : 'text-slate-700 hover:text-slate-950 hover:bg-white/90 hover:shadow-2xs'
