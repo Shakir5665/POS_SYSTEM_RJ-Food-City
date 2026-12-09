@@ -30,7 +30,7 @@ function CostPrice({ value }) {
   if (value == null || value === '') return null
 
   return (
-    <span className="shrink-0 whitespace-nowrap text-[12px] font-bold leading-4 text-blue-400">
+    <span className="shrink-0 whitespace-nowrap text-[12px] font-bold leading-4 text-blue-200">
       Cost: {formatAmount(value)}
     </span>
   )
@@ -1054,7 +1054,7 @@ export const CartItem = memo(function CartItem({
             <p className="min-w-0 truncate text-sm font-extrabold tracking-tight text-white">{item.name}</p>
             <div className="mt-0.5 flex min-w-0 items-baseline justify-between gap-2">
               <CostPrice value={item.cost_price} />
-              <span className="shrink-0 whitespace-nowrap text-[12px] font-bold leading-4 text-orange-500">
+              <span className="shrink-0 whitespace-nowrap text-[12px] font-bold leading-4 text-orange-200">
                 සා.මිල: {formatAmount(item.usual_price != null ? item.usual_price : item.price)}
                 {item.pricing_unit && item.pricing_unit !== 'pcs' ? ` / ${item.pricing_unit}` : ''}
               </span>
@@ -1248,7 +1248,7 @@ export const CartItem = memo(function CartItem({
 
           {/* Our Price editing box directly next to the product count box */}
           <div className="flex items-center gap-1 rounded-xl border border-white/15 bg-[#18212c] px-2 py-1 shadow-[inset_0_1px_0_rgba(255,255,255,0.05)] focus-within:border-blue-400 focus-within:ring-2 focus-within:ring-blue-500/25">
-            <span className="text-xs font-bold text-blue-400">@</span>
+            <span className="text-xs font-bold text-blue-200">@</span>
             <input
               ref={ourPriceInputRef}
               data-testid={`cart-our-price-${item.product_id}`}
@@ -1310,7 +1310,7 @@ export const CartItem = memo(function CartItem({
                   qtyInputRef.current?.select?.()
                 }
               }}
-              className="w-16 bg-transparent text-right text-xs font-extrabold text-blue-400 focus:outline-none"
+              className="w-16 bg-transparent text-right text-xs font-extrabold text-blue-200 focus:outline-none"
             />
             <span className="text-xs font-semibold text-slate-400">/{item.pricing_unit || 'pcs'}</span>
           </div>
