@@ -766,16 +766,16 @@ export default function DashboardPage() {
         {/* Page header */}
         <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
           <div className="min-w-0">
-            <h1 className="bg-gradient-to-r from-violet-950 via-indigo-700 to-blue-600 bg-clip-text text-3xl font-extrabold leading-[0.96] tracking-[-0.065em] text-transparent sm:text-5xl lg:text-6xl">
+            <h1 className="bg-gradient-to-r from-violet-950 via-indigo-700 to-blue-600 bg-clip-text text-2xl font-extrabold leading-[0.96] tracking-[-0.065em] text-transparent sm:text-3xl lg:text-4xl">
               Dashboard
             </h1>
             <div className="mt-2 inline-flex max-w-full items-center gap-2 rounded-full border border-white/90 bg-white/75 py-1 pl-1 pr-3 shadow-[0_8px_28px_-12px_rgba(37,99,235,0.32),0_2px_8px_-3px_rgba(15,23,42,0.1)] backdrop-blur-md sm:pr-4">
-              <span className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-sky-100 to-blue-200 text-blue-700 shadow-[0_4px_12px_-5px_rgba(37,99,235,0.5)] sm:h-10 sm:w-10">
-                <svg className="h-5 w-5 sm:h-6 sm:w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden="true">
+              <span className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-sky-100 to-blue-200 text-blue-700 shadow-[0_4px_12px_-5px_rgba(37,99,235,0.5)] sm:h-8 sm:w-8">
+                <svg className="h-4 w-4 sm:h-5 sm:w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden="true">
                   <path strokeLinecap="round" strokeLinejoin="round" d="M8 2v4m8-4v4M3 10h18M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Zm3 10h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01" />
                 </svg>
               </span>
-              <p className="truncate text-xs font-semibold leading-tight text-slate-600 sm:text-sm lg:text-lg">
+              <p className="truncate text-[11px] font-semibold leading-tight text-slate-600 sm:text-xs lg:text-sm">
                 {new Date().toLocaleDateString('en-GH', {
                   timeZone: 'Asia/Colombo',
                   weekday: 'long',
