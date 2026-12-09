@@ -1130,7 +1130,7 @@ export const CartItem = memo(function CartItem({
               <div className="flex flex-shrink-0 items-center gap-2">
                 {isHighlighted && (
                   <span
-                    className="flex h-[18px] w-[18px] items-center justify-center rounded-full bg-[#18bfff] text-white shadow-sm"
+                    className="flex h-[18px] w-[18px] items-center justify-center rounded-full bg-[#22c55e] text-white shadow-sm"
                     aria-hidden="true"
                   >
                     <svg className="h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={3}>
