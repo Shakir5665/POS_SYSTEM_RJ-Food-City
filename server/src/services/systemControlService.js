@@ -28,13 +28,15 @@ async function getStatus() {
   }
 }
 
-async function assertAccessEnabled(user) {
+async function assertAccessEnabled(user, preloadedState) {
   if (user?.role === 'SUPERADMIN') return
 
-  const state = await prisma.systemControl.findUnique({
-    where: { id: GLOBAL_CONTROL_ID },
-    select: { access_enabled: true, access_block_message: true },
-  })
+  const state = preloadedState === undefined
+    ? await prisma.systemControl.findUnique({
+        where: { id: GLOBAL_CONTROL_ID },
+        select: { access_enabled: true, access_block_message: true },
+      })
+    : preloadedState
 
   if (!state) throw new NotFoundError('System control settings are not initialized')
   if (!state.access_enabled) throw new SystemAccessPausedError(state.access_block_message)

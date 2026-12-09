@@ -235,8 +235,13 @@ export default function MigrationPage() {
 
       // Step 2: Confirm & Execute Job
       const confirmRes = await migrationService.confirmJob(jobId)
-      setActiveJob(confirmRes.data?.data)
-      toast.success('Import job started. Processing batches...')
+      const confirmedJob = confirmRes.data?.data
+      setActiveJob(confirmedJob)
+      if (confirmedJob?.status === 'QUEUED') {
+        toast.success('Import queued. It will start when the current import finishes.')
+      } else {
+        toast.success('Import job started. Processing batches...')
+      }
 
       // Step 3: Start polling progress
       const interval = setInterval(async () => {
@@ -272,7 +277,9 @@ export default function MigrationPage() {
     if (!activeJob) return
     try {
       await migrationService.cancelJob(activeJob.jobId)
-      toast('Cancellation requested. Halting at next batch...')
+      toast(activeJob.status === 'QUEUED'
+        ? 'Queued import cancelled.'
+        : 'Cancellation requested. Halting at next batch...')
     } catch (err) {
       toast.error(staffMessage(err, 'Could not cancel job'))
     }
@@ -941,11 +948,14 @@ export default function MigrationPage() {
                 <div className="flex max-sm:flex-wrap max-sm:gap-y-2 items-center justify-between">
                   <div className="flex items-center gap-2">
                     <span className="text-xl">
-                      {activeJob.status === 'RUNNING' ? '🔄' : activeJob.status === 'COMPLETED' ? '✅' : '⚠️'}
+                      {activeJob.status === 'QUEUED' ? '⏳' : activeJob.status === 'RUNNING' ? '🔄' : activeJob.status === 'COMPLETED' ? '✅' : '⚠️'}
                     </span>
                     <div>
                       <h3 className="text-base font-bold text-gray-900">Section G — Import Job Progress</h3>
                       <p className="text-xs text-gray-500">Job ID: {activeJob.jobId}</p>
+                      {activeJob.status === 'QUEUED' && (
+                        <p className="text-xs text-amber-700">Waiting for the active import to finish.</p>
+                      )}
                     </div>
                   </div>
                   <div className="flex items-center gap-2">
@@ -953,14 +963,14 @@ export default function MigrationPage() {
                       variant={
                         activeJob.status === 'COMPLETED'
                           ? 'success'
-                          : activeJob.status === 'RUNNING'
+                          : activeJob.status === 'RUNNING' || activeJob.status === 'QUEUED'
                           ? 'warning'
                           : 'danger'
                       }
                     >
                       {activeJob.status}
                     </Badge>
-                    {activeJob.status === 'RUNNING' && (
+                    {(activeJob.status === 'RUNNING' || activeJob.status === 'QUEUED') && (
                       <Button variant="danger" size="sm" onClick={handleCancelActiveJob}>
                         Cancel
                       </Button>
@@ -1062,7 +1072,7 @@ export default function MigrationPage() {
                               className={`px-2 py-0.5 rounded text-3xs font-bold ${
                                 j.status === 'COMPLETED'
                                   ? 'bg-emerald-100 text-emerald-800'
-                                  : j.status === 'RUNNING'
+                                  : j.status === 'RUNNING' || j.status === 'QUEUED'
                                   ? 'bg-amber-100 text-amber-800'
                                   : 'bg-red-100 text-red-800'
                               }`}

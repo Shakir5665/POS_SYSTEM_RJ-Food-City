@@ -422,7 +422,7 @@ async function getErrors(req, res, next) {
 async function cancelImportJob(req, res, _next) {
   try {
     const { id } = req.params;
-    const result = cancelJob(id);
+    const result = await cancelJob(id);
     res.json({
       success: true,
       data: result,

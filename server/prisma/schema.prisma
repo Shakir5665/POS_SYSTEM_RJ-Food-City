@@ -83,8 +83,6 @@ model Product {
   sales_return_items     SalesReturnItem[]
   stock_adjustment_items StockAdjustmentItem[]
 
-  @@index([barcode])
-  @@index([sku])
   @@index([brand_id])
   @@index([variation_id])
   @@index([sku(ops: raw("gin_trgm_ops")), name(ops: raw("gin_trgm_ops")), barcode(ops: raw("gin_trgm_ops"))], type: Gin, map: "Product_search_trgm_idx")
@@ -144,7 +142,6 @@ model Sale {
   sale_items                   SaleItem[]
   sales_returns                SalesReturn[]
 
-  @@index([transaction_id])
   @@index([created_at])
   @@index([sale_date])
   @@index([transaction_id(ops: raw("gin_trgm_ops"))], type: Gin, map: "Sale_search_trgm_idx")
@@ -268,6 +265,7 @@ model InventoryLog {
   product           Product             @relation(fields: [product_id], references: [id])
   user              User                @relation(fields: [user_id], references: [id])
 
+  @@index([product_id, created_at])
 }
 
 model AuthLog {
@@ -362,7 +360,6 @@ model Purchase {
   purchase_returns PurchaseReturn[]
   allocations      SupplierPaymentAllocation[]
 
-  @@index([purchase_number])
   @@index([supplier_id])
   @@index([created_at])
   @@index([purchase_date])
@@ -720,7 +717,6 @@ model VariationValue {
   variation    Variation @relation(fields: [variation_id], references: [id], onDelete: Cascade)
 
   @@unique([variation_id, value])
-  @@index([variation_id])
 }
 
 enum Role {

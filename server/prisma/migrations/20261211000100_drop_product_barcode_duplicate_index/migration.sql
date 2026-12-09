@@ -1,0 +1,1 @@
+DROP INDEX CONCURRENTLY IF EXISTS "Product_barcode_idx";

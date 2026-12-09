@@ -1,7 +1,7 @@
 const jwt = require('jsonwebtoken')
 const prisma = require('../utils/prismaClient')
 const { UnauthorizedError, ForbiddenError } = require('../utils/errors')
-const { assertAccessEnabled } = require('../services/systemControlService')
+const { assertAccessEnabled, GLOBAL_CONTROL_ID } = require('../services/systemControlService')
 
 async function authenticate(req, res, next) {
   try {
@@ -13,18 +13,36 @@ async function authenticate(req, res, next) {
     const token = authHeader.split(' ')[1]
     const payload = jwt.verify(token, process.env.JWT_ACCESS_SECRET)
 
-    const user = await prisma.user.findUnique({
-      where: { id: payload.userId },
-      select: {
-        id: true,
-        username: true,
-        email: true,
-        full_name: true,
-        role: true,
-        is_active: true,
-        token_version: true,
-      },
-    })
+    // Read identity, token revocation state, and global access state in one
+    // round trip. This stays uncached so user deactivation, token revocation,
+    // and a system access pause take effect on the next request.
+    const [authState] = await prisma.$queryRaw`
+      SELECT
+        u."id",
+        u."username",
+        u."email",
+        u."full_name",
+        u."role",
+        u."is_active",
+        u."token_version",
+        sc."id" IS NOT NULL AS "system_control_found",
+        sc."access_enabled",
+        sc."access_block_message"
+      FROM "User" AS u
+      LEFT JOIN "SystemControl" AS sc ON sc."id" = ${GLOBAL_CONTROL_ID}
+      WHERE u."id" = ${payload.userId}
+      LIMIT 1
+    `
+
+    const user = authState && {
+      id: authState.id,
+      username: authState.username,
+      email: authState.email,
+      full_name: authState.full_name,
+      role: authState.role,
+      is_active: authState.is_active,
+      token_version: authState.token_version,
+    }
 
     if (!user || !user.is_active) {
       throw new UnauthorizedError('User not found or inactive')
@@ -35,7 +53,13 @@ async function authenticate(req, res, next) {
       throw new UnauthorizedError('Session is no longer valid')
     }
 
-    await assertAccessEnabled(user)
+    const systemControlState = authState.system_control_found
+      ? {
+          access_enabled: authState.access_enabled,
+          access_block_message: authState.access_block_message,
+        }
+      : null
+    await assertAccessEnabled(user, systemControlState)
 
     req.user = user
     next()
