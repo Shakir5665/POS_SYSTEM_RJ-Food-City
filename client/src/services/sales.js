@@ -1,7 +1,8 @@
 import api from './api'
 
 export const salesService = {
-  create: (data) => api.post('/sales', data),
+  // Sale creation includes an atomic stock transaction; never auto-retry on timeout.
+  create: (data, signal) => api.post('/sales', data, { signal, timeout: 60000 }),
   list: (params, signal) => api.get('/sales', { params, signal }),
   get: (id) => api.get(`/sales/${id}`),
   update: (id, data) => api.put(`/sales/${id}`, data),

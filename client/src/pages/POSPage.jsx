@@ -2042,6 +2042,13 @@ export default function POSPage() {
     }
   }
 
+  function refreshCatalogAfterSale(itemsToRefresh) {
+    if (!itemsToRefresh?.length) return
+    const productIds = [...new Set(itemsToRefresh.map((item) => item.product_id))]
+    catalog.markStale(productIds)
+    void Promise.all(productIds.map((id) => catalog.refreshProduct(id))).catch(() => {})
+  }
+
   async function handlePaymentConfirm({ amount_paid, payment_method = 'CASH' }) {
     if (paymentPending.current) return
     paymentPending.current = true
@@ -2049,8 +2056,9 @@ export default function POSPage() {
     scannerModalRef.current = true
     setPaymentError('')
     setIsSubmitting(true)
+    let checkoutCart = null
     try {
-      const checkoutCart = getCartSnapshot()
+      checkoutCart = getCartSnapshot()
       const payload = {
         items: checkoutCart.items.map((i) => ({
           product_id: i.product_id,
@@ -2076,26 +2084,12 @@ export default function POSPage() {
       clearCart()
       toast.success('Sale completed successfully!')
       broadcastRealtimeEvent('sale:created', sale)
-      try {
-        const refreshTicket = catalog.ticket()
-        const productsRes = await productsService.posSearch('')
-        const refreshedProducts = productsRes.data?.data || []
-        catalog.merge(refreshedProducts, refreshTicket)
-      } catch (e) {
-        console.warn('Failed to refresh products:', e)
-      }
+      refreshCatalogAfterSale(checkoutCart.items)
     } catch (err) {
       setPaymentError(!err.response || err.response.status >= 500
         ? 'We couldn’t confirm whether this bill was saved. Ask a manager to check Sales before taking payment again.'
         : err.response.data?.error?.message || 'Check the items and payment amount before confirming.')
-      try {
-        const refreshTicket = catalog.ticket()
-        const productsRes = await productsService.posSearch('')
-        const refreshedProducts = productsRes.data?.data || []
-        catalog.merge(refreshedProducts, refreshTicket)
-      } catch (e) {
-        console.warn('Failed to refresh products:', e)
-      }
+      refreshCatalogAfterSale(checkoutCart.items)
     } finally {
       paymentPending.current = false
       setIsSubmitting(false)

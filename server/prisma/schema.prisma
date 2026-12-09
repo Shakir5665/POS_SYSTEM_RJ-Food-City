@@ -152,6 +152,12 @@ model Sale {
   @@index([user_id])
 }
 
+model DailyTransactionCounter {
+  date_key   String   @id @db.VarChar(8)
+  last_value Int      @default(0)
+  updated_at DateTime @updatedAt
+}
+
 model SaleItem {
   id                          String            @id @default(uuid())
   sale_id                     String

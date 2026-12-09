@@ -84,6 +84,13 @@ export class PosCatalog {
     for (const meta of this.meta.values()) meta.expires = 0
     this.publish([...this.byId.values()])
   }
+  markStale(ids) {
+    for (const id of ids) {
+      const meta = this.meta.get(id)
+      if (meta) meta.expires = 0
+    }
+    this.queries.clear()
+  }
   request(key, load, attempt = 0) {
     const existing = this.pending.get(key)
     if (existing) return existing

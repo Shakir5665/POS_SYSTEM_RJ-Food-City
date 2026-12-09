@@ -1,30 +1,47 @@
 const prisma = require('./prismaClient')
 
+function localDateKey(date = new Date()) {
+  const year = date.getFullYear()
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+  return `${year}${month}${day}`
+}
+
 /**
- * Generate a human-readable transaction ID in format TXN-YYYYMMDD-NNNN
- * The sequence continues from the highest ID issued today, so deleted sales
- * never cause an ID to be handed out twice. Concurrent sales can still pick
- * the same next number; the caller retries on the unique constraint.
+ * Allocate a daily transaction sequence atomically. The daily counter is
+ * initialized from existing IDs once per date, preserving the current format
+ * and continuing safely after deleted sales.
  */
 async function generateTransactionId() {
-  const now = new Date()
-  const year = now.getFullYear()
-  const month = String(now.getMonth() + 1).padStart(2, '0')
-  const day = String(now.getDate()).padStart(2, '0')
-  const prefix = `TXN-${year}${month}${day}-`
+  const dateKey = localDateKey()
+  const prefix = `TXN-${dateKey}-`
+  const lastDigitPosition = prefix.length + 1
 
-  const todaysIds = await prisma.sale.findMany({
-    where: { transaction_id: { startsWith: prefix } },
-    select: { transaction_id: true },
+  const counter = await prisma.$transaction(async (tx) => {
+    const current = await tx.dailyTransactionCounter.findUnique({ where: { date_key: dateKey } })
+    if (!current) {
+      const [existing] = await tx.$queryRaw`
+        SELECT COALESCE(MAX(
+          CASE WHEN substring(transaction_id FROM ${lastDigitPosition}) ~ '^[0-9]+$'
+               THEN substring(transaction_id FROM ${lastDigitPosition})::integer END
+        ), 0)::integer AS sequence
+        FROM "Sale"
+        WHERE transaction_id LIKE ${`${prefix}%`}
+      `
+      await tx.dailyTransactionCounter.upsert({
+        where: { date_key: dateKey },
+        create: { date_key: dateKey, last_value: existing.sequence },
+        update: {},
+      })
+    }
+    return tx.dailyTransactionCounter.update({
+      where: { date_key: dateKey },
+      data: { last_value: { increment: 1 } },
+      select: { last_value: true },
+    })
   })
 
-  const lastSequence = todaysIds.reduce((max, { transaction_id }) => {
-    const seq = parseInt(transaction_id.slice(prefix.length), 10)
-    return Number.isNaN(seq) ? max : Math.max(max, seq)
-  }, 0)
-
-  const sequence = String(lastSequence + 1).padStart(4, '0')
-  return `${prefix}${sequence}`
+  return `${prefix}${String(counter.last_value).padStart(4, '0')}`
 }
 
 module.exports = generateTransactionId

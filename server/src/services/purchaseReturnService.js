@@ -1,4 +1,5 @@
 const prisma = require('../utils/prismaClient')
+const { Prisma } = require('@prisma/client')
 const { NotFoundError, ValidationError, ConflictError, ForbiddenError } = require('../utils/errors')
 const { Decimal, roundMoney } = require('../utils/money')
 const { toBaseUnitQuantity, validateQuantity } = require('../utils/uom')
@@ -252,10 +253,11 @@ async function createPurchaseReturn(data, user) {
         // Database-level exclusive lock on parent Purchase record to serialize concurrent return requests
         await tx.$queryRaw`SELECT id FROM "Purchase" WHERE id = ${purchase.id} FOR UPDATE`
 
-        // Database-level exclusive locks on affected Product rows to guarantee inventory consistency
-        for (const p of preparedItems) {
-          await tx.$queryRaw`SELECT id FROM "Product" WHERE id = ${p.product_id} FOR UPDATE`
-        }
+        // Lock each affected product once in stable order.
+        const affectedProductIds = [...new Set(preparedItems.map((p) => p.product_id))].sort()
+        await tx.$queryRaw`SELECT id FROM "Product" WHERE id IN (${Prisma.join(affectedProductIds)}) ORDER BY id FOR UPDATE`
+        const liveProducts = await tx.product.findMany({ where: { id: { in: affectedProductIds } }, select: { id: true, quantity: true } })
+        const liveProductMap = new Map(liveProducts.map((product) => [product.id, product]))
 
         // Concurrency guard: re-verify return quantities and stock inside transaction
         const currentReturnItems = await tx.purchaseReturnItem.findMany({
@@ -275,12 +277,15 @@ async function createPurchaseReturn(data, user) {
             throw new ConflictError(`Concurrent return conflict for item "${p.product_name}". Exceeds eligible quantity.`)
           }
 
-          // Strict concurrency stock check
-          const liveProd = await tx.product.findUnique({ where: { id: p.product_id } })
-          if (new Decimal(liveProd.quantity).lt(p.base_quantity)) {
-            throw new ValidationError(
-              `Insufficient stock for "${p.product_name}" under concurrent transaction. Available: ${liveProd.quantity}`
-            )
+        }
+        const returnQtyByProduct = new Map()
+        for (const item of preparedItems) {
+          returnQtyByProduct.set(item.product_id, (returnQtyByProduct.get(item.product_id) || new Decimal(0)).plus(item.base_quantity))
+        }
+        for (const [productId, required] of returnQtyByProduct) {
+          const liveProduct = liveProductMap.get(productId)
+          if (!liveProduct || new Decimal(liveProduct.quantity).lt(required)) {
+            throw new ValidationError(`Insufficient current stock for "${preparedItems.find((p) => p.product_id === productId)?.product_name || 'product'}" under concurrent transaction. Available: ${liveProduct?.quantity ?? 0}`)
           }
         }
 
@@ -320,30 +325,30 @@ async function createPurchaseReturn(data, user) {
           },
         })
 
-        // 2. Deduct physical items from inventory
-        for (const item of preparedItems) {
-          const prod = await tx.product.findUnique({ where: { id: item.product_id } })
-          const prevQty = new Decimal(prod.quantity)
-          const newQty = prevQty.minus(item.base_quantity)
-
-          await tx.product.update({
-            where: { id: item.product_id },
-            data: { quantity: newQty },
-          })
-
-          await tx.inventoryLog.create({
-            data: {
-              product_id: item.product_id,
-              change_type: 'RETURN',
-              unit: item.unit,
-              quantity_change: item.base_quantity.negated(),
-              previous_quantity: prevQty,
-              new_quantity: newQty,
-              user_id: user.id,
-              notes: `Purchase Return #${returnNumber} (PO #${purchase.purchase_number})`,
-            },
-          })
+        // Deduct physical stock in one conditional statement, retaining one log per line.
+        const values = [...returnQtyByProduct].map(([id, quantity]) => Prisma.sql`(${id}, ${quantity})`)
+        const changedRows = await tx.$queryRaw`
+          WITH changes(product_id, quantity) AS (VALUES ${Prisma.join(values)})
+          UPDATE "Product" AS p SET quantity = p.quantity - changes.quantity
+          FROM changes WHERE p.id = changes.product_id AND p.quantity >= changes.quantity
+          RETURNING p.id, p.quantity
+        `
+        const afterById = new Map(changedRows.map((row) => [row.id, row.quantity]))
+        if (afterById.size !== returnQtyByProduct.size) {
+          throw new ValidationError('Insufficient current stock under concurrent transaction. Refresh and retry the return.')
         }
+        const running = new Map([...returnQtyByProduct].map(([id, quantity]) => [id, afterById.get(id).plus(quantity)]))
+        const logs = preparedItems.map((item) => {
+          const previous = running.get(item.product_id)
+          const next = previous.minus(item.base_quantity)
+          running.set(item.product_id, next)
+          return {
+            product_id: item.product_id, change_type: 'RETURN', unit: item.unit,
+            quantity_change: item.base_quantity.negated(), previous_quantity: previous, new_quantity: next,
+            user_id: user.id, notes: `Purchase Return #${returnNumber} (PO #${purchase.purchase_number})`,
+          }
+        })
+        await tx.inventoryLog.createMany({ data: logs })
 
         return purchaseReturn
       },

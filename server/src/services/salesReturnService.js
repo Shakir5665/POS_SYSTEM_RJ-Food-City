@@ -1,4 +1,5 @@
 const prisma = require('../utils/prismaClient')
+const { Prisma } = require('@prisma/client')
 const { NotFoundError, ValidationError, ConflictError, ForbiddenError } = require('../utils/errors')
 const { Decimal, roundMoney } = require('../utils/money')
 const { toBaseUnitQuantity, validateQuantity } = require('../utils/uom')
@@ -304,28 +305,34 @@ async function createSalesReturn(data, user) {
           },
         })
 
-        // 2. Restock physical items into sellable inventory
-        for (const item of preparedItems) {
-          if (item.restock) {
-            const { quantity: newQty } = await tx.product.update({
-              where: { id: item.product_id },
-              data: { quantity: { increment: item.base_quantity } },
-              select: { quantity: true },
-            })
-
-            await tx.inventoryLog.create({
-              data: {
-                product_id: item.product_id,
-                change_type: 'RETURN',
-                unit: item.unit,
-                quantity_change: item.base_quantity,
-                previous_quantity: newQty.minus(item.base_quantity),
-                new_quantity: newQty,
-                user_id: user.id,
-                notes: `Sales Return #${returnNumber} (Sale #${sale.transaction_id})`,
-              },
-            })
-          }
+        // Lock products in a stable order, apply stock changes in one statement,
+        // then retain an audit record for every returned sale line.
+        const restockItems = preparedItems.filter((item) => item.restock)
+        if (restockItems.length) {
+          const totals = new Map()
+          for (const item of restockItems) totals.set(item.product_id, (totals.get(item.product_id) || new Decimal(0)).plus(item.base_quantity))
+          const productIds = [...totals.keys()].sort()
+          await tx.$queryRaw`SELECT id FROM "Product" WHERE id IN (${Prisma.join(productIds)}) ORDER BY id FOR UPDATE`
+          const values = [...totals].map(([id, quantity]) => Prisma.sql`(${id}, ${quantity})`)
+          const rows = await tx.$queryRaw`
+            WITH changes(product_id, quantity) AS (VALUES ${Prisma.join(values)})
+            UPDATE "Product" AS p SET quantity = p.quantity + changes.quantity
+            FROM changes WHERE p.id = changes.product_id
+            RETURNING p.id, p.quantity
+          `
+          const afterById = new Map(rows.map((row) => [row.id, row.quantity]))
+          const running = new Map([...totals].map(([id, quantity]) => [id, afterById.get(id).minus(quantity)]))
+          const logs = restockItems.map((item) => {
+            const previous = running.get(item.product_id)
+            const next = previous.plus(item.base_quantity)
+            running.set(item.product_id, next)
+            return {
+              product_id: item.product_id, change_type: 'RETURN', unit: item.unit,
+              quantity_change: item.base_quantity, previous_quantity: previous, new_quantity: next,
+              user_id: user.id, notes: `Sales Return #${returnNumber} (Sale #${sale.transaction_id})`,
+            }
+          })
+          await tx.inventoryLog.createMany({ data: logs })
         }
 
         return salesReturn

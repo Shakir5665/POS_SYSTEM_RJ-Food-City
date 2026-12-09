@@ -17,6 +17,7 @@ export function clearAccessToken() {
 
 const api = axios.create({
   baseURL: '/api',
+  timeout: 15000,
   withCredentials: true, // send/receive cookies (refresh token)
   headers: { 'Content-Type': 'application/json' },
 })

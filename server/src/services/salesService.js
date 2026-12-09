@@ -1,4 +1,5 @@
 const prisma = require('../utils/prismaClient')
+const { Prisma } = require('@prisma/client')
 const generateTransactionId = require('../utils/generateTransactionId')
 const { Decimal, toMoney, roundMoney, toPesewas } = require('../utils/money')
 const { NotFoundError, ValidationError, AppError } = require('../utils/errors')
@@ -338,43 +339,52 @@ async function createSale({ items, customer_id, payment_method, amount_paid, dis
       await tx.paystackPayment.updateMany({ where: { reference, sale_id: null }, data: { sale_id: newSale.id } })
     }
 
-    // Deduct stock and create inventory logs. The decrement is conditional on
-    // there still being enough stock, so concurrent sales cannot oversell.
+    // Aggregate duplicate product lines and conditionally decrement all stock
+    // in one statement. PostgreSQL returns the committed in-transaction balance.
+    const stockByProduct = new Map()
     for (const item of saleItems) {
-      const { count } = await tx.product.updateMany({
-        where: { id: item.product_id, quantity: { gte: item.base_quantity } },
-        data: { quantity: { decrement: item.base_quantity } },
-      })
-
-      if (count === 0) {
-        throw new ValidationError('Insufficient stock', [
-          {
-            field: 'items',
-            message: `Insufficient stock for "${item.product_name}". It may have just been sold at another till.`,
-          },
-        ])
-      }
-
-      const { quantity: newQty } = await tx.product.findUnique({
-        where: { id: item.product_id },
-        select: { quantity: true },
-      })
-
-      const prevQty = newQty.plus(item.base_quantity)
-
-      await tx.inventoryLog.create({
-        data: {
-          product_id: item.product_id,
-          change_type: 'SALE',
-          unit: item.base_unit,
-          quantity_change: item.base_quantity.negated(),
-          previous_quantity: prevQty,
-          new_quantity: newQty,
-          user_id: userId,
-          notes: `Sale ${transaction_id}`,
-        },
-      })
+      stockByProduct.set(item.product_id, (stockByProduct.get(item.product_id) || new Decimal(0)).plus(item.base_quantity))
     }
+    const stockProductIds = [...stockByProduct.keys()].sort()
+    await tx.$queryRaw`SELECT id FROM "Product" WHERE id IN (${Prisma.join(stockProductIds)}) ORDER BY id FOR UPDATE`
+    const requestedRows = [...stockByProduct].map(([id, quantity]) => Prisma.sql`(${id}, ${quantity})`)
+    const stockRows = await tx.$queryRaw`
+      WITH requested(product_id, quantity) AS (VALUES ${Prisma.join(requestedRows)})
+      UPDATE "Product" AS p
+      SET quantity = p.quantity - requested.quantity
+      FROM requested
+      WHERE p.id = requested.product_id AND p.quantity >= requested.quantity
+      RETURNING p.id, p.quantity
+    `
+    const stockById = new Map(stockRows.map((row) => [row.id, row.quantity]))
+    for (const [productId] of stockByProduct) {
+      if (!stockById.has(productId)) {
+        const product = productMap.get(productId)
+        throw new ValidationError('Insufficient stock', [{
+          field: 'items',
+          message: `Insufficient stock for "${product?.name || 'product'}". It may have just been sold at another till.`,
+        }])
+      }
+    }
+
+    // Keep one audit row per sale line with exact sequential before/after stock.
+    const remainingByProduct = new Map([...stockByProduct].map(([id, quantity]) => [id, stockById.get(id).plus(quantity)]))
+    const inventoryLogs = saleItems.map((item) => {
+      const previous = remainingByProduct.get(item.product_id)
+      const next = previous.minus(item.base_quantity)
+      remainingByProduct.set(item.product_id, next)
+      return {
+        product_id: item.product_id,
+        change_type: 'SALE',
+        unit: item.base_unit,
+        quantity_change: item.base_quantity.negated(),
+        previous_quantity: previous,
+        new_quantity: next,
+        user_id: userId,
+        notes: `Sale ${transaction_id}`,
+      }
+    })
+    await tx.inventoryLog.createMany({ data: inventoryLogs })
 
     // Award loyalty points if customer is linked
     if (pointsEarned > 0) {
@@ -937,6 +947,17 @@ async function updateSale(saleId, data, userId) {
       throw new ValidationError('Sale must contain at least one item')
     }
 
+    // Existing line products are already included on the sale. Fetch only new
+    // product IDs in one query instead of looking up each edited line.
+    const newProductIds = [...new Set(newItems
+      .filter((item) => !existingItemMap.has(item.id || item.sale_item_id))
+      .map((item) => item.product_id || item.productId)
+      .filter(Boolean))]
+    const newProducts = newProductIds.length
+      ? await tx.product.findMany({ where: { id: { in: newProductIds } } })
+      : []
+    const newProductMap = new Map(newProducts.map((product) => [product.id, product]))
+
     // Validate that existing items with returns are not reduced below returned quantities
     for (const reqItem of newItems) {
       const itemId = reqItem.id || reqItem.sale_item_id
@@ -954,6 +975,7 @@ async function updateSale(saleId, data, userId) {
 
     // Process item inventory diffs
     const updatedSaleItems = []
+    const inventoryAdjustments = []
     let newSubtotal = toMoney(0)
 
     for (const reqItem of newItems) {
@@ -962,7 +984,7 @@ async function updateSale(saleId, data, userId) {
       let product = null
 
       if (saleItemRecord) {
-        product = await tx.product.findUnique({ where: { id: saleItemRecord.product_id } })
+        product = saleItemRecord.product
         if (!product) {
           throw new NotFoundError(`Product associated with sale item not found`)
         }
@@ -971,7 +993,7 @@ async function updateSale(saleId, data, userId) {
         if (!prodId) {
           throw new ValidationError('Product ID is required for each sale item')
         }
-        product = await tx.product.findUnique({ where: { id: prodId } })
+        product = newProductMap.get(prodId)
         if (!product || !product.is_active) {
           throw new NotFoundError(`Product not found or inactive`)
         }
@@ -988,52 +1010,14 @@ async function updateSale(saleId, data, userId) {
       const netBaseDiff = newBaseQty.minus(oldBaseQty)
 
       if (netBaseDiff.gt(0)) {
-        // Quantity increased: check stock and decrement
-        const { count } = await tx.product.updateMany({
-          where: { id: product.id, quantity: { gte: netBaseDiff } },
-          data: { quantity: { decrement: netBaseDiff } },
-        })
-        const currentProd = await tx.product.findUnique({
-          where: { id: product.id },
-          select: { quantity: true },
-        })
-        if (count === 0) {
-          throw new ValidationError(`Insufficient stock for "${product.name}". Available: ${currentProd?.quantity ?? 0}, required: ${netBaseDiff}`)
-        }
-        const newStock = currentProd.quantity
-
-        await tx.inventoryLog.create({
-          data: {
-            product_id: product.id,
-            change_type: 'ADJUSTMENT',
-            unit: product.base_unit,
-            quantity_change: netBaseDiff.negated(),
-            previous_quantity: newStock.plus(netBaseDiff),
-            new_quantity: newStock,
-            user_id: userId,
-            notes: `Sale ${sale.transaction_id} edit: quantity increased`,
-          },
+        inventoryAdjustments.push({
+          product_id: product.id, delta: netBaseDiff.negated(), unit: product.base_unit,
+          notes: `Sale ${sale.transaction_id} edit: quantity increased`,
         })
       } else if (netBaseDiff.lt(0)) {
-        // Quantity decreased: restore net difference to stock
-        const restoreQty = netBaseDiff.abs()
-        const { quantity: newStock } = await tx.product.update({
-          where: { id: product.id },
-          data: { quantity: { increment: restoreQty } },
-          select: { quantity: true },
-        })
-
-        await tx.inventoryLog.create({
-          data: {
-            product_id: product.id,
-            change_type: 'ADJUSTMENT',
-            unit: product.base_unit,
-            quantity_change: restoreQty,
-            previous_quantity: newStock.minus(restoreQty),
-            new_quantity: newStock,
-            user_id: userId,
-            notes: `Sale ${sale.transaction_id} edit: quantity decreased`,
-          },
+        inventoryAdjustments.push({
+          product_id: product.id, delta: netBaseDiff.abs(), unit: product.base_unit,
+          notes: `Sale ${sale.transaction_id} edit: quantity decreased`,
         })
       }
 
@@ -1078,29 +1062,55 @@ async function updateSale(saleId, data, userId) {
           throw new ValidationError(`Cannot remove item "${oldItem.product_name}" because returns have been processed against it`)
         }
 
-        // Restore entire item stock
+        // Restore this removed line in the batched stock adjustment below.
         const restoreQty = new Decimal(oldItem.base_quantity)
-        const { quantity: newStock } = await tx.product.update({
-          where: { id: oldItem.product_id },
-          data: { quantity: { increment: restoreQty } },
-          select: { quantity: true },
-        })
-
-        await tx.inventoryLog.create({
-          data: {
-            product_id: oldItem.product_id,
-            change_type: 'ADJUSTMENT',
-            unit: oldItem.base_unit,
-            quantity_change: restoreQty,
-            previous_quantity: newStock.minus(restoreQty),
-            new_quantity: newStock,
-            user_id: userId,
-            notes: `Sale ${sale.transaction_id} edit: item removed`,
-          },
+        inventoryAdjustments.push({
+          product_id: oldItem.product_id, delta: restoreQty, unit: oldItem.base_unit,
+          notes: `Sale ${sale.transaction_id} edit: item removed`,
         })
 
         await tx.saleItem.delete({ where: { id: existingId } })
       }
+    }
+
+    if (inventoryAdjustments.length) {
+      const productIds = [...new Set(inventoryAdjustments.map((entry) => entry.product_id))].sort()
+      await tx.$queryRaw`SELECT id FROM "Product" WHERE id IN (${Prisma.join(productIds)}) ORDER BY id FOR UPDATE`
+      const byProduct = new Map()
+      for (const entry of inventoryAdjustments) {
+        const row = byProduct.get(entry.product_id) || { net: new Decimal(0), running: new Decimal(0), minimum: new Decimal(0) }
+        row.net = row.net.plus(entry.delta)
+        row.running = row.running.plus(entry.delta)
+        if (row.running.lt(row.minimum)) row.minimum = row.running
+        byProduct.set(entry.product_id, row)
+      }
+      const values = [...byProduct].map(([id, row]) => Prisma.sql`(${id}, ${row.net}, ${row.minimum.negated()})`)
+      const changed = await tx.$queryRaw`
+        WITH adjustments(product_id, net_delta, minimum_stock) AS (VALUES ${Prisma.join(values)})
+        UPDATE "Product" AS p SET quantity = p.quantity + adjustments.net_delta
+        FROM adjustments
+        WHERE p.id = adjustments.product_id AND p.quantity >= adjustments.minimum_stock
+        RETURNING p.id, p.quantity
+      `
+      const afterById = new Map(changed.map((row) => [row.id, row.quantity]))
+      if (afterById.size !== byProduct.size) {
+        const failed = [...byProduct.keys()].find((id) => !afterById.has(id))
+        const line = inventoryAdjustments.find((entry) => entry.product_id === failed)
+        const current = await tx.product.findUnique({ where: { id: failed }, select: { quantity: true, name: true } })
+        throw new ValidationError(`Insufficient stock for "${current?.name || line?.product_id}". Available: ${current?.quantity ?? 0}`)
+      }
+      const runningStock = new Map([...byProduct].map(([id, row]) => [id, afterById.get(id).minus(row.net)]))
+      const logs = inventoryAdjustments.map((entry) => {
+        const previous = runningStock.get(entry.product_id)
+        const next = previous.plus(entry.delta)
+        runningStock.set(entry.product_id, next)
+        return {
+          product_id: entry.product_id, change_type: 'ADJUSTMENT', unit: entry.unit,
+          quantity_change: entry.delta, previous_quantity: previous, new_quantity: next,
+          user_id: userId, notes: entry.notes,
+        }
+      })
+      await tx.inventoryLog.createMany({ data: logs })
     }
 
     const discountAmt = data.discount_amount !== undefined ? toMoney(data.discount_amount) : toMoney(sale.discount_amount)
