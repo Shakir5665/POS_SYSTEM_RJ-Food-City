@@ -439,3 +439,27 @@ module.exports = {
   recordCustomerPayment,
   getCustomerAccountStatement,
 }
+
+// Picker candidates are limited before calculating their current balances.
+module.exports.searchPosCustomers = async function searchPosCustomers(search = '') {
+  const query = search.trim()
+  const pattern = `%${query.replace(/[\\%_]/g, '\\$&')}%`
+  const rows = await prisma.$queryRaw`
+    WITH candidates AS (
+      SELECT id, name, phone, email, address FROM "Customer"
+      WHERE archived_at IS NULL AND (${query} = '' OR name ILIKE ${pattern} OR phone ILIKE ${pattern} OR email ILIKE ${pattern})
+      ORDER BY CASE WHEN lower(name) = lower(${query}) OR lower(phone) = lower(${query}) THEN 0
+                    WHEN name ILIKE ${pattern.slice(1)} OR phone ILIKE ${pattern.slice(1)} THEN 1
+                    WHEN name ILIKE ${pattern} OR phone ILIKE ${pattern} THEN 2 ELSE 3 END, name, id
+      LIMIT 100
+    )
+    SELECT c.*, COALESCE(d.balance, 0) AS outstanding_debt
+    FROM candidates c
+    LEFT JOIN LATERAL (
+      SELECT SUM(balance_due) AS balance FROM "Sale"
+      WHERE customer_id = c.id AND payment_status IN ('PENDING', 'PARTIALLY_PAID') AND balance_due > 0
+    ) d ON true
+    ORDER BY c.name, c.id
+  `
+  return rows.map(row => ({ ...row, outstanding_debt: Number(row.outstanding_debt) }))
+}

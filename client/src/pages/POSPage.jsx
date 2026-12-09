@@ -1,6 +1,6 @@
 import { SEARCH_DELAY_MS } from '../hooks/useSearchTerm'
 import { useProductSearch } from '../hooks/useProductSearch'
-import { skuMatchRank } from '../utils/productSearch'
+import { PosCatalog } from '../utils/posCatalog'
 import { staffMessage } from '../utils/staffMessage'
 import { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, memo } from 'react'
 import { useNavigate } from 'react-router-dom'
@@ -19,7 +19,7 @@ import { Badge } from '../components/Badge'
 import { Receipt } from '../components/Receipt'
 import { LogoutModal } from '../components/LogoutModal'
 import { RefreshPageButton } from '../components/RefreshPageButton'
-import { broadcastRealtimeEvent } from '../utils/realtime'
+import { broadcastRealtimeEvent, subscribeRealtimeEvents } from '../utils/realtime'
 import { useAuth } from '../hooks/useAuth'
 import { useSettings } from '../hooks/useSettings'
 import { useBarcodeScanner } from '../hooks/useBarcodeScanner'
@@ -34,24 +34,6 @@ function CostPrice({ value }) {
       Cost: {formatAmount(value)}
     </span>
   )
-}
-
-function createBarcodeIndex(products) {
-  const index = new Map()
-  for (const product of products) {
-    const barcode = String(product.barcode || '').trim()
-    if (barcode && product.is_active !== false && !index.has(barcode)) index.set(barcode, product)
-  }
-  return index
-}
-
-function createBarcodeFrameEndIndex(products) {
-  const codes = [...createBarcodeIndex(products).keys()]
-  const prefixes = new Set()
-  for (const code of codes) {
-    for (let length = 1; length < code.length; length += 1) prefixes.add(code.slice(0, length))
-  }
-  return new Set(codes.filter((code) => !prefixes.has(code)))
 }
 
 // ─── Payment Modal (Cash, Credit & Partial Payments) ──────────────────────────
@@ -414,11 +396,13 @@ export function InlineCustomerSelector({ customer, customersList = [], onSelect,
   const [isOpen, setIsOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [extraCustomers, setExtraCustomers] = useState([])
+  const [resolvedCustomerQuery, setResolvedCustomerQuery] = useState(null)
   const [selectedIndex, setSelectedIndex] = useState(0)
   const containerRef = useRef(null)
   const inputRef = useRef(null)
 
   const localCustomers = useMemo(() => {
+    if (isOpen && resolvedCustomerQuery === query.trim()) return extraCustomers
     const map = new Map()
     for (const c of customersList || []) {
       if (c && c.id) map.set(c.id, c)
@@ -427,36 +411,20 @@ export function InlineCustomerSelector({ customer, customersList = [], onSelect,
       if (c && c.id) map.set(c.id, c)
     }
     return Array.from(map.values())
-  }, [customersList, extraCustomers])
-
-  // Fallback initial fetch if parent hasn't loaded customers yet
-  useEffect(() => {
-    if (customersList && customersList.length > 0) return
-    let cancelled = false
-    customersService.list({ per_page: 100 })
-      .then((res) => {
-        if (!cancelled && res.data?.data) {
-          setExtraCustomers(res.data.data)
-        }
-      })
-      .catch(() => {})
-    return () => { cancelled = true }
-  }, [customersList])
+  }, [customersList, extraCustomers, isOpen, resolvedCustomerQuery, query])
 
   // Background search to discover uncached customers in database without blocking UI
   useEffect(() => {
-    if (!isOpen || !query.trim()) return
+    if (!isOpen) return
+    setResolvedCustomerQuery(null)
     const controller = new AbortController()
     const timeout = setTimeout(async () => {
       try {
-        const res = await customersService.list({ search: query.trim(), per_page: 30 }, controller.signal)
+        const res = await customersService.posSearch(query.trim(), controller.signal)
         const serverResults = res.data?.data || []
-        if (!controller.signal.aborted && serverResults.length > 0) {
-          setExtraCustomers((prev) => {
-            const map = new Map(prev.map((c) => [c.id, c]))
-            serverResults.forEach((c) => map.set(c.id, c))
-            return Array.from(map.values())
-          })
+        if (!controller.signal.aborted) {
+          setExtraCustomers(serverResults)
+          setResolvedCustomerQuery(query.trim())
         }
       } catch {
         // ignore
@@ -1501,8 +1469,11 @@ export default function POSPage() {
   const [showProductDropdown, setShowProductDropdown] = useState(false)
   const [dropdownSelectedIndex, setDropdownSelectedIndex] = useState(0)
   const searchDropdownContainerRef = useRef(null)
-  const [allProducts, setAllProducts] = useState([])
-  const [catalogTotal, setCatalogTotal] = useState(0)
+  const [allProducts, setProductSnapshot] = useState([])
+  const catalogRef = useRef(null)
+  if (!catalogRef.current) catalogRef.current = new PosCatalog(setProductSnapshot)
+  const catalog = catalogRef.current
+  catalog.pinned = useMemo(() => new Set(items.map(item => item.product_id)), [items])
   const [allCustomers, setAllCustomers] = useState([])
   const [categories, setCategories] = useState([])
   const [selectedCategory, setSelectedCategory] = useState('ALL')
@@ -1526,12 +1497,11 @@ export default function POSPage() {
   const [lastAddedId, setLastAddedId] = useState(null)
   const pendingCartScrollRef = useRef(null)
   const [quantityFocusRequest, setQuantityFocusRequest] = useState({ productId: null, revision: 0 })
-  const barcodeIndexRef = useRef(new Map())
-  const barcodeFrameEndIndexRef = useRef(new Set())
-  const productIdIndexRef = useRef(new Map())
-  const barcodeLookupCacheRef = useRef(new Map())
-  const barcodeRequestsRef = useRef(new Map())
+  const productIdIndexRef = useRef(catalog.byId)
+  const scanLookupCountRef = useRef(0)
+  const scanPrefetchRef = useRef(null)
   const scanQueueRef = useRef([])
+  const scanFailureVersionRef = useRef(0)
   const scanSessionRef = useRef(0)
   const scanProcessingRef = useRef(false)
   const scanProcessingPromiseRef = useRef(null)
@@ -1543,76 +1513,52 @@ export default function POSPage() {
 
   const [catalogError, setCatalogError] = useState(false)
   const [catalogAttempt, setCatalogAttempt] = useState(0)
-  // Load all products, categories, and customers on mount
+  // Products become usable independently of secondary picker data.
   useEffect(() => {
+    let cancelled = false
+    catalog.disposed = false
     searchRef.current?.focus()
+    setCatalogError(false)
+    setIsLoadingProducts(true)
+    catalog.search('').catch(() => { if (!cancelled) setCatalogError(true) })
+      .finally(() => { if (!cancelled) setIsLoadingProducts(false) })
+    return () => { cancelled = true }
+  }, [catalog, catalogAttempt])
 
-    async function loadInitialData() {
-      setCatalogError(false)
-      setIsLoadingProducts(true)
-      try {
-        const [productsRes, categoriesRes, customersRes] = await Promise.all([
-          productsService.list({ per_page: 100, is_active: true }),
-          productsService.categories(),
-          customersService.list({ per_page: 100 }).catch(() => ({ data: { data: [] } })),
-        ])
-        const loadedProducts = productsRes.data?.data || []
-        setAllProducts(loadedProducts)
-        barcodeIndexRef.current = createBarcodeIndex(loadedProducts)
-        barcodeFrameEndIndexRef.current = createBarcodeFrameEndIndex(loadedProducts)
-        productIdIndexRef.current = new Map(loadedProducts.map((product) => [product.id, product]))
-        setCatalogTotal(productsRes.data?.meta?.total || 0)
-        setCategories(categoriesRes.data?.data || [])
-        setAllCustomers(customersRes.data?.data || [])
-      } catch {
-        setCatalogError(true)
-      } finally {
-        setIsLoadingProducts(false)
-      }
-    }
-
-    loadInitialData()
+  useEffect(() => {
+    const controller = new AbortController()
+    productsService.categories({}, controller.signal).then(res => setCategories(res.data?.data || [])).catch(() => {})
+    customersService.posSearch('', controller.signal).then(res => setAllCustomers(res.data?.data || [])).catch(() => {})
+    return () => controller.abort()
   }, [catalogAttempt])
 
-  const searchPending = useProductSearch(searchQuery, setAllProducts)
-  const awaitingCatalog = searchPending && allProducts.length < catalogTotal
-  const barcodeIndex = useMemo(() => createBarcodeIndex(allProducts), [allProducts])
-  const barcodeFrameEndIndex = useMemo(() => createBarcodeFrameEndIndex(allProducts), [allProducts])
-  const productIdIndex = useMemo(() => new Map(allProducts.map((product) => [product.id, product])), [allProducts])
-  barcodeIndexRef.current = barcodeIndex
-  barcodeFrameEndIndexRef.current = barcodeFrameEndIndex
-  productIdIndexRef.current = productIdIndex
+  useEffect(() => {
+    const invalidate = () => catalog.invalidate()
+    const unsubscribe = subscribeRealtimeEvents(['sale:created', 'sale:updated', 'sale:cancelled', 'sale:refunded', 'inventory:updated', 'product:updated'], invalidate)
+    window.addEventListener('focus', invalidate)
+    return () => { unsubscribe(); window.removeEventListener('focus', invalidate); catalog.disposed = true; catalog.generation++; for (const request of catalog.pending.values()) request.cancel?.(); catalog.pending.clear() }
+  }, [catalog])
+
+  const searchPending = useProductSearch(searchQuery, catalog)
+  const awaitingCatalog = searchPending
 
   const { rankedProducts, exactCodeMatch, hasCodePrefixCollision } = useMemo(() => {
     const query = searchQuery.trim().toLowerCase()
     if (!query) {
-      return { rankedProducts: allProducts, exactCodeMatch: null, exactSkuMatch: null, hasCodePrefixCollision: false }
+      return { rankedProducts: (selectedCategory === 'ALL' ? allProducts : allProducts.filter(product => product.category_id === selectedCategory)).slice(0, 100), exactCodeMatch: null, exactSkuMatch: null, hasCodePrefixCollision: false }
     }
     const matches = []
-    let exactSkuMatch = null
-    let exactBarcodeMatch = null
-    let prefixCollision = false
+    const exactSkuMatch = catalog.sku.get(query) || null
+    const exactBarcodeMatch = catalog.normalizedBarcode.get(query) || null
+    const prefixCollision = catalog.prefixes.has(query)
 
     for (const product of allProducts) {
       if (product.is_active === false) continue
-      const sku = (product.sku || '').trim().toLowerCase()
-      const barcode = (product.barcode || '').trim().toLowerCase()
-
-      if (sku && sku === query && !exactSkuMatch) {
-        exactSkuMatch = product
-      } else if (barcode && barcode === query && !exactBarcodeMatch) {
-        exactBarcodeMatch = product
-      }
-      if (
-        (sku.length > query.length && sku.startsWith(query)) ||
-        (barcode.length > query.length && barcode.startsWith(query))
-      ) {
-        prefixCollision = true
-      }
-
-      const skuRank = skuMatchRank(product.sku, query)
+      const fields = catalog.meta.get(product.id)
+      if (!fields) continue
+      const { sku, barcode, name } = fields
+      const skuRank = sku === query ? 2 : sku.includes(query) ? 1 : 0
       if (awaitingCatalog && skuRank !== 2) continue
-      const name = (product.name || '').toLowerCase()
       let score = 0
       if (name === query || barcode === query) score = 4
       else if (name.startsWith(query)) score = 3
@@ -1620,11 +1566,17 @@ export default function POSPage() {
       else if (barcode.includes(query)) score = 1
       if (skuRank || score) matches.push({ product, skuRank, score })
     }
-    const sorted = matches.sort((a, b) =>
+    const compare = (a, b) =>
       b.skuRank - a.skuRank || b.score - a.score ||
       Number(b.product.category_id === selectedCategory) - Number(a.product.category_id === selectedCategory) ||
       a.product.name.localeCompare(b.product.name)
-    ).map(({ product }) => product)
+    const best = []
+    for (const match of matches) {
+      let lo = 0, hi = best.length
+      while (lo < hi) { const mid = (lo + hi) >>> 1; if (compare(match, best[mid]) < 0) hi = mid; else lo = mid + 1 }
+      if (lo < 100) { best.splice(lo, 0, match); if (best.length > 100) best.pop() }
+    }
+    const sorted = best.map(({ product }) => product)
 
     return {
       rankedProducts: sorted,
@@ -1632,69 +1584,62 @@ export default function POSPage() {
       exactSkuMatch,
       hasCodePrefixCollision: prefixCollision,
     }
-  }, [allProducts, searchQuery, selectedCategory, awaitingCatalog])
+  }, [allProducts, searchQuery, selectedCategory, awaitingCatalog, catalog])
 
   const products = useMemo(() => selectedCategory === 'ALL' ? rankedProducts
     : rankedProducts.filter(p => p.category_id === selectedCategory), [rankedProducts, selectedCategory])
   const searchDropdownResults = searchQuery.trim() ? rankedProducts.slice(0, 8) : []
 
-  async function resolveBarcodeProduct(code) {
-    const localProduct = barcodeIndexRef.current.get(code)
-    if (localProduct) return localProduct
-
-    const cached = barcodeLookupCacheRef.current.get(code)
-    if (cached && cached.expiresAt > Date.now()) return cached.product
-
-    const pending = barcodeRequestsRef.current.get(code)
-    if (pending) return pending
-
-    const request = productsService.byBarcode(code)
-      .then((response) => {
-        const product = response.data?.data
-        const exactBarcode = String(product?.barcode || '').trim()
-        const activeProduct = product && product.is_active !== false && exactBarcode === code ? product : null
-        barcodeLookupCacheRef.current.set(code, { product: activeProduct, expiresAt: Date.now() + (activeProduct ? 60000 : 5000) })
-        if (activeProduct) {
-          barcodeIndexRef.current.set(code, activeProduct)
-          barcodeFrameEndIndexRef.current = createBarcodeFrameEndIndex([
-            ...productIdIndexRef.current.values(),
-            activeProduct,
-          ])
-          productIdIndexRef.current.set(activeProduct.id, activeProduct)
-          setAllProducts((previous) => previous.some((row) => row.id === activeProduct.id) ? previous : [...previous, activeProduct])
-        }
-        return activeProduct
-      })
-      .finally(() => barcodeRequestsRef.current.delete(code))
-    barcodeRequestsRef.current.set(code, request)
-    return request
+  function prefetchBarcodeScans() {
+    for (const scan of scanQueueRef.current) {
+      if (scan.started || scan.session !== scanSessionRef.current) continue
+      const local = scan.productId ? catalog.byId.get(scan.productId) : catalog.barcode.get(scan.code)
+      if (scanLookupCountRef.current >= 4 && !(local && catalog.fresh(local.id))) continue
+      scan.started = true
+      scanLookupCountRef.current++
+      const lookup = scan.productId
+        ? (local && catalog.fresh(local.id) ? Promise.resolve(local) : catalog.refreshProduct(scan.productId))
+        : catalog.resolveBarcode(scan.code)
+      lookup.then(product => scan.resolve({ product }), error => scan.resolve({ error }))
+        .finally(() => { scanLookupCountRef.current--; scanPrefetchRef.current?.() })
+    }
   }
+  scanPrefetchRef.current = prefetchBarcodeScans
 
   function processBarcodeQueue() {
     if (scanProcessingRef.current) return scanProcessingPromiseRef.current
     scanProcessingRef.current = true
     const processing = (async () => {
       while (scanQueueRef.current.length > 0) {
-        const scan = scanQueueRef.current.shift()
-        if (scan.session !== scanSessionRef.current) continue
+        const scan = scanQueueRef.current[0]
+        if (scan.session !== scanSessionRef.current) { scanQueueRef.current.shift(); continue }
         try {
-          const product = await resolveBarcodeProduct(scan.code)
+          const outcome = await scan.result
+          if (scanQueueRef.current[0] === scan) scanQueueRef.current.shift()
+          if (outcome.error) throw outcome.error
+          let product = outcome.product
+          if (product) product = catalog.byId.get(product.id) || product
+          if (product && !catalog.fresh(product.id)) product = await catalog.refreshProduct(product.id)
           if (scan.session !== scanSessionRef.current) continue
           if (!product) {
+            scanFailureVersionRef.current++
             toast.error('No item uses this barcode. Search by item name.')
             continue
           }
-          const added = handleAddProductRef.current?.(product, { focusQuantity: false })
+          const added = handleAddProductRef.current?.(product, { focusQuantity: scan.focusQuantity })
           if (added) {
             setSearchQuery('')
             setShowProductDropdown(false)
             setDropdownSelectedIndex(0)
-            setActiveZone('SEARCH')
-            searchRef.current?.focus()
-            searchRef.current?.select?.()
+            if (!scan.focusQuantity) {
+              setActiveZone('SEARCH')
+              searchRef.current?.focus()
+              searchRef.current?.select?.()
+            }
           }
         } catch (error) {
           if (scan.session !== scanSessionRef.current) continue
+          scanFailureVersionRef.current++
           toast.error(error.response?.status === 404
             ? 'No item uses this barcode. Search by item name.'
             : 'Couldn’t check this barcode. Check the connection and scan again.')
@@ -1712,15 +1657,19 @@ export default function POSPage() {
   }
   scanProcessorRef.current = processBarcodeQueue
 
-  const enqueueBarcodeScan = useCallback((barcode, frameSession = scanSessionRef.current) => {
+  const enqueueBarcodeScan = useCallback((barcode, frameSession = scanSessionRef.current, lookup = null) => {
     const code = String(barcode || '').trim()
-    if (!code || frameSession !== scanSessionRef.current || scannerPausedRef.current || scannerModalRef.current) return
-    scanQueueRef.current.push({ code, session: frameSession })
+    if ((!code && !lookup?.productId) || frameSession !== scanSessionRef.current || scannerPausedRef.current || scannerModalRef.current) return
+    const scan = { code, productId: lookup?.productId, focusQuantity: lookup?.focusQuantity || false, session: frameSession, started: false }
+    scan.result = new Promise(resolve => { scan.resolve = resolve })
+    scanQueueRef.current.push(scan)
+    scanPrefetchRef.current?.()
     scanProcessorRef.current?.()
   }, [])
 
   function invalidateBarcodeScans() {
     scanSessionRef.current += 1
+    scanQueueRef.current.forEach(scan => scan.resolve({ cancelled: true }))
     scanQueueRef.current.length = 0
   }
 
@@ -1729,6 +1678,7 @@ export default function POSPage() {
     const queueRef = scanQueueRef
     return () => {
       sessionRef.current += 1
+      queueRef.current.forEach(scan => scan.resolve({ cancelled: true }))
       queueRef.current.length = 0
     }
   }, [])
@@ -1740,8 +1690,8 @@ export default function POSPage() {
       scannerFrameIdleResolverRef.current = null
     }
   }, [])
-  const isKnownBarcodeFrameEnd = useCallback((code) => barcodeFrameEndIndexRef.current.has(code), [])
-  const isKnownBarcode = useCallback((code) => barcodeIndexRef.current.has(code), [])
+  const isKnownBarcodeFrameEnd = useCallback((code) => catalog.barcode.has(code) && !catalog.barcodePrefixes.has(code), [])
+  const isKnownBarcode = useCallback((code) => catalog.barcode.has(code), [])
 
   useBarcodeScanner(enqueueBarcodeScan, {
     enabled: true,
@@ -1759,6 +1709,12 @@ export default function POSPage() {
 
   const handleAddProduct = useCallback((product, { focusQuantity = true } = {}) => {
     if (!product) return false
+    product = catalog.byId.get(product.id || product.product_id) || product
+    if (!catalog.fresh(product.id || product.product_id)) {
+      // Include deferred clicks/Enter additions in the same queue that checkout drains.
+      enqueueBarcodeScan('', scanSessionRef.current, { productId: product.id || product.product_id, focusQuantity })
+      return false
+    }
     const result = addItem(product, 1)
     if (!result.added) {
       if (result.reason === 'stock' && result.available <= 0) {
@@ -1770,6 +1726,7 @@ export default function POSPage() {
       return false
     }
     const productId = product.id || product.product_id
+    catalog.pinned.add(productId)
     lastAddedProductIdRef.current = productId
     setLastAddedId(productId)
     pendingCartScrollRef.current = productId
@@ -1780,7 +1737,7 @@ export default function POSPage() {
     playSuccessBell()
     toast.success(`${product.name} added to cart`, { id: 'pos-cart-added', duration: 1500 })
     return true
-  }, [addItem, playSuccessBell])
+  }, [addItem, playSuccessBell, catalog, enqueueBarcodeScan])
 
   const handleCartIncrement = useCallback((productId, amount = 1) => {
     const result = incrementItem(productId, amount, productIdIndexRef.current.get(productId))
@@ -1917,7 +1874,7 @@ export default function POSPage() {
       lastAutoCodeQueryRef.current = ''
       return
     }
-    if (isAnyModalOpen || awaitingCatalog || !exactCodeMatch) return
+    if (isAnyModalOpen || awaitingCatalog || !exactCodeMatch || !catalog.fresh(exactCodeMatch.id)) return
     if (lastAutoCodeQueryRef.current === normalizedQuery) return
 
     const delay = hasCodePrefixCollision ? 400 : 120
@@ -1995,7 +1952,7 @@ export default function POSPage() {
     }
 
     const target = rankedProducts[0]
-    if (target) {
+    if (target && catalog.fresh(target.id) && !searchPending) {
       if (handleAddProduct(target)) {
         setSearchQuery('')
         setSelectedProductIndex(0)
@@ -2005,15 +1962,9 @@ export default function POSPage() {
 
     // Fallback: Query backend by search term (name/SKU/barcode) or barcode for uncached database products
     try {
-      const searchRes = await productsService.list({ search: q, per_page: 10, is_active: true })
-      if (searchRef.current?.value.trim() !== q) return
-      const found = searchRes.data?.data || []
+      const found = await catalog.search(q)
+      if (searchRef.current?.value.trim() !== q || scannerModalRef.current || scannerPausedRef.current) return
       if (found.length > 0) {
-        setAllProducts((prev) => {
-          const existingIds = new Set(prev.map((p) => p.id))
-          const newOnes = found.filter((p) => !existingIds.has(p.id))
-          return newOnes.length > 0 ? [...prev, ...newOnes] : prev
-        })
         if (handleAddProduct(found[0])) {
           setSearchQuery('')
           setSelectedProductIndex(0)
@@ -2032,6 +1983,7 @@ export default function POSPage() {
     if (scannerPausedRef.current || checkoutPreparingRef.current || paymentPending.current) return
     checkoutPreparingRef.current = true
     let paymentOpened = false
+    const scanFailureVersion = scanFailureVersionRef.current
     try {
       // Include a legacy scanner frame that is still waiting for its idle boundary.
       while (true) {
@@ -2043,6 +1995,10 @@ export default function POSPage() {
         if (!scannerFramePendingRef.current && !scanProcessingRef.current && scanQueueRef.current.length === 0) break
       }
 
+      if (scanFailureVersionRef.current !== scanFailureVersion) {
+        toast.error('A product lookup failed. Check the cart and scan that item again before billing.')
+        return
+      }
       scannerPausedRef.current = true
       const cart = getCartSnapshot()
       const cartItems = cart.items
@@ -2121,13 +2077,10 @@ export default function POSPage() {
       toast.success('Sale completed successfully!')
       broadcastRealtimeEvent('sale:created', sale)
       try {
-        const productsRes = await productsService.list({ per_page: 100, is_active: true })
+        const refreshTicket = catalog.ticket()
+        const productsRes = await productsService.posSearch('')
         const refreshedProducts = productsRes.data?.data || []
-        setAllProducts(refreshedProducts)
-        barcodeIndexRef.current = createBarcodeIndex(refreshedProducts)
-        barcodeFrameEndIndexRef.current = createBarcodeFrameEndIndex(refreshedProducts)
-        productIdIndexRef.current = new Map(refreshedProducts.map((product) => [product.id, product]))
-        setCatalogTotal(productsRes.data?.meta?.total || 0)
+        catalog.merge(refreshedProducts, refreshTicket)
       } catch (e) {
         console.warn('Failed to refresh products:', e)
       }
@@ -2136,13 +2089,10 @@ export default function POSPage() {
         ? 'We couldn’t confirm whether this bill was saved. Ask a manager to check Sales before taking payment again.'
         : err.response.data?.error?.message || 'Check the items and payment amount before confirming.')
       try {
-        const productsRes = await productsService.list({ per_page: 100, is_active: true })
+        const refreshTicket = catalog.ticket()
+        const productsRes = await productsService.posSearch('')
         const refreshedProducts = productsRes.data?.data || []
-        setAllProducts(refreshedProducts)
-        barcodeIndexRef.current = createBarcodeIndex(refreshedProducts)
-        barcodeFrameEndIndexRef.current = createBarcodeFrameEndIndex(refreshedProducts)
-        productIdIndexRef.current = new Map(refreshedProducts.map((product) => [product.id, product]))
-        setCatalogTotal(productsRes.data?.meta?.total || 0)
+        catalog.merge(refreshedProducts, refreshTicket)
       } catch (e) {
         console.warn('Failed to refresh products:', e)
       }
@@ -2743,7 +2693,7 @@ export default function POSPage() {
           onClose={closeQuickCustomerModal}
           onCustomerCreated={(newCust) => {
             handleCustomerChange(newCust)
-            setAllCustomers((prev) => [newCust, ...prev.filter((c) => c.id !== newCust.id)])
+            setAllCustomers((prev) => [newCust, ...prev.filter((c) => c.id !== newCust.id)].slice(0, 100))
           }}
         />
       )}

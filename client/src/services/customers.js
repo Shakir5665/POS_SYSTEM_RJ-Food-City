@@ -1,6 +1,7 @@
 import api from './api'
 
 export const customersService = {
+  posSearch: (search = '', signal) => api.get('/customers/pos-search', { params: { search }, signal, timeout: 5000 }),
   list: (params, signal) => api.get('/customers', { params, signal }),
   get: (id) => api.get(`/customers/${id}`),
   create: (data) => api.post('/customers', data),

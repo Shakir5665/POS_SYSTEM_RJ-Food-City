@@ -32,6 +32,12 @@ router.get(
   validate,
   customerController.listCustomers
 )
+router.get('/pos-search', [query('search').optional().isString().trim().isLength({ max: 200 })], validate, async (req, res, next) => {
+  try {
+    const data = await require('../services/customerService').searchPosCustomers(req.query.search || '')
+    res.json({ success: true, data })
+  } catch (error) { next(error) }
+})
 router.get('/:id', param('id').isString().trim().notEmpty().withMessage('Invalid customer ID'), validate, customerController.getCustomer)
 router.post('/', authorize(['ADMIN', 'MANAGER', 'CASHIER']), customerValidation, validate, customerController.createCustomer)
 router.put(

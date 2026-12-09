@@ -46,4 +46,20 @@ async function listProductPage({ where, search, skip, take, ...rowShape }) {
   }, { isolationLevel: 'RepeatableRead' })
 }
 
-module.exports = { listProductPage }
+async function searchPosProducts(search = '') {
+  const query = search.trim()
+  const pattern = `%${query.replace(/[\\%_]/g, '\\$&')}%`
+  return prisma.$queryRaw`
+    SELECT id, name, sku, barcode, category_id, unit_category, base_unit,
+           pricing_unit, price, usual_price, our_price, wholesale_price,
+           cost_price, quantity, low_stock_threshold, image_url, is_active, updated_at
+    FROM "Product"
+    WHERE is_active = true
+      AND (${query} = '' OR sku ILIKE ${pattern} OR name ILIKE ${pattern} OR barcode ILIKE ${pattern})
+    ORDER BY CASE WHEN lower(sku) = lower(${query}) OR lower(barcode) = lower(${query}) THEN 0
+                  WHEN sku ILIKE ${pattern} THEN 1 ELSE 2 END, name, id
+    LIMIT 100
+  `
+}
+
+module.exports = { listProductPage, searchPosProducts }

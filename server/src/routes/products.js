@@ -109,6 +109,12 @@ router.delete('/categories/:id', authorize(['ADMIN', 'MANAGER']), param('id').is
 // Product routes
 router.get('/', listProductsValidation(), validate, productController.listProducts)
 router.get('/barcode/:code', productController.getProductByBarcode)
+router.get('/pos-search', [query('search').optional().isString().trim().isLength({ max: 200 })], validate, async (req, res, next) => {
+  try {
+    const data = await require('../services/productSearch').searchPosProducts(req.query.search || '')
+    res.json({ success: true, data })
+  } catch (error) { next(error) }
+})
 router.get('/:id', param('id').isString().trim().notEmpty().withMessage('Invalid product ID'), validate, productController.getProduct)
 router.post('/', authorize(['ADMIN', 'MANAGER']), upload.single('image'), productValidation, validate, productController.createProduct)
 router.put('/:id', authorize(['ADMIN', 'MANAGER']), upload.single('image'), updateProductValidation(), validate, productController.updateProduct)
