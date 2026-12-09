@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import POSPage, { CartItem } from '../pages/POSPage'
 import { CartProvider } from '../context/CartContext'
 import { AuthContext, SettingsContext } from '../context/contexts'
@@ -179,5 +179,26 @@ describe('POSPage & CartItem interactions', () => {
     fireEvent.keyDown(searchInput, { key: 'ArrowDown' })
     expect(secondSuggestion.className).toContain('from-slate-950')
     expect(firstSuggestion.className).not.toContain('from-slate-950')
+  })
+
+  it('adds rapid consecutive cached scans in order without dropping repeated scans', async () => {
+    renderPOSPage()
+    await screen.findByTestId('product-card-prod-1')
+
+    const scan = (code) => {
+      for (const key of code) fireEvent.keyDown(window, { key })
+      fireEvent.keyDown(window, { key: 'Enter' })
+    }
+
+    scan('111111')
+    scan('222222')
+    scan('111111')
+
+    await waitFor(() => {
+      expect(screen.getByTestId('cart-qty-prod-1')).toHaveValue('2')
+      expect(screen.getByTestId('cart-qty-prod-2')).toHaveValue('1')
+    })
+    const cartRows = [...document.querySelectorAll('[data-cart-item]')]
+    expect(cartRows.map((row) => row.id)).toEqual(['cart-item-prod-1', 'cart-item-prod-2'])
   })
 })

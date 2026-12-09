@@ -71,7 +71,7 @@ async function createSale({ items, customer_id, payment_method, amount_paid, dis
   if (customer_id) {
     const activeCustomer = await prisma.customer.findFirst({
       where: { id: customer_id, archived_at: null },
-      select: { id: true },
+      select: { id: true, name: true, phone: true },
     })
     if (!activeCustomer) {
       throw new ValidationError('Selected customer is archived or no longer available', [
@@ -358,10 +358,14 @@ async function createSale({ items, customer_id, payment_method, amount_paid, dis
         loyalty_points_earned: pointsEarned,
         notes: notes || null,
       },
+      include: {
+        user: { select: { id: true, username: true, full_name: true } },
+        customer: { select: { id: true, name: true, phone: true } },
+      },
     })
 
     // Create SaleItems
-    await tx.saleItem.createMany({
+    const createdSaleItems = await tx.saleItem.createManyAndReturn({
       data: saleItems.map((si) => ({
         sale_id: newSale.id,
         product_id: si.product_id,
@@ -388,7 +392,7 @@ async function createSale({ items, customer_id, payment_method, amount_paid, dis
     })
 
     // Create Payment
-    await tx.payment.create({
+    const createdPayment = await tx.payment.create({
       data: {
         sale_id: newSale.id,
         method: payment_method,
@@ -460,7 +464,24 @@ async function createSale({ items, customer_id, payment_method, amount_paid, dis
     }
 
     return {
-      sale: newSale,
+      sale: {
+        ...newSale,
+        sale_items: createdSaleItems.map((item) => ({
+          ...item,
+          product: (() => {
+            const product = productMap.get(item.product_id)
+            return product ? {
+              id: product.id,
+              name: product.name,
+              sku: product.sku,
+              unit_category: product.unit_category,
+              base_unit: product.base_unit,
+              pricing_unit: product.pricing_unit,
+            } : null
+          })(),
+        })),
+        payments: [createdPayment],
+      },
       stock_changes: stockRows.map(({ id, quantity, updated_at }) => ({ product_id: id, quantity, updated_at })),
     }
     }, { maxWait: 10000, timeout: 30000 }))
@@ -472,8 +493,9 @@ async function createSale({ items, customer_id, payment_method, amount_paid, dis
     throw err
   }
 
-  // Fetch complete sale with relations
-  const sale = await getSaleById(checkoutResult.sale.id)
+  // The transaction already returned the committed sale, payment, item rows,
+  // product snapshots, and stock balances needed by the receipt response.
+  const sale = checkoutResult.sale
   sale.stock_changes = checkoutResult.stock_changes
   return sale
 }

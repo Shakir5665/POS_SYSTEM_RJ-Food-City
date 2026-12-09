@@ -1,11 +1,13 @@
-import { useEffect } from 'react'
+import { memo, useEffect, useMemo } from 'react'
 import { createPortal } from 'react-dom'
 import { useSettings } from '../hooks/useSettings'
 import { Button } from './Button'
 import { ReceiptContent } from './ReceiptContent'
+import { getReceiptDataModel } from '../utils/receiptModel'
 
-export function Receipt({ sale, onClose }) {
+export const Receipt = memo(function Receipt({ sale, onClose }) {
   const settings = useSettings()
+  const dataModel = useMemo(() => getReceiptDataModel(sale), [sale])
 
   function handlePrint() {
     window.print()
@@ -36,7 +38,7 @@ export function Receipt({ sale, onClose }) {
     <>
       {/* On-screen view rendered inside the Modal dialog */}
       <div className="receipt-screen-view max-w-sm mx-auto">
-        <ReceiptContent sale={sale} settings={settings} isPrint={false} />
+        <ReceiptContent sale={sale} dataModel={dataModel} settings={settings} isPrint={false} />
 
         <div className="flex justify-end gap-3 mt-6 border-t border-gray-100 pt-4">
           <Button variant="secondary" onClick={onClose}>
@@ -53,9 +55,9 @@ export function Receipt({ sale, onClose }) {
 
       {/* Printable thermal receipt rendered outside #root directly into #print-root */}
       {printRoot && createPortal(
-        <ReceiptContent sale={sale} settings={settings} isPrint={true} />,
+        <ReceiptContent sale={sale} dataModel={dataModel} settings={settings} isPrint={true} />,
         printRoot
       )}
     </>
   )
-}
+})

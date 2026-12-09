@@ -38,6 +38,7 @@ export class PosCatalog {
     this.invalidatedSequence = new Map()
     this.expireAllSequence = 0
     this.generation = 0
+    this.searchRevision = 0
     this.sequence = 0
     this.maxUpdatedAtMs = 0
     this.syncCursor = null
@@ -131,6 +132,7 @@ export class PosCatalog {
   _merge(rows, ticket = this.ticket()) {
     if (ticket.generation !== this.generation) return { ok: false, rejectedIds: [] }
     let changed = false
+    let searchChanged = false
     const rejectedIds = []
     const now = Date.now()
 
@@ -169,6 +171,10 @@ export class PosCatalog {
       const rawBarcode = String(product.barcode || '').trim()
       const nextBarcode = rawBarcode.toLowerCase()
       const nextName = String(product.name || '').toLowerCase()
+      if (!old || old.name !== product.name || old.sku !== product.sku || old.barcode !== product.barcode ||
+        old.category_id !== product.category_id || old.is_active !== product.is_active) {
+        searchChanged = true
+      }
 
       if (product.is_active === false) {
         if (old || previous) {
@@ -238,6 +244,7 @@ export class PosCatalog {
     }
 
     if (changed) this.publish([...this.byId.values()])
+    if (searchChanged) this.searchRevision++
     return { ok: true, rejectedIds }
   }
 
@@ -540,7 +547,10 @@ export class PosCatalog {
         removedAny = true
       }
     }
-    if (removedAny) this.publish([...this.byId.values()])
+    if (removedAny) {
+      this.searchRevision++
+      this.publish([...this.byId.values()])
+    }
 
     return uniqueIds.map(id => this.byId.get(id)).filter(Boolean)
   }
@@ -589,6 +599,7 @@ export class PosCatalog {
     }).catch(error => { if (error.response?.status === 404) return []; throw error }), { kind: 'targeted-lookup' }).then(rows => {
       if (!rows.length && local && this.barcode.get(trimmed) === local) {
         this.remove(local.id)
+        this.searchRevision++
         this.publish([...this.byId.values()])
       }
       return rows[0] || null

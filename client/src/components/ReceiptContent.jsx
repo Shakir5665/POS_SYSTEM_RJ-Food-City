@@ -1,16 +1,16 @@
 import { formatAmount } from '../utils/formatCurrency'
-import { getReceiptDataModel } from '../utils/receiptModel'
+import { memo } from 'react'
 
 /**
  * Pure presentation component for receipt rendering.
  * Shared 1:1 between on-screen modal review and thermal print portal.
  * Currency symbol/code is omitted in receipts per retail receipt formatting.
  */
-export function ReceiptContent({ sale, settings = {}, isPrint = false, paperWidth = '80mm' }) {
+export const ReceiptContent = memo(function ReceiptContent({ sale, dataModel, settings = {}, isPrint = false, paperWidth = '80mm' }) {
   if (!sale) return null
 
   const fmt = (v) => formatAmount(v)
-  const { items: computedItems, summary } = getReceiptDataModel(sale)
+  const { items: computedItems, summary } = dataModel
 
   const {
     transaction_id,
@@ -220,4 +220,4 @@ export function ReceiptContent({ sale, settings = {}, isPrint = false, paperWidt
       </div>
     </div>
   )
-}
+})

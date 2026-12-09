@@ -1610,6 +1610,7 @@ export default function POSPage() {
   const { play: playSuccessBell, prime: primeSuccessBell } = useSuccessBell()
 
   const [searchQuery, setSearchQuery] = useState('')
+  const localSearchCandidatesRef = useRef(null)
   const [showProductDropdown, setShowProductDropdown] = useState(false)
   const [dropdownSelectedIndex, setDropdownSelectedIndex] = useState(0)
   const searchDropdownContainerRef = useRef(null)
@@ -1888,6 +1889,7 @@ export default function POSPage() {
     const rawQuery = searchQuery.trim()
     const query = rawQuery.toLowerCase()
     if (!query) {
+      localSearchCandidatesRef.current = null
       return {
         rankedProducts: [],
         exactCodeMatch: null,
@@ -1908,7 +1910,14 @@ export default function POSPage() {
     let ambiguousNameMatch = false
     const matches = []
 
-    for (const product of allProducts) {
+    const previousSearch = localSearchCandidatesRef.current
+    const canNarrowPrevious = previousSearch &&
+      previousSearch.categoryId === categoryFilterId &&
+      previousSearch.searchRevision === catalog.searchRevision &&
+      query.startsWith(previousSearch.query)
+    const searchSource = canNarrowPrevious ? previousSearch.products : allProducts
+
+    for (const product of searchSource) {
       if (product.is_active === false) continue
       if (categoryFilterId && product.category_id !== categoryFilterId) continue
       const fields = catalog.meta.get(product.id)
@@ -1936,6 +1945,13 @@ export default function POSPage() {
       }
     }
 
+    localSearchCandidatesRef.current = {
+      query,
+      categoryId: categoryFilterId,
+      searchRevision: catalog.searchRevision,
+      products: matches.map(({ product }) => product),
+    }
+
     return {
       rankedProducts: best.map(({ product }) => product),
       exactCodeMatch: matchedExactSku || matchedExactBarcode,
@@ -1944,7 +1960,7 @@ export default function POSPage() {
       hasCodePrefixCollision: prefixCollision,
       hasAmbiguousNameMatch: ambiguousNameMatch,
     }
-  }, [allProducts, searchQuery, selectedCategory, catalog])
+  }, [searchQuery, selectedCategory, catalog.searchRevision])
 
   const products = useMemo(() => {
     if (searchQuery.trim()) return rankedProducts
@@ -1959,7 +1975,10 @@ export default function POSPage() {
       if (scan.started || scan.session !== scanSessionRef.current) continue
       const local = scan.productId ? catalog.byId.get(scan.productId) : catalog.barcode.get(scan.code)
       const localReady = Boolean(local && catalog.canAddFromCache(local.id))
-      if (scanLookupCountRef.current >= 4 && !localReady) continue
+      // Keep enough independent remote lookups in flight that one slow response
+      // does not leave later scans waiting for a lookup slot. Cart mutations
+      // still drain from the head of the queue, preserving scan order.
+      if (scanLookupCountRef.current >= 8 && !localReady) continue
       scan.started = true
       if (localReady) {
         if (!catalog.isStockFresh(local.id)) catalog.revalidateInBackground(local.id)
@@ -2710,8 +2729,6 @@ export default function POSPage() {
       })) clearCart()
       toast.success('Sale completed successfully!')
       broadcastRealtimeEvent('sale:created', sale)
-      if (Array.isArray(sale?.stock_changes)) catalog.applyStockChanges(sale.stock_changes)
-      else catalog.markStale(checkoutCart.items.map((item) => item.product_id))
     } catch (err) {
       const errorCode = err.response?.data?.error?.code
       const persistenceFailed = err.code === 'CHECKOUT_IDEMPOTENCY_PERSISTENCE_FAILED'

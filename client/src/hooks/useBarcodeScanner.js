@@ -59,8 +59,8 @@ function isEditableElement(element) {
 /**
  * Reads keyboard-wedge scanner frames. Enter and Tab are treated as frame
  * terminators; an idle fallback supports scanners without suffixes. Text aimed
- * at a cart quantity field is buffered so barcode characters cannot edit it;
- * unmatched text is replayed into the field for normal manual entry with minimal delay.
+ * at a cart quantity field is allowed through immediately unless the frame is
+ * recognized as a fast scanner burst. Recognized scans restore the input snapshot.
  */
 export function useBarcodeScanner(onScan, {
   enabled = true,
@@ -141,7 +141,6 @@ export function useBarcodeScanner(onScan, {
       if (!shouldProcess) {
         if (hadSuppressedInput) {
           restoreInputSnapshots(snapshots)
-        } else if (isCartQuantityInput) {
           replayBufferedInput(snapshots.get(focusToRestore), rawCode)
         }
         if (hadSuppressedInput) {
@@ -152,7 +151,9 @@ export function useBarcodeScanner(onScan, {
         return false
       }
 
-      if (!isCartQuantityInput || hadSuppressedInput) restoreInputSnapshots(snapshots)
+      // Scanner characters may have reached the focused input before the frame
+      // became recognizable, so every accepted scan restores its pre-frame value.
+      restoreInputSnapshots(snapshots)
       if (focusToRestore?.isConnected && document.activeElement !== focusToRestore) {
         focusToRestore.focus({ preventScroll: true })
       }
@@ -162,13 +163,13 @@ export function useBarcodeScanner(onScan, {
 
     function discardFrame() {
       const wasSuppressed = suppressingInput
-      const rawCode = buffer
       const focusToRestore = originalFocus
-      const isCartQuantityInput = focusToRestore?.matches?.('input[data-field="qty"]')
       const snapshots = new Map(inputSnapshots)
       resetFrame()
-      if (wasSuppressed) restoreInputSnapshots(snapshots)
-      else if (isCartQuantityInput) replayBufferedInput(snapshots.get(focusToRestore), rawCode)
+      if (wasSuppressed) {
+        restoreInputSnapshots(snapshots)
+        replayBufferedInput(snapshots.get(focusToRestore), rawCode)
+      }
       if (wasSuppressed && focusToRestore?.isConnected && document.activeElement !== focusToRestore) {
         focusToRestore.focus({ preventScroll: true })
       }
@@ -262,7 +263,6 @@ export function useBarcodeScanner(onScan, {
 
       buffer += event.key
       const isCartQuantityInput = originalFocus?.matches?.('input[data-field="qty"]')
-      if (isCartQuantityInput && target === originalFocus) preventScannerInput(event)
       if (buffer.length > maxLength) {
         discardFrame()
         return
