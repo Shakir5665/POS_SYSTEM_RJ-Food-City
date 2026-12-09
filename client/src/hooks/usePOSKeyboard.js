@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useLayoutEffect, useRef } from 'react'
 
 const getPosProductColumnCount = () => {
   if (typeof window === 'undefined') return 2
@@ -47,7 +47,8 @@ export function usePOSKeyboard({
     ? -1
     : Math.min(selectedCartIndex, cartItems.length - 1)
 
-  useEffect(() => {
+  const handlerRef = useRef(null)
+  useLayoutEffect(() => {
     function handleKeyDown(e) {
       if (e.defaultPrevented) return
       // If a modal is open, let modal handle its own keys (Tab, Esc, Enter)
@@ -230,8 +231,7 @@ export function usePOSKeyboard({
       }
     }
 
-    window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
+    handlerRef.current = handleKeyDown
   }, [
     products,
     cartItems,
@@ -250,6 +250,12 @@ export function usePOSKeyboard({
     onOpenCustomerModal,
     searchRef,
   ])
+
+  useEffect(() => {
+    const listener = (event) => handlerRef.current?.(event)
+    window.addEventListener('keydown', listener)
+    return () => window.removeEventListener('keydown', listener)
+  }, [])
 
   return {
     selectedProductIndex: safeProductIndex,

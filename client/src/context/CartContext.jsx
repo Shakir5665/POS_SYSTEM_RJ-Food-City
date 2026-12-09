@@ -4,125 +4,93 @@ import { useSettings } from '../hooks/useSettings'
 import { cartTotals } from '../utils/money'
 import { getUnitFactor, getAvailableStockForItem } from '../utils/uom'
 
+const itemIndexes = new WeakMap()
+function getItemIndex(items) {
+  let index = itemIndexes.get(items)
+  if (!index) {
+    index = new Map(items.map((item, position) => [item.product_id, position]))
+    itemIndexes.set(items, index)
+  }
+  return index
+}
+
+function getItem(items, id) {
+  return items[getItemIndex(items).get(id)]
+}
+
+function updateItem(state, id, changes) {
+  const position = getItemIndex(state.items).get(id)
+  if (position === undefined) return state
+  const item = state.items[position]
+  const patch = typeof changes === 'function' ? changes(item) : changes
+  if (Object.keys(patch).every((key) => Object.is(item[key], patch[key]))) return state
+  const items = state.items.slice()
+  items[position] = { ...item, ...patch }
+  // Updates do not change positions. Reuse the read-only position index.
+  itemIndexes.set(items, getItemIndex(state.items))
+  return { ...state, items }
+}
+
 function cartReducer(state, action) {
+  const payload = action.payload
   switch (action.type) {
     case 'ADD_ITEM': {
-      const product = action.payload
-      const existing = state.items.find((i) => i.product_id === product.product_id)
+      const existing = getItem(state.items, payload.product_id)
       if (existing) {
         const step = existing.unit_category === 'COUNT' ? 1 : (existing.unit === 'g' || existing.unit === 'ml' ? 100 : (existing.unit === 'cm' || existing.unit === 'mm' ? 10 : 1))
-        const currentQty = Number(existing.quantity || 0)
-        const addAmount = product.initialQuantity !== undefined ? Number(product.initialQuantity) : step
-        const nextQty = Number((currentQty + addAmount).toFixed(3))
-        return {
-          ...state,
-          items: state.items.map((i) =>
-            i.product_id === product.product_id
-              ? { ...i, quantity: nextQty }
-              : i
-          ),
-        }
+        const addAmount = payload.initialQuantity !== undefined ? Number(payload.initialQuantity) : step
+        return updateItem(state, payload.product_id, { quantity: Number((Number(existing.quantity || 0) + addAmount).toFixed(3)) })
       }
-      const initialUnit = product.pricing_unit || product.base_unit || 'pcs'
-      const initialQty = Number(product.initialQuantity !== undefined ? product.initialQuantity : 1)
-      return {
-        ...state,
-        items: [
-          ...state.items,
-          {
-            ...product,
-            unit: initialUnit,
-            quantity: initialQty,
-            discount: '',
-            apply_predefined_discount: true,
-            is_wholesale: false,
-            catalog_our_price: product.our_price ?? product.price,
-          },
-        ],
-      }
+      const items = [...state.items, {
+        ...payload,
+        unit: payload.pricing_unit || payload.base_unit || 'pcs',
+        quantity: Number(payload.initialQuantity !== undefined ? payload.initialQuantity : 1),
+        discount: '',
+        apply_predefined_discount: true,
+        is_wholesale: false,
+        catalog_our_price: payload.our_price ?? payload.price,
+      }]
+      const index = new Map(getItemIndex(state.items))
+      index.set(payload.product_id, items.length - 1)
+      itemIndexes.set(items, index)
+      return { ...state, items }
     }
-    case 'REMOVE_ITEM':
-      return { ...state, items: state.items.filter((i) => i.product_id !== action.payload) }
+    case 'REMOVE_ITEM': {
+      const position = getItemIndex(state.items).get(payload)
+      if (position === undefined) return state
+      const items = state.items.slice()
+      items.splice(position, 1)
+      return { ...state, items }
+    }
     case 'UPDATE_QUANTITY':
-      return {
-        ...state,
-        items: state.items.map((i) =>
-          i.product_id === action.payload.product_id ? { ...i, quantity: action.payload.quantity } : i
-        ),
-      }
+      return updateItem(state, payload.product_id, { quantity: payload.quantity })
     case 'UPDATE_ADDITIONAL_CHARGE':
-      return { ...state, additional_charge: action.payload }
-    case 'TOGGLE_PREDEFINED_DISCOUNT': {
-      const { product_id, applied } = action.payload
-      return {
-        ...state,
-        items: state.items.map((i) => {
-          if (i.product_id !== product_id) return i
-          const nextApplied = applied !== undefined ? Boolean(applied) : !i.apply_predefined_discount
-          const nextOurPrice = nextApplied
-            ? (i.catalog_our_price ?? i.price)
-            : (i.usual_price ?? i.price)
-          return {
-            ...i,
-            apply_predefined_discount: nextApplied,
-            our_price: i.is_wholesale ? i.our_price : nextOurPrice,
-          }
-        }),
-      }
-    }
-    case 'TOGGLE_WHOLESALE': {
-      const { product_id, is_wholesale } = action.payload
-      return {
-        ...state,
-        items: state.items.map((i) => {
-          if (i.product_id !== product_id) return i
-          const nextIsWholesale = is_wholesale !== undefined ? Boolean(is_wholesale) : !i.is_wholesale
-          return {
-            ...i,
-            is_wholesale: nextIsWholesale,
-            our_price: nextIsWholesale ? (i.wholesale_price ?? 0) : (i.catalog_our_price ?? i.price),
-          }
-        }),
-      }
-    }
-    case 'UPDATE_UNIT': {
-      const { product_id, newUnit } = action.payload
-      return {
-        ...state,
-        items: state.items.map((i) => {
-          if (i.product_id !== product_id) return i
-          if (i.unit === newUnit) return i
-          const factorOld = getUnitFactor(i.unit_category, i.unit)
-          const factorNew = getUnitFactor(i.unit_category, newUnit)
-          const convertedQty = Number(((Number(i.quantity) * factorOld) / factorNew).toFixed(3))
-          return {
-            ...i,
-            unit: newUnit,
-            quantity: convertedQty > 0 ? convertedQty : 1,
-          }
-        }),
-      }
-    }
-    case 'UPDATE_OUR_PRICE': {
-      const { product_id, our_price } = action.payload
-      return {
-        ...state,
-        items: state.items.map((i) =>
-          i.product_id === product_id
-            ? { ...i, our_price, price: our_price === '' ? i.price : our_price }
-            : i
-        ),
-      }
-    }
+      return Object.is(state.additional_charge, payload) ? state : { ...state, additional_charge: payload }
+    case 'TOGGLE_PREDEFINED_DISCOUNT':
+      return updateItem(state, payload.product_id, (item) => {
+        const applied = payload.applied !== undefined ? Boolean(payload.applied) : !item.apply_predefined_discount
+        return {
+          apply_predefined_discount: applied,
+          our_price: item.is_wholesale ? item.our_price : (applied ? (item.catalog_our_price ?? item.price) : (item.usual_price ?? item.price)),
+        }
+      })
+    case 'TOGGLE_WHOLESALE':
+      return updateItem(state, payload.product_id, (item) => {
+        const wholesale = payload.is_wholesale !== undefined ? Boolean(payload.is_wholesale) : !item.is_wholesale
+        return { is_wholesale: wholesale, our_price: wholesale ? (item.wholesale_price ?? 0) : (item.catalog_our_price ?? item.price) }
+      })
+    case 'UPDATE_UNIT':
+      return updateItem(state, payload.product_id, (item) => {
+        if (item.unit === payload.newUnit) return {}
+        const convertedQty = Number(((Number(item.quantity) * getUnitFactor(item.unit_category, item.unit)) / getUnitFactor(item.unit_category, payload.newUnit)).toFixed(3))
+        return { unit: payload.newUnit, quantity: convertedQty > 0 ? convertedQty : 1 }
+      })
+    case 'UPDATE_OUR_PRICE':
+      return updateItem(state, payload.product_id, (item) => ({ our_price: payload.our_price, price: payload.our_price === '' ? item.price : payload.our_price }))
     case 'UPDATE_DISCOUNT':
-      return {
-        ...state,
-        items: state.items.map((i) =>
-          i.product_id === action.payload.product_id ? { ...i, discount: action.payload.discount } : i
-        ),
-      }
+      return updateItem(state, payload.product_id, { discount: payload.discount })
     case 'SET_CUSTOMER':
-      return { ...state, customer: action.payload }
+      return Object.is(state.customer, payload) ? state : { ...state, customer: payload }
     case 'CLEAR_CART':
       return initialState
     default:
@@ -144,6 +112,7 @@ export function CartProvider({ children }) {
 
   function dispatchAtomic(action) {
     const nextState = cartReducer(currentStateRef.current, action)
+    if (nextState === currentStateRef.current) return nextState
     currentStateRef.current = nextState
     setState(nextState)
     return nextState
@@ -160,7 +129,7 @@ export function CartProvider({ children }) {
     distinct_items,
     total_quantity,
     additional_charge: calculatedAdditionalCharge,
-  } = cartTotals(state.items, settings.tax_rate, state.additional_charge)
+  } = useMemo(() => cartTotals(state.items, settings.tax_rate, state.additional_charge), [state.items, settings.tax_rate, state.additional_charge])
 
   const getCartSnapshot = useCallback(() => currentStateRef.current, [])
 
@@ -168,7 +137,7 @@ export function CartProvider({ children }) {
     if (!product) return { added: false, reason: 'missing-product' }
     const currentState = currentStateRef.current
     const productId = product.id || product.product_id
-    const existing = currentState.items.find((item) => item.product_id === productId)
+    const existing = getItem(currentState.items, productId)
     const payload = {
       product_id: productId,
       name: product.name,
@@ -206,7 +175,7 @@ export function CartProvider({ children }) {
 
   const incrementItem = useCallback((product_id, amount = 1, productData = null) => {
     const currentState = currentStateRef.current
-    const item = currentState.items.find((row) => row.product_id === product_id)
+    const item = getItem(currentState.items, product_id)
     if (!item) return { updated: false, reason: 'missing-item' }
     const available = getAvailableStockForItem(item, currentState.items, productData)
     const nextQuantity = Number((Number(item.quantity || 0) + Number(amount)).toFixed(3))
@@ -221,7 +190,7 @@ export function CartProvider({ children }) {
 
   const updateQuantity = useCallback((product_id, quantity) => {
     const currentState = currentStateRef.current
-    const item = currentState.items.find((row) => row.product_id === product_id)
+    const item = getItem(currentState.items, product_id)
     const parsedQuantity = quantity === '' || quantity === '0.' ? null : Number(quantity)
     if (item && parsedQuantity !== null && Number.isFinite(parsedQuantity)) {
       const available = getAvailableStockForItem(item, currentState.items)

@@ -155,6 +155,30 @@ export function calculateLineTotal({
  * Calculate available stock for a cart item in its current selling unit,
  * taking into account any OTHER rows in the cart that share the same product_id.
  */
+// Immutable cart snapshots own their index; old carts are garbage collected.
+const reservationIndexes = new WeakMap()
+
+export function getCartStockIndex(items) {
+  let index = reservationIndexes.get(items)
+  if (index) return index
+  index = new Map()
+  for (const item of items) {
+    if (!item) continue
+    let group = index.get(item.product_id)
+    if (!group) {
+      group = { totalMillis: 0, rows: new Map() }
+      index.set(item.product_id, group)
+    }
+    // toBaseQuantity already rounds to three decimals. Sum in integer units
+    // so subtracting this row cannot introduce floating-point stock drift.
+    const millis = Math.round(toBaseQuantity(item.quantity, item.unit, item.unit_category, item.base_unit) * 1000)
+    group.totalMillis += millis
+    group.rows.set(item, (group.rows.get(item) || 0) + millis)
+  }
+  reservationIndexes.set(items, index)
+  return index
+}
+
 export function getAvailableStockForItem(item, allCartItems = [], productData = null) {
   if (!item) return 0
   const rawAvail = productData?.quantity ?? item.quantity_available
@@ -170,15 +194,10 @@ export function getAvailableStockForItem(item, allCartItems = [], productData = 
   const factorUnit = getUnitFactor(category, unit)
   const factorBase = getUnitFactor(category, baseUnit)
 
-  // Calculate base quantity reserved by OTHER items in cart with the same product_id
-  let otherUsedBase = 0
-  if (Array.isArray(allCartItems)) {
-    for (const other of allCartItems) {
-      if (other && other !== item && other.product_id === item.product_id) {
-        otherUsedBase += toBaseQuantity(other.quantity, other.unit, other.unit_category, other.base_unit)
-      }
-    }
-  }
+  const index = Array.isArray(allCartItems) ? getCartStockIndex(allCartItems) : allCartItems
+  const group = index?.get(item.product_id)
+  const onlyThisRow = group?.rows.size === 1 && group.rows.has(item)
+  const otherUsedBase = !group || onlyThisRow ? 0 : (group.totalMillis - (group.rows.get(item) || 0)) / 1000
 
   const remainingBase = Math.max(0, availBase - otherUsedBase)
   return Number(((remainingBase * factorBase) / factorUnit).toFixed(3))

@@ -58,7 +58,7 @@ export function linePredefinedDiscountPesewas(item) {
 }
 
 /** Line total in pesewas: effective price × quantity − line discount. */
-export function lineTotalPesewas(item) {
+function calculateLineTotalPesewas(item) {
   if (item.is_wholesale) {
     const wholesalePesewas = toPesewas(item.wholesale_price != null ? item.wholesale_price : 0)
     const pricingQty = getPricingQuantity(item)
@@ -75,6 +75,25 @@ export function lineTotalPesewas(item) {
   return Math.max(0, lineGross - discountPesewas)
 }
 
+// Rows are immutable in CartProvider. Weak keys release removed/edited rows.
+const lineAmounts = new WeakMap()
+function getLineAmounts(item) {
+  let amounts = lineAmounts.get(item)
+  if (!amounts) {
+    amounts = {
+      usual: lineUsualGrossPesewas(item),
+      predefined: linePredefinedDiscountPesewas(item),
+      total: calculateLineTotalPesewas(item),
+    }
+    lineAmounts.set(item, amounts)
+  }
+  return amounts
+}
+
+export function lineTotalPesewas(item) {
+  return getLineAmounts(item).total
+}
+
 /**
  * Cart totals in LKR. Tax is charged on subtotal and
  * rounded once, to the nearest pesewa, halves up.
@@ -82,13 +101,20 @@ export function lineTotalPesewas(item) {
  * @param {number|string} taxRate - percent, e.g. 12.5
  */
 export function cartTotals(items, taxRate, additionalCharge = 0) {
-  const usualSubtotal = items.reduce((sum, item) => sum + lineUsualGrossPesewas(item), 0)
-  const predefinedDiscounts = items.reduce((sum, item) => sum + linePredefinedDiscountPesewas(item), 0)
-  const subtotal = items.reduce((sum, item) => sum + lineTotalPesewas(item), 0)
+  let usualSubtotal = 0
+  let predefinedDiscounts = 0
+  let subtotal = 0
+  let totalQuantity = 0
+  for (const item of items) {
+    const line = getLineAmounts(item)
+    usualSubtotal += line.usual
+    predefinedDiscounts += line.predefined
+    subtotal += line.total
+    totalQuantity += Number(item.quantity || 0)
+  }
   const rateHundredths = Math.round(Number(taxRate || 0) * 100) // 12.5% → 1250
   const tax = rateHundredths > 0 ? divideRoundHalfUp(subtotal * rateHundredths, 10000) : 0
   const additionalChargePesewas = toPesewas(additionalCharge)
-  const totalQuantity = items.reduce((sum, item) => sum + Number(item.quantity || 0), 0)
 
   return {
     usual_subtotal: fromPesewas(usualSubtotal),

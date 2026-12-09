@@ -11,7 +11,7 @@ import { salesService } from '../services/sales'
 import { customersService } from '../services/customers'
 import { formatAmount,formatCurrency } from '../utils/formatCurrency'
 import { toPesewas, fromPesewas, lineTotalPesewas } from '../utils/money'
-import { formatQuantityWithUnit, getAvailableStockForItem, getUnitFactor } from '../utils/uom'
+import { formatQuantityWithUnit, getAvailableStockForItem, getCartStockIndex, getUnitFactor } from '../utils/uom'
 import { Button } from '../components/Button'
 import { Input } from '../components/Input'
 import { Modal } from '../components/Modal'
@@ -769,8 +769,7 @@ function scrollCartItemToTop(input) {
 export const CartItem = memo(function CartItem({
   item,
   index = 0,
-  allCartItems = [],
-  productData = null,
+  maxStock = getAvailableStockForItem(item),
   onUpdate,
   onIncrement,
   onRemove,
@@ -802,7 +801,6 @@ export const CartItem = memo(function CartItem({
     }
   }
 
-  const maxStock = getAvailableStockForItem(item, allCartItems, productData)
   const current = item.quantity === '' ? 0 : parseFloat(item.quantity)
   const currentVal = isNaN(current) ? 0 : current
   const isAtStockLimit = maxStock <= 0 || currentVal >= maxStock
@@ -1491,12 +1489,12 @@ export default function POSPage() {
     togglePredefinedDiscount,
     toggleWholesale,
     updateUnit,
-    updateDiscount,
     updateOurPrice,
     setCustomer,
     clearCart,
     getCartSnapshot,
   } = useCart()
+  const cartStockIndex = useMemo(() => getCartStockIndex(items), [items])
   const { play: playSuccessBell, prime: primeSuccessBell } = useSuccessBell()
 
   const [searchQuery, setSearchQuery] = useState('')
@@ -1526,7 +1524,7 @@ export default function POSPage() {
   const cartEndRef = useRef(null)
   const lastAddedProductIdRef = useRef(null)
   const [lastAddedId, setLastAddedId] = useState(null)
-  const [lastAddedRevision, setLastAddedRevision] = useState(0)
+  const pendingCartScrollRef = useRef(null)
   const [quantityFocusRequest, setQuantityFocusRequest] = useState({ productId: null, revision: 0 })
   const barcodeIndexRef = useRef(new Map())
   const barcodeFrameEndIndexRef = useRef(new Set())
@@ -1774,13 +1772,13 @@ export default function POSPage() {
     const productId = product.id || product.product_id
     lastAddedProductIdRef.current = productId
     setLastAddedId(productId)
-    setLastAddedRevision((revision) => revision + 1)
-    setQuantityFocusRequest((current) => ({
-      productId: focusQuantity ? productId : null,
-      revision: current.revision + 1,
-    }))
+    pendingCartScrollRef.current = productId
+    setQuantityFocusRequest((current) => {
+      if (!focusQuantity) return current.productId === null ? current : { ...current, productId: null }
+      return { productId, revision: current.revision + 1 }
+    })
     playSuccessBell()
-    toast.success(`${product.name} added to cart`, { duration: 1500 })
+    toast.success(`${product.name} added to cart`, { id: 'pos-cart-added', duration: 1500 })
     return true
   }, [addItem, playSuccessBell])
 
@@ -1853,18 +1851,20 @@ export default function POSPage() {
     invalidateBarcodeScans()
     setCustomer(nextCustomer)
   }
-  // Auto-scroll cart ONLY when a new product is added (never when editing quantities)
-  useEffect(() => {
-    if (!lastAddedId) return
-    const timer = setTimeout(() => {
-      const el = document.getElementById(`cart-item-${lastAddedId}`)
-      if (el && typeof el.scrollIntoView === 'function') {
-        el.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
-      }
-      setLastAddedId(null)
-    }, 80)
-    return () => clearTimeout(timer)
-  }, [lastAddedId, lastAddedRevision])
+  // Consume the latest addition after React commits; scroll only outside the viewport.
+  // No timer backlog or smooth-scroll animations during scanner bursts.
+  useLayoutEffect(() => {
+    const productId = pendingCartScrollRef.current
+    if (!productId) return
+    pendingCartScrollRef.current = null
+    const container = cartContainerRef.current
+    const row = document.getElementById(`cart-item-${productId}`)
+    if (!container || !row) return
+    const bounds = container.getBoundingClientRect()
+    const itemBounds = row.getBoundingClientRect()
+    if (itemBounds.top < bounds.top) container.scrollTop += itemBounds.top - bounds.top
+    else if (itemBounds.bottom > bounds.bottom) container.scrollTop += itemBounds.bottom - bounds.bottom
+  })
 
   const {
     selectedProductIndex,
@@ -2063,10 +2063,11 @@ export default function POSPage() {
         return
       }
 
-      // Verify all cart items against available stock before opening payment modal.
+      // Verify all cart items against one indexed snapshot before opening payment.
+      const checkoutStockIndex = getCartStockIndex(cartItems)
       for (const item of cartItems) {
         const product = productIdIndexRef.current.get(item.product_id)
-        const maxStock = getAvailableStockForItem(item, cartItems, product)
+        const maxStock = getAvailableStockForItem(item, checkoutStockIndex, product)
         const requested = parseFloat(item.quantity) || 0
         if (requested > maxStock) {
           const unitLabel = item.unit || item.base_unit || 'units'
@@ -2621,8 +2622,7 @@ export default function POSPage() {
                   key={item.product_id}
                   item={item}
                   index={idx}
-                  allCartItems={items}
-                  productData={productIdIndexRef.current.get(item.product_id)}
+                  maxStock={getAvailableStockForItem(item, cartStockIndex, productIdIndexRef.current.get(item.product_id))}
                   isSelected={activeZone === 'CART' && selectedCartIndex === idx}
                   isLastAdded={lastAddedId === item.product_id}
                   focusSignal={quantityFocusRequest.productId === item.product_id ? quantityFocusRequest.revision : 0}
@@ -2631,7 +2631,6 @@ export default function POSPage() {
                   onRemove={handleCartRemove}
                   onToggleDiscount={togglePredefinedDiscount}
                   onToggleWholesale={toggleWholesale}
-                  onDiscountChange={updateDiscount}
                   onOurPriceChange={updateOurPrice}
                   onUnitChange={updateUnit}
                 />
