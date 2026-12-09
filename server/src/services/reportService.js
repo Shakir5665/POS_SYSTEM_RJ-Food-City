@@ -39,6 +39,17 @@ function dateRange(start_date, end_date) {
   return { gte: start, lte: end }
 }
 
+function readJsonRows(value) {
+  if (Array.isArray(value)) return value
+  if (typeof value !== 'string') return []
+  try {
+    const parsed = JSON.parse(value)
+    return Array.isArray(parsed) ? parsed : []
+  } catch {
+    return []
+  }
+}
+
 async function getSalesSummary({ start_date, end_date, is_legacy_import } = {}) {
   const range = dateRange(start_date, end_date)
   const where = {
@@ -156,7 +167,7 @@ async function getPurchasesSummary({ start_date, end_date, is_legacy_import } = 
   }
 }
 
-async function getSalesReturnsReport({ start_date, end_date, is_legacy_import } = {}) {
+async function getSalesReturnsReport({ start_date, end_date, is_legacy_import, page = 1, per_page = 20, export_all = false } = {}) {
   const range = dateRange(start_date, end_date)
   const where = {
     return_date: range,
@@ -166,59 +177,99 @@ async function getSalesReturnsReport({ start_date, end_date, is_legacy_import } 
     where.is_legacy_import = is_legacy_import === 'true' || is_legacy_import === true
   }
 
-  const returns = await prisma.salesReturn.findMany({
-    where,
-    include: {
-      items: true,
-      customer: { select: { id: true, name: true, phone: true } },
-      sale: { select: { id: true, transaction_id: true } },
-    },
-    orderBy: { return_date: 'asc' },
-  })
+  const shouldExportAll = export_all === true || export_all === 'true'
+  const safePage = Math.max(1, parseInt(page, 10) || 1)
+  const safePerPage = Math.min(100, Math.max(1, parseInt(per_page, 10) || 20))
+  const skip = (safePage - 1) * safePerPage
+  const legacyFilter = is_legacy_import !== undefined
+    ? Prisma.sql`AND is_legacy_import = ${is_legacy_import === 'true' || is_legacy_import === true}`
+    : Prisma.empty
+  const [aggregates, returns] = await Promise.all([
+    prisma.$queryRaw`
+      WITH matched_returns AS MATERIALIZED (
+        SELECT id, reason, refund_method, refund_amount, return_date
+        FROM "SalesReturn"
+        WHERE return_date >= ${range.gte} AND return_date <= ${range.lte}
+          AND refund_status = 'COMPLETED' ${legacyFilter}
+      ),
+      totals AS (
+        SELECT COALESCE(SUM(refund_amount), 0) AS total_amount, COUNT(*)::int AS total_count
+        FROM matched_returns
+      ),
+      item_totals AS (
+        SELECT COALESCE(SUM(i.quantity), 0)::numeric AS quantity
+        FROM "SalesReturnItem" i JOIN matched_returns r ON r.id = i.sales_return_id
+      ),
+      reason_totals AS (
+        SELECT COALESCE(json_agg(json_build_object('reason', x.reason, 'amount', x.amount) ORDER BY x.reason), '[]'::json) AS rows
+        FROM (
+          SELECT COALESCE(reason, 'Unspecified') AS reason,
+            ROUND(COALESCE(SUM(refund_amount), 0)::numeric, 2)::float AS amount
+          FROM matched_returns GROUP BY COALESCE(reason, 'Unspecified')
+        ) x
+      ),
+      method_totals AS (
+        SELECT COALESCE(json_agg(json_build_object('method', x.method, 'amount', x.amount) ORDER BY x.method), '[]'::json) AS rows
+        FROM (
+          SELECT COALESCE(refund_method::text, 'CASH') AS method,
+            ROUND(COALESCE(SUM(refund_amount), 0)::numeric, 2)::float AS amount
+          FROM matched_returns GROUP BY COALESCE(refund_method::text, 'CASH')
+        ) x
+      ),
+      day_totals AS (
+        SELECT COALESCE(json_agg(json_build_object('label', x.label, 'value', x.value) ORDER BY x.label), '[]'::json) AS rows
+        FROM (
+          SELECT TO_CHAR(return_date::date, 'YYYY-MM-DD') AS label,
+            ROUND(COALESCE(SUM(refund_amount), 0)::numeric, 2)::float AS value
+          FROM matched_returns GROUP BY return_date::date
+        ) x
+      )
+      SELECT totals.total_amount, totals.total_count, item_totals.quantity,
+        reason_totals.rows AS by_reason, method_totals.rows AS by_method, day_totals.rows AS by_day
+      FROM totals CROSS JOIN item_totals CROSS JOIN reason_totals CROSS JOIN method_totals CROSS JOIN day_totals
+    `,
+    prisma.salesReturn.findMany({
+      where,
+      select: {
+        id: true, return_number: true, return_date: true, created_at: true, reason: true,
+        refund_status: true, refund_method: true, refund_amount: true,
+        customer: { select: { id: true, name: true, phone: true } },
+        sale: { select: { id: true, transaction_id: true } },
+      },
+      orderBy: [{ return_date: 'asc' }, { id: 'asc' }],
+      ...(shouldExportAll ? {} : { skip, take: safePerPage }),
+    }),
+  ])
 
-  let totalRefundAmount = 0
-  let totalItemsReturned = 0
-  const byReason = {}
-  const byRefundMethod = {}
-  const byDay = {}
-
-  for (const r of returns) {
-    const amt = parseFloat(r.refund_amount)
-    totalRefundAmount += amt
-    const reasonKey = r.reason || 'Unspecified'
-    byReason[reasonKey] = (byReason[reasonKey] || 0) + amt
-
-    const methodKey = r.refund_method || 'CASH'
-    byRefundMethod[methodKey] = (byRefundMethod[methodKey] || 0) + amt
-
-    const dateKey = r.return_date ? r.return_date.toISOString().split('T')[0] : (r.created_at ? r.created_at.toISOString().split('T')[0] : 'Unknown')
-    byDay[dateKey] = (byDay[dateKey] || 0) + amt
-
-    for (const item of (r.items || [])) {
-      totalItemsReturned += parseFloat(item.quantity)
-    }
+  const aggregate = aggregates[0]
+  const finalTotalRefund = parseFloat(aggregate.total_amount || 0)
+  const totalReturns = aggregate.total_count
+  const pagination = {
+    page: shouldExportAll ? 1 : safePage,
+    per_page: shouldExportAll ? totalReturns : safePerPage,
+    total: totalReturns,
+    total_pages: shouldExportAll ? (totalReturns ? 1 : 0) : Math.ceil(totalReturns / safePerPage),
   }
-
-  const finalTotalRefund = parseFloat(totalRefundAmount.toFixed(2))
 
   return {
     total_refund_amount: finalTotalRefund,
     total_refunded: finalTotalRefund,
-    total_returns_count: returns.length,
-    count: returns.length,
-    total_items_returned: parseFloat(totalItemsReturned.toFixed(3)),
-    by_reason: Object.entries(byReason).map(([reason, amount]) => ({ reason, amount: parseFloat(amount.toFixed(2)) })),
-    by_refund_method: Object.entries(byRefundMethod).map(([method, amount]) => ({ method, amount: parseFloat(amount.toFixed(2)) })),
-    by_day: Object.entries(byDay).map(([label, value]) => ({ label, value: parseFloat(value.toFixed(2)) })),
+    total_returns_count: totalReturns,
+    count: totalReturns,
+    total_items_returned: parseFloat(aggregate.quantity || 0),
+    by_reason: readJsonRows(aggregate.by_reason).map((row) => ({ reason: row.reason, amount: parseFloat(row.amount || 0) })),
+    by_refund_method: readJsonRows(aggregate.by_method).map((row) => ({ method: row.method, amount: parseFloat(row.amount || 0) })),
+    by_day: readJsonRows(aggregate.by_day).map((row) => ({ label: row.label, value: parseFloat(row.value || 0) })),
     returns: returns.map((r) => ({
       ...r,
       total_refund_amount: parseFloat(r.refund_amount || 0),
       refund_amount: parseFloat(r.refund_amount || 0),
     })),
+    ...pagination,
   }
 }
 
-async function getPurchaseReturnsReport({ start_date, end_date, is_legacy_import } = {}) {
+async function getPurchaseReturnsReport({ start_date, end_date, is_legacy_import, page = 1, per_page = 20, export_all = false } = {}) {
   const range = dateRange(start_date, end_date)
   const where = {
     return_date: range,
@@ -227,99 +278,126 @@ async function getPurchaseReturnsReport({ start_date, end_date, is_legacy_import
     where.is_legacy_import = is_legacy_import === 'true' || is_legacy_import === true
   }
 
-  const returns = await prisma.purchaseReturn.findMany({
-    where,
-    include: {
-      items: true,
-      supplier: { select: { id: true, name: true } },
-      purchase: { select: { id: true, purchase_number: true } },
-      user: { select: { id: true, full_name: true } },
-    },
-    orderBy: { return_date: 'asc' },
-  })
+  const shouldExportAll = export_all === true || export_all === 'true'
+  const safePage = Math.max(1, parseInt(page, 10) || 1)
+  const safePerPage = Math.min(100, Math.max(1, parseInt(per_page, 10) || 20))
+  const skip = (safePage - 1) * safePerPage
+  const legacyFilter = is_legacy_import !== undefined
+    ? Prisma.sql`AND is_legacy_import = ${is_legacy_import === 'true' || is_legacy_import === true}`
+    : Prisma.empty
+  const [aggregates, returns] = await Promise.all([
+    prisma.$queryRaw`
+      WITH matched_returns AS MATERIALIZED (
+        SELECT id, reason, settlement_status, total_amount, return_date
+        FROM "PurchaseReturn"
+        WHERE return_date >= ${range.gte} AND return_date <= ${range.lte} ${legacyFilter}
+      ),
+      totals AS (
+        SELECT COALESCE(SUM(total_amount), 0) AS total_amount, COUNT(*)::int AS total_count
+        FROM matched_returns
+      ),
+      item_totals AS (
+        SELECT COALESCE(SUM(i.quantity), 0)::numeric AS quantity
+        FROM "PurchaseReturnItem" i JOIN matched_returns r ON r.id = i.purchase_return_id
+      ),
+      reason_totals AS (
+        SELECT COALESCE(json_agg(json_build_object('reason', x.reason, 'amount', x.amount) ORDER BY x.reason), '[]'::json) AS rows
+        FROM (
+          SELECT COALESCE(reason, 'Unspecified') AS reason,
+            ROUND(COALESCE(SUM(total_amount), 0)::numeric, 2)::float AS amount
+          FROM matched_returns GROUP BY COALESCE(reason, 'Unspecified')
+        ) x
+      ),
+      status_totals AS (
+        SELECT COALESCE(json_agg(json_build_object('status', x.status, 'amount', x.amount) ORDER BY x.status), '[]'::json) AS rows
+        FROM (
+          SELECT COALESCE(settlement_status, 'PENDING') AS status,
+            ROUND(COALESCE(SUM(total_amount), 0)::numeric, 2)::float AS amount
+          FROM matched_returns GROUP BY COALESCE(settlement_status, 'PENDING')
+        ) x
+      ),
+      day_totals AS (
+        SELECT COALESCE(json_agg(json_build_object('label', x.label, 'value', x.value) ORDER BY x.label), '[]'::json) AS rows
+        FROM (
+          SELECT TO_CHAR(return_date::date, 'YYYY-MM-DD') AS label,
+            ROUND(COALESCE(SUM(total_amount), 0)::numeric, 2)::float AS value
+          FROM matched_returns GROUP BY return_date::date
+        ) x
+      )
+      SELECT totals.total_amount, totals.total_count, item_totals.quantity,
+        reason_totals.rows AS by_reason, status_totals.rows AS by_status, day_totals.rows AS by_day
+      FROM totals CROSS JOIN item_totals CROSS JOIN reason_totals CROSS JOIN status_totals CROSS JOIN day_totals
+    `,
+    prisma.purchaseReturn.findMany({
+      where,
+      select: {
+        id: true, return_number: true, return_date: true, created_at: true, reason: true,
+        settlement_status: true, total_amount: true,
+        supplier: { select: { id: true, name: true } },
+        purchase: { select: { id: true, purchase_number: true } },
+        user: { select: { id: true, full_name: true } },
+      },
+      orderBy: [{ return_date: 'asc' }, { id: 'asc' }],
+      ...(shouldExportAll ? {} : { skip, take: safePerPage }),
+    }),
+  ])
 
-  let totalReturnAmount = 0
-  let totalItemsReturned = 0
-  const byReason = {}
-  const bySettlementStatus = {}
-  const byDay = {}
-
-  for (const r of returns) {
-    const amt = parseFloat(r.total_amount)
-    totalReturnAmount += amt
-    const reasonKey = r.reason || 'Unspecified'
-    byReason[reasonKey] = (byReason[reasonKey] || 0) + amt
-
-    const statusKey = r.settlement_status || 'PENDING'
-    bySettlementStatus[statusKey] = (bySettlementStatus[statusKey] || 0) + amt
-
-    const dateKey = r.return_date ? r.return_date.toISOString().split('T')[0] : (r.created_at ? r.created_at.toISOString().split('T')[0] : 'Unknown')
-    byDay[dateKey] = (byDay[dateKey] || 0) + amt
-
-    for (const item of (r.items || [])) {
-      totalItemsReturned += parseFloat(item.quantity)
-    }
+  const aggregate = aggregates[0]
+  const finalTotalReturn = parseFloat(aggregate.total_amount || 0)
+  const totalReturns = aggregate.total_count
+  const pagination = {
+    page: shouldExportAll ? 1 : safePage,
+    per_page: shouldExportAll ? totalReturns : safePerPage,
+    total: totalReturns,
+    total_pages: shouldExportAll ? (totalReturns ? 1 : 0) : Math.ceil(totalReturns / safePerPage),
   }
-
-  const finalTotalReturn = parseFloat(totalReturnAmount.toFixed(2))
 
   return {
     total_return_amount: finalTotalReturn,
     total_returned: finalTotalReturn,
-    total_returns_count: returns.length,
-    count: returns.length,
-    total_items_returned: parseFloat(totalItemsReturned.toFixed(3)),
-    by_reason: Object.entries(byReason).map(([reason, amount]) => ({ reason, amount: parseFloat(amount.toFixed(2)) })),
-    by_settlement_status: Object.entries(bySettlementStatus).map(([status, amount]) => ({ status, amount: parseFloat(amount.toFixed(2)) })),
-    by_day: Object.entries(byDay).map(([label, value]) => ({ label, value: parseFloat(value.toFixed(2)) })),
+    total_returns_count: totalReturns,
+    count: totalReturns,
+    total_items_returned: parseFloat(aggregate.quantity || 0),
+    by_reason: readJsonRows(aggregate.by_reason).map((row) => ({ reason: row.reason, amount: parseFloat(row.amount || 0) })),
+    by_settlement_status: readJsonRows(aggregate.by_status).map((row) => ({ status: row.status, amount: parseFloat(row.amount || 0) })),
+    by_day: readJsonRows(aggregate.by_day).map((row) => ({ label: row.label, value: parseFloat(row.value || 0) })),
     returns: returns.map((r) => ({
       ...r,
       total_amount: parseFloat(r.total_amount || 0),
       return_value: parseFloat(r.total_amount || 0),
     })),
+    ...pagination,
   }
 }
 
 async function getSalesByDay({ start_date, end_date, is_legacy_import } = {}) {
   const range = dateRange(start_date, end_date)
-  const where = {
-    payment_status: { not: 'REFUNDED' },
-    is_cancelled: false,
-    OR: [
-      { sale_date: range },
-      { sale_date: null, created_at: range },
-    ],
-  }
-  if (is_legacy_import !== undefined) {
-    where.is_legacy_import = is_legacy_import === 'true' || is_legacy_import === true
-  }
+  const legacyFilter = is_legacy_import !== undefined
+    ? Prisma.sql`AND s.is_legacy_import = ${is_legacy_import === 'true' || is_legacy_import === true}`
+    : Prisma.empty
 
-  const rawSales = await prisma.sale.findMany({
-    where,
-    select: {
-      id: true,
-      total_amount: true,
-      sale_date: true,
-      created_at: true,
-    },
-    orderBy: { created_at: 'asc' },
-  })
+  // Sale timestamps are stored as UTC values. Add the configured business offset
+  // in PostgreSQL before grouping so no matching sale rows need to cross the wire.
+  const results = await prisma.$queryRaw`
+    SELECT
+      TO_CHAR((COALESCE(s.sale_date, s.created_at) + INTERVAL '5 hours 30 minutes')::date, 'YYYY-MM-DD') AS label,
+      ROUND(COALESCE(SUM(s.total_amount), 0)::numeric, 2)::float AS value,
+      COUNT(*)::int AS transactions
+    FROM "Sale" s
+    WHERE COALESCE(s.sale_date, s.created_at) >= ${range.gte}
+      AND COALESCE(s.sale_date, s.created_at) <= ${range.lte}
+      AND s.payment_status != 'REFUNDED'
+      AND s.is_cancelled = false
+      ${legacyFilter}
+    GROUP BY (COALESCE(s.sale_date, s.created_at) + INTERVAL '5 hours 30 minutes')::date
+    ORDER BY (COALESCE(s.sale_date, s.created_at) + INTERVAL '5 hours 30 minutes')::date ASC
+  `
 
-  // Group by the configured GMT+05:30 business date, independent of host timezone.
-  const dayMap = {}
-  for (const s of rawSales) {
-    const rawDate = s.sale_date || s.created_at
-    const { year, month, day } = getBusinessDateParts(rawDate)
-    const label = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
-
-    if (!dayMap[label]) {
-      dayMap[label] = { label, value: 0, transactions: 0 }
-    }
-    dayMap[label].value = parseFloat((dayMap[label].value + parseFloat(s.total_amount || 0)).toFixed(2))
-    dayMap[label].transactions += 1
-  }
-
-  return Object.values(dayMap).sort((a, b) => a.label.localeCompare(b.label))
+  return results.map((row) => ({
+    label: row.label,
+    value: parseFloat(row.value || 0),
+    transactions: row.transactions,
+  }))
 }
 
 async function getTopProducts({ start_date, end_date, limit = 10, by = 'revenue', is_legacy_import } = {}) {
@@ -640,8 +718,39 @@ async function getFinancialStatement({ start_date, end_date, is_legacy_import } 
   }
 }
 
-async function getDashboardSummary() {
-  const businessToday = getBusinessDateParts()
+async function getDashboardAllTimeFinancials(end_date) {
+  const businessDay = end_date ? getBusinessDateParts(parseDateBoundary(end_date, false)) : getBusinessDateParts()
+  const cutoffDate = `${businessDay.year}-${String(businessDay.month).padStart(2, '0')}-${String(businessDay.day).padStart(2, '0')}`
+  const rows = await prisma.$queryRaw`
+    SELECT
+      COALESCE(SUM(gross_sales), 0) AS gross_sales,
+      COALESCE(SUM(sales_returns), 0) AS sales_returns,
+      COALESCE(SUM(gross_purchases), 0) AS gross_purchases,
+      COALESCE(SUM(purchase_returns), 0) AS purchase_returns
+    FROM "DashboardFinancialSummary"
+    WHERE business_date >= DATE '2000-01-01' AND business_date <= ${cutoffDate}::date
+  `
+  const row = rows[0]
+  const grossSales = parseFloat(row.gross_sales || 0)
+  const salesReturns = parseFloat(row.sales_returns || 0)
+  const grossPurchases = parseFloat(row.gross_purchases || 0)
+  const purchaseReturns = parseFloat(row.purchase_returns || 0)
+  return {
+    sales: {
+      gross_sales: grossSales,
+      total_revenue: grossSales,
+      sales_returns: salesReturns,
+      net_sales: parseFloat((grossSales - salesReturns).toFixed(2)),
+    },
+    purchases: {
+      gross_purchases: grossPurchases,
+      purchase_returns: purchaseReturns,
+      net_purchases: parseFloat((grossPurchases - purchaseReturns).toFixed(2)),
+    },
+  }
+}
+async function getDashboardSummary({ end_date } = {}) {
+  const businessToday = end_date ? getBusinessDateParts(parseDateBoundary(end_date, false)) : getBusinessDateParts()
   const today = makeBusinessDateBoundary(businessToday)
   const todayEnd = makeBusinessDateBoundary(businessToday, true)
 
@@ -658,11 +767,13 @@ async function getDashboardSummary() {
   const supplierDebtWhere = { status: { not: 'CANCELLED' }, balance_due: { gt: 0 } }
 
 
-  const [todaySales, customerDebtAgg, supplierDebtAgg, lowStockCount, topProducts] = await Promise.all([
+  const allTimeEndDate = end_date || `${businessToday.year}-${String(businessToday.month).padStart(2, '0')}-${String(businessToday.day).padStart(2, '0')}`
+  const [todaySales, customerDebtAgg, supplierDebtAgg, allTimeFinancials] = await Promise.all([
     prisma.sale.aggregate({
       where: todaySalesWhere,
       _sum: { total_amount: true, amount_paid: true, balance_due: true },
       _count: { id: true },
+      _avg: { total_amount: true },
     }),
     prisma.sale.aggregate({
       where: customerDebtWhere,
@@ -672,17 +783,7 @@ async function getDashboardSummary() {
       where: supplierDebtWhere,
       _sum: { balance_due: true },
     }),
-    prisma.$queryRaw`SELECT COUNT(*)::int as cnt FROM "Product" WHERE is_active = true AND quantity <= low_stock_threshold`,
-    prisma.$queryRaw`
-      SELECT p.name, SUM(si.total)::float as revenue, ROUND(SUM(si.quantity)::numeric, 3)::float as quantity
-      FROM "SaleItem" si
-      JOIN "Product" p ON p.id = si.product_id
-      JOIN "Sale" s ON s.id = si.sale_id
-      WHERE s.payment_status != 'REFUNDED'
-      GROUP BY p.name
-      ORDER BY revenue DESC
-      LIMIT 5
-    `,
+    getDashboardAllTimeFinancials(allTimeEndDate),
   ])
 
   return {
@@ -692,9 +793,53 @@ async function getDashboardSummary() {
     today_transactions: todaySales._count.id,
     total_customer_receivables: parseFloat(customerDebtAgg._sum.balance_due || 0),
     total_supplier_payables: parseFloat(supplierDebtAgg._sum.balance_due || 0),
-    low_stock_alerts: lowStockCount[0].cnt,
-    top_products: topProducts.map((r) => ({ name: r.name, revenue: parseFloat(r.revenue || 0), quantity: r.quantity })),
+    low_stock_alerts: null,
+    today_summary: {
+      total_revenue: parseFloat(todaySales._sum.total_amount || 0),
+      gross_sales: parseFloat(todaySales._sum.total_amount || 0),
+      total_collected: parseFloat(todaySales._sum.amount_paid || 0),
+      total_credit: parseFloat(todaySales._sum.balance_due || 0),
+      transaction_count: todaySales._count.id,
+      average_sale: parseFloat(todaySales._avg.total_amount || 0),
+    },
+    all_time_sales: allTimeFinancials.sales,
+    all_time_purchases: allTimeFinancials.purchases,
   }
+}
+
+async function getDashboardCharts({ start_date, end_date } = {}) {
+  const [dailySales, productSales] = await Promise.all([
+    getSalesByDay({ start_date, end_date }),
+    getTopProducts({ start_date, end_date, limit: 10, by: 'quantity' }),
+  ])
+  return { daily_sales: dailySales, product_sales: productSales }
+}
+
+async function getDashboardOverview({ sections, start_date, end_date } = {}) {
+  const requested = new Set(Array.isArray(sections) && sections.length ? sections : ['summary', 'charts', 'inventory'])
+  const result = {}
+  const jobs = []
+  if (requested.has('summary')) {
+    jobs.push({ section: 'summary', promise: getDashboardSummary({ end_date }) })
+  }
+  if (requested.has('charts')) {
+    jobs.push({ section: 'charts', promise: getDashboardCharts({ start_date, end_date }) })
+  }
+  if (requested.has('inventory')) {
+    jobs.push({ section: 'inventory', promise: getInventoryStatus() })
+  }
+  const outcomes = await Promise.allSettled(jobs.map((job) => job.promise))
+  const errors = {}
+  outcomes.forEach((outcome, index) => {
+    const section = jobs[index].section
+    if (outcome.status === 'fulfilled') result[section] = outcome.value
+    else errors[section] = true
+  })
+  if (Object.keys(errors).length > 0) result.errors = errors
+  if (result.summary && result.inventory) {
+    result.summary.low_stock_alerts = result.inventory.low_stock_count
+  }
+  return result
 }
 
 module.exports = {
@@ -710,4 +855,5 @@ module.exports = {
   getProfitReport,
   getFinancialStatement,
   getDashboardSummary,
+  getDashboardOverview,
 }

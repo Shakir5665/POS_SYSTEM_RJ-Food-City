@@ -91,8 +91,8 @@ async function getPurchasesSummary(req, res, next) {
 
 async function getSalesReturnsReport(req, res, next) {
   try {
-    const { start_date, end_date, is_legacy_import } = req.query
-    const data = await reportService.getSalesReturnsReport({ start_date, end_date, is_legacy_import })
+    const { start_date, end_date, is_legacy_import, page, per_page, export_all } = req.query
+    const data = await reportService.getSalesReturnsReport({ start_date, end_date, is_legacy_import, page, per_page, export_all })
     res.json({ success: true, data })
   } catch (err) {
     next(err)
@@ -101,17 +101,25 @@ async function getSalesReturnsReport(req, res, next) {
 
 async function getPurchaseReturnsReport(req, res, next) {
   try {
-    const { start_date, end_date, is_legacy_import } = req.query
-    const data = await reportService.getPurchaseReturnsReport({ start_date, end_date, is_legacy_import })
+    const { start_date, end_date, is_legacy_import, page, per_page, export_all } = req.query
+    const data = await reportService.getPurchaseReturnsReport({ start_date, end_date, is_legacy_import, page, per_page, export_all })
     res.json({ success: true, data })
   } catch (err) {
     next(err)
   }
 }
 
-async function getDashboardSummary(_req, res, next) {
+async function getDashboardSummary(req, res, next) {
   try {
-    const data = await reportService.getDashboardSummary()
+    const allowedSections = new Set(['summary', 'charts', 'inventory'])
+    const sections = req.query.sections
+      ? String(req.query.sections).split(',').map((section) => section.trim()).filter((section) => allowedSections.has(section))
+      : ['summary', 'charts', 'inventory']
+    const data = await reportService.getDashboardOverview({
+      sections,
+      start_date: req.query.start_date,
+      end_date: req.query.end_date,
+    })
     res.json({ success: true, data })
   } catch (err) {
     next(err)

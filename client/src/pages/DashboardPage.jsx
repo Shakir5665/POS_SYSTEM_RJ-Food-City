@@ -635,105 +635,98 @@ export default function DashboardPage() {
   // Compute last-7-days range using the business calendar (Asia/Colombo).
   const sevenDaysAgoStr = shiftBusinessDate(today, -6)
 
-  const fetchSummary = useCallback(async (isBackground = false) => {
+  const fetchDashboard = useCallback(async (sections, isBackground = false) => {
+    const requested = new Set(sections)
     try {
-      if (!isBackground) setLoadingSummary(true)
-      const [sumRes, dashRes, allSalesRes, allPurchasesRes] = await Promise.all([
-        reportsService.salesSummary({ start_date: today, end_date: today }),
-        reportsService.dashboard(),
-        reportsService.salesSummary({ start_date: '2000-01-01', end_date: today }),
-        reportsService.purchasesSummary({ start_date: '2000-01-01', end_date: today }),
-      ])
-      setError(null)
-      setSummary(sumRes.data?.data ?? sumRes.data)
-      setDashboardMetrics(dashRes.data?.data ?? dashRes.data)
-      setAllTimeSales(allSalesRes.data?.data ?? allSalesRes.data)
-      setAllTimePurchases(allPurchasesRes.data?.data ?? allPurchasesRes.data)
+      if (!isBackground) {
+        if (requested.has('summary')) setLoadingSummary(true)
+        if (requested.has('charts')) setLoadingCharts(true)
+        if (requested.has('inventory')) setLoadingInventory(true)
+      }
+      const response = await reportsService.dashboard({
+        sections: [...requested].join(','),
+        start_date: sevenDaysAgoStr,
+        end_date: today,
+      })
+      const data = response.data?.data ?? response.data ?? {}
+      if (requested.has('summary') && data.summary) {
+        setError(null)
+        setDashboardMetrics(data.summary)
+        setSummary(data.summary.today_summary ?? null)
+        setAllTimeSales(data.summary.all_time_sales ?? null)
+        setAllTimePurchases(data.summary.all_time_purchases ?? null)
+      } else if (requested.has('summary') && data.errors?.summary) {
+        setError('The latest totals could not be loaded. Check again before using these figures.')
+      }
+      if (requested.has('charts') && data.charts) {
+        const products = data.charts.product_sales ?? []
+        setDailySales(data.charts.daily_sales ?? [])
+        setProductSales(products.slice(0, 10))
+        setTopProducts(products.slice(0, 5))
+      }
+      if (requested.has('inventory') && data.inventory) {
+        setInventoryStatus(data.inventory)
+        setDashboardMetrics((current) => current
+          ? { ...current, low_stock_alerts: data.inventory.low_stock_count ?? current.low_stock_alerts }
+          : current)
+      }
     } catch {
-      setError('The latest totals couldn’t be loaded. Check again before using these figures.')
+      if (requested.has('summary')) {
+        setError('The latest totals could not be loaded. Check again before using these figures.')
+      }
     } finally {
-      if (!isBackground) setLoadingSummary(false)
-    }
-  }, [today])
-
-  const fetchCharts = useCallback(async (isBackground = false) => {
-    try {
-      if (!isBackground) setLoadingCharts(true)
-      const [dailyRes, topRevRes, topQtyRes] = await Promise.all([
-        reportsService.salesByDay({ start_date: sevenDaysAgoStr, end_date: today }),
-        reportsService.topProducts({ limit: 5, by: 'quantity', start_date: sevenDaysAgoStr, end_date: today }),
-        reportsService.topProducts({ limit: 10, by: 'quantity', start_date: sevenDaysAgoStr, end_date: today }),
-      ])
-      setDailySales(dailyRes.data?.data ?? dailyRes.data ?? [])
-      setTopProducts((topRevRes.data?.data ?? topRevRes.data ?? []).slice(0, 5))
-      setProductSales((topQtyRes.data?.data ?? topQtyRes.data ?? []).slice(0, 10))
-    } catch {
-      // non-fatal
-    } finally {
-      if (!isBackground) setLoadingCharts(false)
+      if (!isBackground) {
+        if (requested.has('summary')) setLoadingSummary(false)
+        if (requested.has('charts')) setLoadingCharts(false)
+        if (requested.has('inventory')) setLoadingInventory(false)
+      }
     }
   }, [sevenDaysAgoStr, today])
 
-  const fetchInventory = useCallback(async (isBackground = false) => {
-    try {
-      if (!isBackground) setLoadingInventory(true)
-      const res = await reportsService.inventoryStatus()
-      setInventoryStatus(res.data?.data ?? res.data)
-    } catch {
-      // non-fatal
-    } finally {
-      if (!isBackground) setLoadingInventory(false)
-    }
-  }, [])
+  const pendingDashboardSectionsRef = useRef(new Set())
+  const dashboardRefreshRef = useRef(null)
+  const refreshDashboard = useCallback((sections = ['summary', 'charts', 'inventory'], isBackground = true) => {
+    sections.forEach((section) => pendingDashboardSectionsRef.current.add(section))
+    if (dashboardRefreshRef.current) return dashboardRefreshRef.current
 
-  // Initial data load
+    dashboardRefreshRef.current = (async () => {
+      let showInitialLoad = !isBackground
+      try {
+        while (pendingDashboardSectionsRef.current.size > 0) {
+          const nextSections = [...pendingDashboardSectionsRef.current]
+          pendingDashboardSectionsRef.current.clear()
+          await fetchDashboard(nextSections, !showInitialLoad)
+          showInitialLoad = false
+        }
+      } finally {
+        dashboardRefreshRef.current = null
+      }
+    })()
+    return dashboardRefreshRef.current
+  }, [fetchDashboard])
+
   useEffect(() => {
-    fetchSummary()
-  }, [fetchSummary])
+    refreshDashboard(['summary', 'charts', 'inventory'], false)
+  }, [refreshDashboard])
 
-  useEffect(() => {
-    fetchCharts()
-  }, [fetchCharts])
-
-  useEffect(() => {
-    fetchInventory()
-  }, [fetchInventory])
-
-  // Real-time synchronization: instant update on sale events + visibility change + automatic 10s polling
   const refreshTimerRef = useRef(null)
-  const refreshAllRealtime = useCallback(async () => {
-    await Promise.all([
-      fetchSummary(true),
-      fetchCharts(true),
-      fetchInventory(true),
-    ])
-  }, [fetchSummary, fetchCharts, fetchInventory])
-
   useEffect(() => {
-    // 1. Listen for real-time events broadcast locally or across tabs
     const unsubscribe = subscribeRealtimeEvents(
       ['sale:created', 'sale:updated', 'sale:cancelled', 'sale:refunded', 'inventory:updated'],
-      () => {
-        // Debounce rapid events
+      (_payload, eventType) => {
         if (refreshTimerRef.current) clearTimeout(refreshTimerRef.current)
         refreshTimerRef.current = setTimeout(() => {
-          refreshAllRealtime()
+          refreshDashboard(eventType === 'inventory:updated' ? ['inventory'] : ['summary', 'charts', 'inventory'])
         }, 150)
       }
     )
 
-    // 2. Poll every 10 seconds while the dashboard tab is active/visible
     const interval = setInterval(() => {
-      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
-        refreshAllRealtime()
-      }
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') refreshDashboard()
     }, 10000)
 
-    // 3. Re-sync immediately when user switches back to this tab
     const handleVisibilityChange = () => {
-      if (document.visibilityState === 'visible') {
-        refreshAllRealtime()
-      }
+      if (document.visibilityState === 'visible') refreshDashboard()
     }
     document.addEventListener('visibilitychange', handleVisibilityChange)
 
@@ -743,8 +736,7 @@ export default function DashboardPage() {
       if (refreshTimerRef.current) clearTimeout(refreshTimerRef.current)
       document.removeEventListener('visibilitychange', handleVisibilityChange)
     }
-  }, [refreshAllRealtime])
-
+  }, [refreshDashboard])
   const lowStockItems = inventoryStatus?.low_stock ?? []
   const lowStockCount = inventoryStatus?.low_stock_count ?? lowStockItems.length
 
@@ -799,7 +791,7 @@ export default function DashboardPage() {
 
         {error && (
           <div className="bg-rose-50/90 border border-rose-200/80 text-rose-700 rounded-2xl px-4 py-3 text-xs font-medium shadow-2xs">
-            {error} <button className="underline" onClick={() => fetchSummary()}>Try again</button>
+            {error} <button className="underline" onClick={() => refreshDashboard(['summary'])}>Try again</button>
           </div>
         )}
 

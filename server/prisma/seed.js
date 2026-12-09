@@ -54,14 +54,16 @@ async function main() {
 
   await prisma.expenseCategory.createMany({
     data: [
-      { name: 'Rent', description: 'Rent and lease payments' },
-      { name: 'Utilities', description: 'Electricity, water, and internet' },
-      { name: 'Salaries', description: 'Staff wages and benefits' },
-      { name: 'Transport', description: 'Delivery and travel costs' },
-      { name: 'Supplies', description: 'Store and office supplies' },
-      { name: 'Maintenance', description: 'Repairs and maintenance' },
-      { name: 'Other', description: 'Other operating expenses' },
+      { name: 'Rent', description: 'Store and premises rent' },
+      { name: 'Utilities', description: 'Electricity, water, internet, and trash services' },
+      { name: 'Salaries & Wages', description: 'Staff compensation and bonuses' },
+      { name: 'Maintenance & Repairs', description: 'Store and equipment servicing' },
+      { name: 'Transport & Logistics', description: 'Goods delivery, dispatch, and travel' },
+      { name: 'Packaging & Supplies', description: 'Bags, receipts, printing, and cleaning supplies' },
+      { name: 'Marketing & Advertising', description: 'Flyers, promos, and digital advertising' },
+      { name: 'Miscellaneous', description: 'Other general business operational expenses' },
     ],
+    skipDuplicates: true,
   })
   console.log('Default expense categories created')
 

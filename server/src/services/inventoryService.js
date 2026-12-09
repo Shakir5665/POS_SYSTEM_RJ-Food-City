@@ -1,4 +1,5 @@
 const { listProductPage } = require('./productSearch')
+const { Prisma } = require('@prisma/client')
 const prisma = require('../utils/prismaClient')
 const { NotFoundError, ValidationError } = require('../utils/errors')
 const { toBaseUnitQuantity } = require('../utils/uom')
@@ -36,58 +37,48 @@ async function listInventory({ page = 1, per_page = 20, search, status } = {}) {
   return { products, total, page, per_page: take, total_pages: Math.ceil(total / take) }
 }
 
-async function getLowStockProducts() {
-  return prisma.product.findMany({
-    where: {
-      is_active: true,
-      quantity: { lte: prisma.product.fields.low_stock_threshold },
-    },
-    select: {
-      id: true,
-      name: true,
-      sku: true,
-      quantity: true,
-      low_stock_threshold: true,
-      category: { select: { id: true, name: true } },
-    },
-    orderBy: { quantity: 'asc' },
-  })
-}
+async function getLowStock({ search, page = 1, per_page = 20 } = {}) {
+  const safePage = Math.max(1, parseInt(page, 10) || 1)
+  const safePerPage = Math.min(100, Math.max(1, parseInt(per_page, 10) || 20))
+  const skip = (safePage - 1) * safePerPage
+  const cleanSearch = typeof search === 'string' ? search.trim() : ''
+  const literal = cleanSearch.replace(/[\\%_]/g, '\\$&')
+  const term = `%${literal}%`
+  const searchFilter = cleanSearch
+    ? Prisma.sql`AND (p.name ILIKE ${term} OR p.sku ILIKE ${term} OR (p.barcode IS NOT NULL AND p.barcode ILIKE ${term}))`
+    : Prisma.empty
+  const searchOrder = cleanSearch
+    ? Prisma.sql`CASE WHEN lower(p.sku) = lower(${cleanSearch}) THEN 0 WHEN p.sku ILIKE ${term} THEN 1 ELSE 2 END,`
+    : Prisma.empty
+  const countSearchFilter = cleanSearch
+    ? Prisma.sql`AND (name ILIKE ${term} OR sku ILIKE ${term} OR (barcode IS NOT NULL AND barcode ILIKE ${term}))`
+    : Prisma.empty
 
-async function getLowStockCount() {
-  // Raw query for comparing two columns
-  const result = await prisma.$queryRaw`
-    SELECT COUNT(*)::int as count
-    FROM "Product"
-    WHERE is_active = true AND quantity <= low_stock_threshold
-  `
-  return result[0].count
-}
-
-async function getLowStock(search) {
-  if (search) {
-    const literal = search.trim().replace(/[\\%_]/g, '\\$&')
-    const term = `%${literal}%`
-    return prisma.$queryRaw`
+  const [countRows, products] = await Promise.all([
+    prisma.$queryRaw`
+      SELECT COUNT(*)::int AS total
+      FROM "Product"
+      WHERE is_active = true AND quantity <= low_stock_threshold ${countSearchFilter}
+    `,
+    prisma.$queryRaw`
       SELECT p.id, p.name, p.sku, p.barcode, p.quantity, p.low_stock_threshold, p.base_unit, p.pricing_unit,
              json_build_object('id', c.id, 'name', c.name) as category
       FROM "Product" p
       LEFT JOIN "Category" c ON c.id = p.category_id
-      WHERE p.is_active = true AND p.quantity <= p.low_stock_threshold
-        AND (p.name ILIKE ${term} OR p.sku ILIKE ${term} OR (p.barcode IS NOT NULL AND p.barcode ILIKE ${term}))
-      ORDER BY CASE WHEN lower(p.sku) = lower(${search.trim()}) THEN 0
-                    WHEN p.sku ILIKE ${term} THEN 1 ELSE 2 END,
-               p.quantity ASC, p.name ASC, p.id ASC
-    `
+      WHERE p.is_active = true AND p.quantity <= p.low_stock_threshold ${searchFilter}
+      ORDER BY ${searchOrder} p.quantity ASC, p.name ASC, p.id ASC
+      LIMIT ${safePerPage} OFFSET ${skip}
+    `,
+  ])
+
+  const total = countRows[0]?.total ?? 0
+  return {
+    products,
+    page: safePage,
+    per_page: safePerPage,
+    total,
+    total_pages: Math.ceil(total / safePerPage),
   }
-  return prisma.$queryRaw`
-    SELECT p.id, p.name, p.sku, p.barcode, p.quantity, p.low_stock_threshold, p.base_unit, p.pricing_unit,
-           json_build_object('id', c.id, 'name', c.name) as category
-    FROM "Product" p
-    LEFT JOIN "Category" c ON c.id = p.category_id
-    WHERE p.is_active = true AND p.quantity <= p.low_stock_threshold
-    ORDER BY p.quantity ASC
-  `
 }
 
 async function adjustStock(productId, quantityChange, changeType, userId, notes, unit) {
@@ -285,7 +276,6 @@ async function listStockAdjustments({ page = 1, per_page = 20, is_legacy_import,
 module.exports = {
   listInventory,
   getLowStock,
-  getLowStockCount,
   adjustStock,
   restockProduct,
   manualAdjust,

@@ -2,32 +2,9 @@ const prisma = require('../utils/prismaClient')
 const { NotFoundError, ConflictError, ValidationError } = require('../utils/errors')
 const { Decimal, toMoney, roundMoney } = require('../utils/money')
 
-const DEFAULT_EXPENSE_CATEGORIES = [
-  { name: 'Rent', description: 'Store and premises rent' },
-  { name: 'Utilities', description: 'Electricity, water, internet, and trash services' },
-  { name: 'Salaries & Wages', description: 'Staff compensation and bonuses' },
-  { name: 'Maintenance & Repairs', description: 'Store and equipment servicing' },
-  { name: 'Transport & Logistics', description: 'Goods delivery, dispatch, and travel' },
-  { name: 'Packaging & Supplies', description: 'Bags, receipts, printing, and cleaning supplies' },
-  { name: 'Marketing & Advertising', description: 'Flyers, promos, and digital advertising' },
-  { name: 'Miscellaneous', description: 'Other general business operational expenses' },
-]
-
-// Seed default categories if not already present
-async function ensureDefaultCategories() {
-  for (const cat of DEFAULT_EXPENSE_CATEGORIES) {
-    await prisma.expenseCategory.upsert({
-      where: { name: cat.name },
-      update: {},
-      create: cat,
-    })
-  }
-}
-
 // ------------------- Operating Expenses -------------------
 
 async function listExpenseCategories() {
-  await ensureDefaultCategories()
   return prisma.expenseCategory.findMany({
     orderBy: { name: 'asc' },
     include: {

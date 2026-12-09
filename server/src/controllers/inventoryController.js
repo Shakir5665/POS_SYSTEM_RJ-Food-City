@@ -20,9 +20,13 @@ async function listInventory(req, res, next) {
 
 async function getLowStock(req, res, next) {
   try {
-    const { search } = req.query
-    const items = await inventoryService.getLowStock(search)
-    res.json({ success: true, data: items })
+    const { search, page = 1, per_page = 20 } = req.query
+    const result = await inventoryService.getLowStock({ search, page, per_page })
+    res.json({
+      success: true,
+      data: result.products,
+      meta: { page: result.page, per_page: result.per_page, total: result.total, total_pages: result.total_pages },
+    })
   } catch (err) {
     next(err)
   }

@@ -14,6 +14,7 @@ import {
 } from 'recharts'
 import { DashboardLayout } from '../layouts/DashboardLayout'
 import { Button } from '../components/Button'
+import { Pagination } from '../components/Pagination'
 import { PageHeader } from '../components/PageHeader'
 import { GlassCard } from '../components/GlassCard'
 import { reportsService } from '../services/reports'
@@ -92,6 +93,9 @@ export default function ReportsPage() {
   const [startDate, setStartDate] = useState(formatDate(-29))
   const [endDate, setEndDate] = useState(formatDate(0))
   const [loading, setLoading] = useState(false)
+  const [salesReturnsPage, setSalesReturnsPage] = useState(1)
+  const [purchaseReturnsPage, setPurchaseReturnsPage] = useState(1)
+  const [exportingReturns, setExportingReturns] = useState(false)
 
   const [summaryData, setSummaryData] = useState(null)
   const [purchasesSummaryData, setPurchasesSummaryData] = useState(null)
@@ -128,11 +132,11 @@ export default function ReportsPage() {
           if (request !== latestRequest.current) return
           setPurchasesSummaryData(res.data?.data ?? res.data)
         } else if (tab === 'sales-returns') {
-          const res = await reportsService.salesReturns(params)
+          const res = await reportsService.salesReturns({ ...params, page: salesReturnsPage, per_page: 20 })
           if (request !== latestRequest.current) return
           setSalesReturnsData(res.data?.data ?? res.data)
         } else if (tab === 'purchase-returns') {
-          const res = await reportsService.purchaseReturns(params)
+          const res = await reportsService.purchaseReturns({ ...params, page: purchaseReturnsPage, per_page: 20 })
           if (request !== latestRequest.current) return
           setPurchaseReturnsData(res.data?.data ?? res.data)
         } else if (tab === 'daily') {
@@ -166,7 +170,7 @@ export default function ReportsPage() {
         if (request === latestRequest.current) setLoading(false)
       }
     },
-    [startDate, endDate]
+    [startDate, endDate, salesReturnsPage, purchaseReturnsPage]
   )
 
   useEffect(() => {
@@ -216,40 +220,56 @@ export default function ReportsPage() {
     )
   }
 
-  function exportSalesReturns() {
-    if (!salesReturnsData?.returns) return
-    exportCsv(
-      'sales-returns.csv',
-      ['Return #', 'Date', 'Original Sale', 'Customer', 'Refund Amount', 'Refund Method', 'Reason', 'Handled By'],
-      salesReturnsData.returns.map((r) => [
-        `"${r.return_number}"`,
-        `"${new Date(r.return_date || r.created_at).toLocaleDateString()}"`,
-        `"${r.sale?.transaction_id || ''}"`,
-        `"${r.customer?.name || 'Walk-in'}"`,
-        r.total_refund_amount ?? 0,
-        `"${r.refund_method || 'CASH'}"`,
-        `"${r.reason || ''}"`,
-        `"${r.user?.full_name || ''}"`,
-      ])
-    )
+  async function exportSalesReturns() {
+    setExportingReturns(true)
+    try {
+      const res = await reportsService.salesReturns({ start_date: startDate, end_date: endDate, export_all: true })
+      const returns = (res.data?.data ?? res.data)?.returns ?? []
+      exportCsv(
+        'sales-returns.csv',
+        ['Return #', 'Date', 'Original Sale', 'Customer', 'Refund Amount', 'Refund Method', 'Reason', 'Handled By'],
+        returns.map((r) => [
+          `"${r.return_number}"`,
+          `"${new Date(r.return_date || r.created_at).toLocaleDateString()}"`,
+          `"${r.sale?.transaction_id || ''}"`,
+          `"${r.customer?.name || 'Walk-in'}"`,
+          r.total_refund_amount ?? 0,
+          `"${r.refund_method || 'CASH'}"`,
+          `"${r.reason || ''}"`,
+          `"${r.user?.full_name || ''}"`,
+        ])
+      )
+    } catch {
+      setReportError('The complete sales returns export couldn’t be loaded.')
+    } finally {
+      setExportingReturns(false)
+    }
   }
 
-  function exportPurchaseReturns() {
-    if (!purchaseReturnsData?.returns) return
-    exportCsv(
-      'purchase-returns.csv',
-      ['Return #', 'Date', 'Original PO', 'Supplier', 'Total Amount', 'Status', 'Reason', 'Handled By'],
-      purchaseReturnsData.returns.map((r) => [
-        `"${r.return_number}"`,
-        `"${new Date(r.return_date || r.created_at).toLocaleDateString()}"`,
-        `"${r.purchase?.purchase_number || ''}"`,
-        `"${r.supplier?.name || ''}"`,
-        r.total_amount ?? 0,
-        `"${r.settlement_status || 'PENDING'}"`,
-        `"${r.reason || ''}"`,
-        `"${r.user?.full_name || ''}"`,
-      ])
-    )
+  async function exportPurchaseReturns() {
+    setExportingReturns(true)
+    try {
+      const res = await reportsService.purchaseReturns({ start_date: startDate, end_date: endDate, export_all: true })
+      const returns = (res.data?.data ?? res.data)?.returns ?? []
+      exportCsv(
+        'purchase-returns.csv',
+        ['Return #', 'Date', 'Original PO', 'Supplier', 'Total Amount', 'Status', 'Reason', 'Handled By'],
+        returns.map((r) => [
+          `"${r.return_number}"`,
+          `"${new Date(r.return_date || r.created_at).toLocaleDateString()}"`,
+          `"${r.purchase?.purchase_number || ''}"`,
+          `"${r.supplier?.name || ''}"`,
+          r.total_amount ?? 0,
+          `"${r.settlement_status || 'PENDING'}"`,
+          `"${r.reason || ''}"`,
+          `"${r.user?.full_name || ''}"`,
+        ])
+      )
+    } catch {
+      setReportError('The complete purchase returns export couldn’t be loaded.')
+    } finally {
+      setExportingReturns(false)
+    }
   }
 
   function exportDaily() {
@@ -303,7 +323,11 @@ export default function ReportsPage() {
               type="date"
               value={startDate}
               max={endDate}
-              onChange={(e) => setStartDate(e.target.value)}
+              onChange={(e) => {
+                setStartDate(e.target.value)
+                setSalesReturnsPage(1)
+                setPurchaseReturnsPage(1)
+              }}
               className="border border-slate-200/80 rounded-xl px-3.5 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 bg-white/90 shadow-2xs font-medium text-slate-800"
             />
           </div>
@@ -313,7 +337,11 @@ export default function ReportsPage() {
               type="date"
               value={endDate}
               min={startDate}
-              onChange={(e) => setEndDate(e.target.value)}
+              onChange={(e) => {
+                setEndDate(e.target.value)
+                setSalesReturnsPage(1)
+                setPurchaseReturnsPage(1)
+              }}
               className="border border-slate-200/80 rounded-xl px-3.5 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 bg-white/90 shadow-2xs font-medium text-slate-800"
             />
           </div>
@@ -468,7 +496,7 @@ export default function ReportsPage() {
           {activeTab === 'sales-returns' && (
             <div className="space-y-4">
               <div className="flex justify-end">
-                <Button variant="secondary" size="sm" onClick={exportSalesReturns}>
+                <Button variant="secondary" size="sm" onClick={exportSalesReturns} disabled={exportingReturns}>
                   Export CSV
                 </Button>
               </div>
@@ -527,6 +555,14 @@ export default function ReportsPage() {
                       </tbody>
                     </table>
                   </div>
+                  {salesReturnsData.total_pages > 1 && (
+                    <div className="flex max-sm:flex-col max-sm:items-start max-sm:gap-2 items-center justify-between">
+                      <p className="text-xs font-medium text-slate-500">
+                        Page {salesReturnsData.page} of {salesReturnsData.total_pages} — {salesReturnsData.total} returns
+                      </p>
+                      <Pagination page={salesReturnsPage} total_pages={salesReturnsData.total_pages} onPageChange={setSalesReturnsPage} />
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -536,7 +572,7 @@ export default function ReportsPage() {
           {activeTab === 'purchase-returns' && (
             <div className="space-y-4">
               <div className="flex justify-end">
-                <Button variant="secondary" size="sm" onClick={exportPurchaseReturns}>
+                <Button variant="secondary" size="sm" onClick={exportPurchaseReturns} disabled={exportingReturns}>
                   Export CSV
                 </Button>
               </div>
@@ -595,6 +631,14 @@ export default function ReportsPage() {
                       </tbody>
                     </table>
                   </div>
+                  {purchaseReturnsData.total_pages > 1 && (
+                    <div className="flex max-sm:flex-col max-sm:items-start max-sm:gap-2 items-center justify-between">
+                      <p className="text-xs font-medium text-slate-500">
+                        Page {purchaseReturnsData.page} of {purchaseReturnsData.total_pages} — {purchaseReturnsData.total} returns
+                      </p>
+                      <Pagination page={purchaseReturnsPage} total_pages={purchaseReturnsData.total_pages} onPageChange={setPurchaseReturnsPage} />
+                    </div>
+                  )}
                 </div>
               )}
             </div>

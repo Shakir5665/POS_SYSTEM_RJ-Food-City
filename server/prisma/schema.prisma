@@ -158,6 +158,17 @@ model DailyTransactionCounter {
   updated_at DateTime @updatedAt
 }
 
+model DashboardFinancialSummary {
+  business_date     DateTime @db.Date
+  shard             Int      @db.SmallInt
+  gross_sales       Decimal  @default(0) @db.Decimal(24, 2)
+  sales_returns     Decimal  @default(0) @db.Decimal(24, 2)
+  gross_purchases   Decimal  @default(0) @db.Decimal(24, 2)
+  purchase_returns Decimal  @default(0) @db.Decimal(24, 2)
+
+  @@id([business_date, shard])
+}
+
 model SaleItem {
   id                          String            @id @default(uuid())
   sale_id                     String

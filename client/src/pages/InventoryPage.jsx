@@ -94,11 +94,10 @@ export default function InventoryPage() {
       const params = { page, per_page: 20, search: cleanSearch }
 
       if (activeTab === 'low') {
-        res = await inventoryService.lowStock(cleanSearch, signal)
+        res = await inventoryService.lowStock(params, signal)
         if (signal.aborted) return
-        const data = res.data?.data || []
-        setProducts(data)
-        setMeta({ page: 1, total_pages: 1, total: data.length })
+        setProducts(res.data?.data || [])
+        setMeta(res.data?.meta || { page: 1, total_pages: 1, total: 0 })
       } else if (activeTab === 'out') {
         res = await inventoryService.list({ ...params, status: 'out' }, signal)
         if (signal.aborted) return
@@ -126,11 +125,11 @@ export default function InventoryPage() {
   const fetchStats = useCallback(async () => {
     const [allRes, lowRes, outRes] = await Promise.allSettled([
       inventoryService.list({ per_page: 1 }),
-      inventoryService.lowStock(),
+      inventoryService.lowStock({ per_page: 1 }),
       inventoryService.list({ per_page: 1, status: 'out' }),
     ])
     const total = allRes.status === 'fulfilled' ? allRes.value?.data?.meta?.total ?? 0 : '—'
-    const low = lowRes.status === 'fulfilled' ? lowRes.value?.data?.data?.length ?? 0 : '—'
+    const low = lowRes.status === 'fulfilled' ? lowRes.value?.data?.meta?.total ?? 0 : '—'
     const out = outRes.status === 'fulfilled' ? outRes.value?.data?.meta?.total ?? 0 : '—'
     setStats({ total, low, out })
   }, [])
@@ -449,7 +448,7 @@ export default function InventoryPage() {
             />
 
             {/* Pagination */}
-            {activeTab !== 'low' && meta.total_pages > 1 && (
+            {meta.total_pages > 1 && (
               <div className="flex max-sm:flex-col max-sm:items-start max-sm:gap-2 items-center justify-between pt-1">
                 <p className="text-xs font-medium text-slate-500">
                   Page {meta.page} of {meta.total_pages} &mdash; {meta.total} results
