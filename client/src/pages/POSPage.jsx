@@ -401,6 +401,11 @@ export function InlineCustomerSelector({ customer, customersList = [], onSelect,
   const containerRef = useRef(null)
   const inputRef = useRef(null)
 
+  function openSelector() {
+    if (!isOpen) setResolvedCustomerQuery(null)
+    setIsOpen(true)
+  }
+
   const localCustomers = useMemo(() => {
     if (isOpen && resolvedCustomerQuery === query.trim()) return extraCustomers
     const map = new Map()
@@ -416,7 +421,6 @@ export function InlineCustomerSelector({ customer, customersList = [], onSelect,
   // Background search to discover uncached customers in database without blocking UI
   useEffect(() => {
     if (!isOpen) return
-    setResolvedCustomerQuery(null)
     const controller = new AbortController()
     const timeout = setTimeout(async () => {
       try {
@@ -498,7 +502,7 @@ export function InlineCustomerSelector({ customer, customersList = [], onSelect,
         <div className="flex items-center justify-between px-3 py-1.5 rounded-xl border border-primary-200/90 bg-primary-50/80 backdrop-blur-sm hover:bg-primary-50 transition shadow-2xs">
           <div
             onClick={() => {
-              setIsOpen(true)
+              openSelector()
               setTimeout(() => inputRef.current?.focus(), 50)
             }}
             className="flex-1 min-w-0 cursor-pointer flex items-center gap-2"
@@ -542,17 +546,17 @@ export function InlineCustomerSelector({ customer, customersList = [], onSelect,
             type="text"
             data-testid="customer-search-inline-input"
             value={query}
-            onFocus={() => setIsOpen(true)}
+            onFocus={openSelector}
             onChange={(e) => {
               const val = e.target.value
               setQuery(val)
-              setIsOpen(true)
+              openSelector()
               setSelectedIndex(val.trim() ? 1 : 0)
             }}
             onKeyDown={(e) => {
               if (!isOpen) {
                 if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-                  setIsOpen(true)
+                  openSelector()
                   return
                 }
                 return
@@ -1008,17 +1012,16 @@ export const CartItem = memo(function CartItem({
     <div
       id={`cart-item-${item.product_id}`}
       data-cart-item
-      className={`relative isolate overflow-hidden rounded-2xl border p-3 transition-all duration-200 ${
+      className={`relative rounded-2xl border p-3 ${
         isEditingQuantity || isEditingOurPrice
-          ? 'border-4 border-emerald-800 bg-gradient-to-br from-[#132a22] via-[#10221d] to-[#0d1916] shadow-[0_0_18px_2px_rgba(16,185,129,0.28),inset_0_0_0_1px_rgba(110,231,183,0.72),inset_0_0_18px_rgba(16,185,129,0.14)]'
+          ? 'border-4 border-emerald-800 bg-gradient-to-br from-[#132a22] via-[#10221d] to-[#0d1916] shadow-[0_0_8px_rgba(16,185,129,0.28)]'
           : isLastAdded
-          ? 'border-blue-400/90 bg-gradient-to-br from-[#082f75] via-[#071f50] to-[#041638] shadow-[0_0_20px_-5px_rgba(0,132,255,0.42),inset_0_1px_0_rgba(255,255,255,0.12)] ring-1 ring-blue-400/40'
+          ? 'border-blue-400/90 bg-gradient-to-br from-[#082f75] via-[#071f50] to-[#041638] ring-1 ring-blue-400/40'
           : isSelected
-          ? 'border-blue-400/75 bg-gradient-to-br from-[#082b6d] via-[#061e4b] to-[#041535] shadow-[0_0_16px_-6px_rgba(0,132,255,0.35),inset_0_1px_0_rgba(255,255,255,0.1)] ring-1 ring-blue-400/30'
-          : 'border-blue-500/45 bg-gradient-to-br from-[#08265d] via-[#061a40] to-[#04132e] shadow-[0_8px_20px_-12px_rgba(0,32,92,0.8),inset_0_1px_0_rgba(255,255,255,0.08)] hover:border-blue-400/75 hover:shadow-[0_0_18px_-5px_rgba(0,132,255,0.3),inset_0_1px_0_rgba(255,255,255,0.1)]'
+          ? 'border-blue-400/75 bg-gradient-to-br from-[#082b6d] via-[#061e4b] to-[#041535] ring-1 ring-blue-400/30'
+          : 'border-blue-500/45 bg-gradient-to-br from-[#08265d] via-[#061a40] to-[#04132e] hover:border-blue-400/75'
       }`}
     >
-      <div aria-hidden="true" className="pointer-events-none absolute -right-8 -top-12 z-0 h-28 w-3/4 rotate-[-12deg] rounded-full bg-gradient-to-r from-transparent via-blue-500/10 to-sky-400/25 blur-2xl" />
       <div className="relative z-10 flex items-start justify-between gap-2">
         <div className="flex-1 min-w-0">
           <div className="min-w-0">
@@ -1032,7 +1035,7 @@ export const CartItem = memo(function CartItem({
             </div>
           </div>
 
-          <div className="relative mt-1.5 flex max-sm:flex-wrap items-center justify-between gap-2 rounded-xl border border-blue-400/35 bg-[#061d49]/90 px-2.5 py-2 text-xs shadow-[inset_0_1px_0_rgba(147,197,253,0.12)] backdrop-blur-sm">
+          <div className="relative mt-1.5 flex max-sm:flex-wrap items-center justify-between gap-2 rounded-xl border border-blue-400/35 bg-[#061d49] px-2.5 py-2 text-xs">
             {/* Left: Discount Checkbox */}
             <div className="flex items-center gap-1.5 min-w-0">
               {hasPredefinedDiscount ? (
@@ -1115,7 +1118,7 @@ export const CartItem = memo(function CartItem({
       <div className="relative z-10 mt-2.5 flex items-center justify-between gap-2 border-t border-blue-300/35 pt-2.5">
         {/* Quantity control with - / + buttons and Our Price editing box */}
         <div className="flex min-w-0 flex-1 items-center gap-1.5 flex-wrap">
-          <div className="flex items-center overflow-hidden rounded-xl border-2 border-sky-400/80 bg-[#041a42] shadow-[0_0_12px_-4px_rgba(0,174,255,0.55),inset_0_1px_0_rgba(147,197,253,0.14)] focus-within:border-cyan-300 focus-within:ring-2 focus-within:ring-cyan-400/25">
+          <div className="flex items-center overflow-hidden rounded-xl border-2 border-sky-400/80 bg-[#041a42] focus-within:border-cyan-300 focus-within:ring-2 focus-within:ring-cyan-400/25">
             <button
               type="button"
               id={`cart-qty-dec-${index}`}
@@ -1164,7 +1167,7 @@ export const CartItem = memo(function CartItem({
 
           {/* Unit pill switchers for Weight / Volume */}
           {item.unit_category === 'WEIGHT' && (
-            <div className="flex overflow-hidden rounded-xl border border-blue-400/45 text-xs shadow-[inset_0_1px_0_rgba(147,197,253,0.12)]">
+            <div className="flex overflow-hidden rounded-xl border border-blue-400/45 text-xs">
               <button
                 type="button"
                 onClick={() => onUnitChange(item.product_id, 'g')}
@@ -1183,7 +1186,7 @@ export const CartItem = memo(function CartItem({
           )}
 
           {item.unit_category === 'VOLUME' && (
-            <div className="flex overflow-hidden rounded-xl border border-blue-400/45 text-xs shadow-[inset_0_1px_0_rgba(147,197,253,0.12)]">
+            <div className="flex overflow-hidden rounded-xl border border-blue-400/45 text-xs">
               <button
                 type="button"
                 onClick={() => onUnitChange(item.product_id, 'ml')}
@@ -1202,7 +1205,7 @@ export const CartItem = memo(function CartItem({
           )}
 
           {item.unit_category === 'LENGTH' && (
-            <div className="flex overflow-hidden rounded-xl border border-blue-400/45 text-xs shadow-[inset_0_1px_0_rgba(147,197,253,0.12)]">
+            <div className="flex overflow-hidden rounded-xl border border-blue-400/45 text-xs">
               {['m', 'cm', 'yd'].map((u) => (
                 <button
                   key={u}
@@ -1222,7 +1225,7 @@ export const CartItem = memo(function CartItem({
           {item.unit_category === 'COUNT' && <span className="h-8 w-px flex-shrink-0 bg-blue-300/35" />}
 
           {/* Our Price editing box directly next to the product count box */}
-          <div className="flex items-center gap-1 rounded-xl border border-cyan-400/65 bg-[#061a40] px-2 py-1 shadow-[0_0_12px_-5px_rgba(34,211,238,0.55),inset_0_1px_0_rgba(147,197,253,0.12)] focus-within:border-cyan-300 focus-within:ring-2 focus-within:ring-cyan-400/25">
+          <div className="flex items-center gap-1 rounded-xl border border-cyan-400/65 bg-[#061a40] px-2 py-1 focus-within:border-cyan-300 focus-within:ring-2 focus-within:ring-cyan-400/25">
             <svg className="h-3.5 w-3.5 flex-shrink-0 text-cyan-300" viewBox="0 0 24 24" fill="none" aria-hidden="true">
               <path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0l-7.2-7.2a2 2 0 0 1 0-2.8l7.2-7.2a2 2 0 0 1 1.4-.6H20a2 2 0 0 1 2 2v8.1a2 2 0 0 1-1.4 1.5Z" transform="translate(-1 -1)" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
               <circle cx="16.5" cy="7.5" r="1.4" fill="currentColor" />
@@ -1306,7 +1309,7 @@ export const CartItem = memo(function CartItem({
 
         {/* Line total */}
         <div className="flex flex-shrink-0 items-center gap-2.5">
-          <p className="min-w-[70px] whitespace-nowrap text-right text-base font-extrabold tracking-tight text-cyan-300 drop-shadow-[0_0_8px_rgba(34,211,238,0.28)]">
+          <p className="min-w-[70px] whitespace-nowrap text-right text-base font-extrabold tracking-tight text-cyan-300">
             {formatCurrency(fromPesewas(lineTotalPesewas(item)))}
           </p>
         </div>
@@ -1325,6 +1328,11 @@ export const CartItem = memo(function CartItem({
   )
 })
 
+const POS_PRODUCT_CARD_HEIGHT = 336
+const POS_PRODUCT_ROW_GAP = 12
+const POS_PRODUCT_ROW_STRIDE = POS_PRODUCT_CARD_HEIGHT + POS_PRODUCT_ROW_GAP
+const POS_PRODUCT_OVERSCAN_ROWS = 2
+
 const ProductCard = memo(function ProductCard({
   product,
   isSelected,
@@ -1338,20 +1346,28 @@ const ProductCard = memo(function ProductCard({
       data-testid={`product-card-${product.id}`}
       onClick={() => onAddProduct(product)}
       disabled={isOut}
-      className={`pos-product-card group relative bg-gradient-to-br from-white/95 via-white/84 to-blue-50/55 backdrop-blur-md rounded-2xl p-3.5 text-left shadow-glass-sm border transition-all duration-200 hover:shadow-glass hover:-translate-y-0.5 active:translate-y-0 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:translate-y-0 ${
+      className={`pos-product-card group relative h-[336px] rounded-xl bg-white p-3.5 text-left border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 disabled:opacity-50 disabled:cursor-not-allowed ${
         isSelected
-          ? 'border-primary-500 ring-2 ring-primary-500/30 ring-offset-2 ring-offset-slate-50'
+          ? 'border-primary-600 bg-blue-50 ring-1 ring-primary-500/25'
           : isOut
-          ? 'border-slate-200/60'
-          : 'border-white/90 hover:border-primary-200/80'
+          ? 'border-slate-200'
+          : 'border-slate-200 hover:border-primary-300 hover:bg-blue-50/40'
       }`}
     >
-      <div className="pos-product-image relative w-full h-24 sm:h-28 overflow-hidden rounded-xl mb-3 border border-white shadow-inner">
+      <div className="pos-product-image relative w-full h-24 sm:h-28 overflow-hidden rounded-xl mb-3 border border-slate-100">
         {unifiedProductImageUrl || product.image_url ? (
-          <img src={unifiedProductImageUrl || product.image_url} alt={unifiedProductImageUrl ? '' : product.name} className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]" />
+          <img
+            src={unifiedProductImageUrl || product.image_url}
+            alt={unifiedProductImageUrl ? '' : product.name}
+            width="256"
+            height="224"
+            loading="lazy"
+            decoding="async"
+            className="h-full w-full object-cover"
+          />
         ) : (
           <div className="w-full h-full bg-gradient-to-br from-blue-50 via-slate-50 to-indigo-100/80 flex items-center justify-center">
-            <div className="w-12 h-12 rounded-2xl border border-white/90 bg-white/70 shadow-sm flex items-center justify-center">
+            <div className="w-12 h-12 rounded-2xl border border-white/90 bg-white/70 flex items-center justify-center">
               <svg className="w-7 h-7 text-blue-300" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.25}>
                 <path strokeLinecap="round" strokeLinejoin="round" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
               </svg>
@@ -1380,7 +1396,7 @@ const ProductCard = memo(function ProductCard({
         </span>
 
         {/* Existing Quantity below the price */}
-        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/90 bg-white/55 px-2 py-1.5 text-xs shadow-[inset_0_1px_0_rgba(255,255,255,0.9)]">
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5 text-xs">
           <div className="flex items-center gap-1 text-slate-500">
             <span className="font-normal text-slate-400 text-3xs">Qty:</span>
             <span className={`font-bold text-xs ${isOut ? 'text-danger-600' : Number(product.quantity) <= Number(product.low_stock_threshold) ? 'text-amber-600' : 'text-slate-800'}`}>
@@ -1401,18 +1417,109 @@ const POSProductGrid = memo(function POSProductGrid({
   selectedProductIndex,
   unifiedProductImageUrl,
   onAddProduct,
+  productColumnCount,
+  viewportRef,
 }) {
+  const [scrollTop, setScrollTop] = useState(0)
+  const [viewportHeight, setViewportHeight] = useState(0)
+  const columnCount = Math.max(1, productColumnCount || 2)
+  const totalRows = Math.ceil(products.length / columnCount)
+
+  useEffect(() => {
+    const viewport = viewportRef.current
+    if (!viewport) return undefined
+
+    let frameId = 0
+    let sizeFrameId = 0
+    const syncScroll = () => {
+      if (frameId) return
+      frameId = window.requestAnimationFrame(() => {
+        frameId = 0
+        setScrollTop(viewport.scrollTop)
+      })
+    }
+    const syncSize = () => setViewportHeight(viewport.clientHeight)
+    const scheduleSizeSync = () => {
+      if (sizeFrameId) return
+      sizeFrameId = window.requestAnimationFrame(() => {
+        sizeFrameId = 0
+        syncSize()
+      })
+    }
+    syncScroll()
+    scheduleSizeSync()
+    viewport.addEventListener('scroll', syncScroll, { passive: true })
+
+    let observer
+    if (typeof ResizeObserver !== 'undefined') {
+      observer = new ResizeObserver(syncSize)
+      observer.observe(viewport)
+    } else {
+      window.addEventListener('resize', scheduleSizeSync)
+    }
+
+    return () => {
+      viewport.removeEventListener('scroll', syncScroll)
+      if (frameId) window.cancelAnimationFrame(frameId)
+      if (sizeFrameId) window.cancelAnimationFrame(sizeFrameId)
+      observer?.disconnect()
+      window.removeEventListener('resize', scheduleSizeSync)
+    }
+  }, [viewportRef])
+
+  useLayoutEffect(() => {
+    const viewport = viewportRef.current
+    if (!viewport || products.length === 0) return
+    const height = viewport.clientHeight || viewportHeight
+    if (!height) return
+
+    const safeIndex = Math.min(Math.max(selectedProductIndex, 0), products.length - 1)
+    const rowTop = Math.floor(safeIndex / columnCount) * POS_PRODUCT_ROW_STRIDE
+    const rowBottom = rowTop + POS_PRODUCT_CARD_HEIGHT
+    let nextScrollTop = viewport.scrollTop
+    if (rowTop < nextScrollTop) nextScrollTop = rowTop
+    else if (rowBottom > nextScrollTop + height) nextScrollTop = rowBottom - height
+    if (nextScrollTop !== viewport.scrollTop) {
+      viewport.scrollTop = nextScrollTop
+    }
+  }, [products, selectedProductIndex, columnCount, viewportHeight, viewportRef])
+
+  const estimatedHeight = viewportHeight || POS_PRODUCT_ROW_STRIDE * 4
+  const firstVisibleRow = Math.floor(scrollTop / POS_PRODUCT_ROW_STRIDE)
+  const startRow = Math.max(0, firstVisibleRow - POS_PRODUCT_OVERSCAN_ROWS)
+  const endRow = Math.min(
+    totalRows,
+    Math.ceil((scrollTop + estimatedHeight) / POS_PRODUCT_ROW_STRIDE) + POS_PRODUCT_OVERSCAN_ROWS
+  )
+  const startIndex = startRow * columnCount
+  const endIndex = Math.min(products.length, endRow * columnCount)
+
   return (
-    <div className="pos-product-grid grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
-      {products.map((product, idx) => (
-        <ProductCard
-          key={product.id}
-          product={product}
-          isSelected={selectedProductIndex === idx}
-          unifiedProductImageUrl={unifiedProductImageUrl}
-          onAddProduct={onAddProduct}
-        />
-      ))}
+    <div
+      className="pos-product-grid-virtual relative w-full"
+      style={{ height: Math.max(0, totalRows * POS_PRODUCT_ROW_STRIDE - POS_PRODUCT_ROW_GAP) }}
+    >
+      <div
+        className="pos-product-grid absolute left-0 right-0 top-0 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3"
+        style={{
+          top: startRow * POS_PRODUCT_ROW_STRIDE,
+          gridTemplateColumns: `repeat(${columnCount}, minmax(0, 1fr))`,
+          gridAutoRows: `${POS_PRODUCT_CARD_HEIGHT}px`,
+        }}
+      >
+        {products.slice(startIndex, endIndex).map((product, offset) => {
+          const idx = startIndex + offset
+          return (
+            <ProductCard
+              key={product.id}
+              product={product}
+              isSelected={selectedProductIndex === idx}
+              unifiedProductImageUrl={unifiedProductImageUrl}
+              onAddProduct={onAddProduct}
+            />
+          )
+        })}
+      </div>
     </div>
   )
 })
@@ -1491,6 +1598,7 @@ export default function POSPage() {
   scannerModalRef.current = isAnyModalOpen || isSubmitting
 
   const searchRef = useRef(null)
+  const productGridViewportRef = useRef(null)
   const cartContainerRef = useRef(null)
   const cartEndRef = useRef(null)
   const lastAddedProductIdRef = useRef(null)
@@ -1903,19 +2011,6 @@ export default function POSPage() {
       setSelectedProductIndex(0)
     }
   }, [searchQuery, setSelectedProductIndex])
-
-  // Scroll highlighted product card into view during keyboard navigation
-  useEffect(() => {
-    if (products.length > 0 && selectedProductIndex >= 0 && selectedProductIndex < products.length) {
-      const targetProd = products[selectedProductIndex]
-      if (targetProd) {
-        const el = document.getElementById(`product-card-${targetProd.id}`)
-        if (el && typeof el.scrollIntoView === 'function') {
-          el.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
-        }
-      }
-    }
-  }, [selectedProductIndex, products])
 
   // Close search dropdown when clicking outside
   useEffect(() => {
@@ -2339,7 +2434,11 @@ export default function POSPage() {
                         <img
                           src={unifiedProductImageUrl || product.image_url}
                           alt=""
-                          className={`h-11 w-11 flex-shrink-0 rounded-xl border object-cover shadow-sm ${
+                          width="44"
+                          height="44"
+                          loading="lazy"
+                          decoding="async"
+                          className={`h-11 w-11 flex-shrink-0 rounded-xl border object-cover ${
                             isSelected ? 'border-white/20' : 'border-slate-200'
                           }`}
                         />
@@ -2464,12 +2563,12 @@ export default function POSPage() {
         )}
 
         {/* Product grid */}
-        <div className="flex-1 overflow-y-auto">
+        <div ref={productGridViewportRef} className="min-h-0 flex-1 overflow-y-auto">
           {isLoadingProducts && (
             <div className="pos-product-grid grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
               {Array.from({ length: 12 }).map((_, i) => (
-                <div key={i} className="bg-white/80 backdrop-blur-md rounded-2xl p-3 border border-white/90 shadow-glass-sm animate-pulse">
-                  <div className="w-full h-24 bg-slate-200/80 rounded-xl mb-2.5" />
+                <div key={i} className="rounded-xl border border-slate-200 bg-white p-3">
+                  <div className="w-full h-24 bg-slate-200 rounded-lg mb-2.5" />
                   <div className="h-4 bg-slate-200/80 rounded mb-1.5" />
                   <div className="h-3 bg-slate-100 rounded w-2/3" />
                 </div>
@@ -2493,13 +2592,15 @@ export default function POSPage() {
               selectedProductIndex={selectedProductIndex}
               unifiedProductImageUrl={unifiedProductImageUrl}
               onAddProduct={handleAddProduct}
+              productColumnCount={productColumnCount}
+              viewportRef={productGridViewportRef}
             />
           )}
         </div>
       </div>
 
       {/* ── RIGHT PANEL: Cart + Payment ── */}
-      <div className="pos-cart relative z-20 flex w-[clamp(460px,32.4vw,622px)] flex-shrink-0 flex-col border-l border-white/90 bg-white/90 shadow-glass-xl backdrop-blur-xl">
+      <div className="pos-cart relative z-20 flex w-[clamp(460px,32.4vw,622px)] flex-shrink-0 flex-col border-l border-slate-200 bg-white">
         {/* Cart header */}
         <div className="flex items-center justify-between border-b border-slate-100 bg-white/90 px-5 py-3.5">
           <div className="flex items-center gap-2">
@@ -2585,7 +2686,7 @@ export default function POSPage() {
         </div>
 
         {/* Totals + actions */}
-        <div className="space-y-3 border-t border-white/90 bg-gradient-to-br from-white/90 via-white/80 to-blue-50/55 px-5 py-3.5 shadow-[0_-8px_20px_-20px_rgba(37,99,235,0.32)] backdrop-blur-xl">
+        <div className="space-y-3 border-t border-slate-200 bg-white px-5 py-3.5">
           {/* Breakdown summary */}
           <div className="space-y-1 border-y border-slate-100 py-2 text-xs font-semibold text-slate-600">
             {Number(predefined_discounts || 0) > 0 && (
@@ -2602,7 +2703,7 @@ export default function POSPage() {
             )}
           </div>
 
-          <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200/90 bg-white/85 px-3 py-2 text-sm shadow-2xs">
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm">
             <label htmlFor="pos-additional-charge" className="font-semibold text-slate-700">Additional Charge</label>
             <div className="flex w-36 items-center rounded-lg border border-slate-200 bg-white px-2 focus-within:border-primary-400 focus-within:ring-2 focus-within:ring-primary-500/20">
               <span className="mr-1 text-xs font-semibold text-slate-500">{currencySymbol}</span>
@@ -2640,7 +2741,7 @@ export default function POSPage() {
           </div>
 
           {/* Total */}
-          <div className="flex max-sm:flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/90 bg-gradient-to-r from-white/85 via-blue-50/60 to-indigo-50/55 px-3 py-2 shadow-[0_7px_18px_-16px_rgba(37,99,235,0.5),inset_0_1px_0_rgba(255,255,255,0.95)] backdrop-blur-md">
+          <div className="flex max-sm:flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-gradient-to-r from-white via-blue-50/60 to-indigo-50/55 px-3 py-2">
             <div>
               <span className="block text-base font-extrabold leading-tight tracking-tight text-slate-900">Grand Total</span>
               <span className="text-xs font-medium text-slate-500">
@@ -2655,7 +2756,7 @@ export default function POSPage() {
             variant="primary"
             size="lg"
             data-testid="pos-charge-button"
-            className="w-full border border-white/15 !bg-gradient-to-r !from-slate-950 !via-blue-950 !to-indigo-950 py-4 text-lg font-bold !text-white !shadow-[0_14px_30px_-12px_rgba(15,23,42,0.62),inset_0_1px_0_rgba(255,255,255,0.2)] !ring-1 !ring-white/15 backdrop-blur-xl transition hover:-translate-y-0.5 hover:!from-slate-900 hover:!via-blue-900 hover:!to-indigo-900 active:translate-y-0 focus:!ring-blue-300"
+            className="w-full border border-white/15 !bg-gradient-to-r !from-slate-950 !via-blue-950 !to-indigo-950 py-4 text-lg font-bold !text-white !shadow-md !ring-1 !ring-white/15 hover:!from-slate-900 hover:!via-blue-900 hover:!to-indigo-900 focus:!ring-blue-300"
             disabled={items.length === 0}
             onClick={handleOpenPayment}
           >

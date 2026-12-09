@@ -1,30 +1,58 @@
-import { useEffect, useState } from 'react'
+import { Component, Suspense, lazy, useEffect, useState } from 'react'
 import { Routes, Route, Navigate, Link } from 'react-router-dom'
 import { useAuth } from './hooks/useAuth'
 import AppSplashScreen from './components/loading/AppSplashScreen'
 import SystemLockedPage from './pages/SystemLockedPage'
 import LoginPage from './pages/LoginPage'
 import POSPage from './pages/POSPage'
-import ProductsPage from './pages/ProductsPage'
-import ProductFormPage from './pages/ProductFormPage'
-import ProductCategoriesPage from './pages/ProductCategoriesPage'
-import VariationsPage from './pages/VariationsPage'
-import BrandsPage from './pages/BrandsPage'
-import InventoryPage from './pages/InventoryPage'
-import CustomersPage from './pages/CustomersPage'
-import CustomerDetailPage from './pages/CustomerDetailPage'
-import SuppliersPage from './pages/SuppliersPage'
-import PurchasesPage from './pages/PurchasesPage'
-import SalesPage from './pages/SalesPage'
-import SalesReturnsPage from './pages/SalesReturnsPage'
-import CreateSaleReturnPage from './pages/CreateSaleReturnPage'
-import FinancePage from './pages/FinancePage'
-import DashboardPage from './pages/DashboardPage'
-import ReportsPage from './pages/ReportsPage'
-import UsersPage from './pages/UsersPage'
-import SettingsPage from './pages/SettingsPage'
-import MigrationPage from './pages/MigrationPage'
-import SystemAdminPage from './pages/SystemAdminPage'
+
+const ProductsPage = lazy(() => import('./pages/ProductsPage'))
+const ProductFormPage = lazy(() => import('./pages/ProductFormPage'))
+const ProductCategoriesPage = lazy(() => import('./pages/ProductCategoriesPage'))
+const VariationsPage = lazy(() => import('./pages/VariationsPage'))
+const BrandsPage = lazy(() => import('./pages/BrandsPage'))
+const InventoryPage = lazy(() => import('./pages/InventoryPage'))
+const CustomersPage = lazy(() => import('./pages/CustomersPage'))
+const CustomerDetailPage = lazy(() => import('./pages/CustomerDetailPage'))
+const SuppliersPage = lazy(() => import('./pages/SuppliersPage'))
+const PurchasesPage = lazy(() => import('./pages/PurchasesPage'))
+const SalesPage = lazy(() => import('./pages/SalesPage'))
+const SalesReturnsPage = lazy(() => import('./pages/SalesReturnsPage'))
+const CreateSaleReturnPage = lazy(() => import('./pages/CreateSaleReturnPage'))
+const FinancePage = lazy(() => import('./pages/FinancePage'))
+const DashboardPage = lazy(() => import('./pages/DashboardPage'))
+const ReportsPage = lazy(() => import('./pages/ReportsPage'))
+const UsersPage = lazy(() => import('./pages/UsersPage'))
+const SettingsPage = lazy(() => import('./pages/SettingsPage'))
+const MigrationPage = lazy(() => import('./pages/MigrationPage'))
+const SystemAdminPage = lazy(() => import('./pages/SystemAdminPage'))
+
+class RouteLoadBoundary extends Component {
+  state = { hasError: false }
+
+  static getDerivedStateFromError() {
+    return { hasError: true }
+  }
+
+  componentDidCatch(error) {
+    console.error('Page chunk failed to load:', error)
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <main className="mx-auto mt-12 max-w-lg rounded-xl border border-amber-200 bg-amber-50 p-5 text-slate-800" role="alert">
+          <h1 className="font-bold">This page couldn’t be loaded.</h1>
+          <p className="my-2 text-sm">Refresh the page to try loading it again.</p>
+          <button type="button" className="text-sm font-semibold text-blue-700 underline" onClick={() => window.location.reload()}>
+            Refresh page
+          </button>
+        </main>
+      )
+    }
+    return this.props.children
+  }
+}
 
 function ProtectedRoute({ children, roles }) {
   const { isAuthenticated, isLoading, initializationError, user } = useAuth()
@@ -94,6 +122,12 @@ export default function App() {
 
   return (
     <>
+    <RouteLoadBoundary>
+    <Suspense fallback={(
+      <main className="flex min-h-[40vh] items-center justify-center text-sm font-medium text-slate-500" role="status" aria-live="polite">
+        Loading page…
+      </main>
+    )}>
     <Routes>
       {/* Public */}
       <Route
@@ -371,6 +405,8 @@ export default function App() {
       <Route path="/" element={<Navigate to="/pos" replace />} />
       <Route path="*" element={<Navigate to="/login" replace />} />
     </Routes>
+    </Suspense>
+    </RouteLoadBoundary>
     {splashVisible && (
       <AppSplashScreen
         isSlow={isSlow}

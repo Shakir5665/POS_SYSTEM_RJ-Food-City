@@ -22,8 +22,8 @@ async function generateTransactionId() {
     if (!current) {
       const [existing] = await tx.$queryRaw`
         SELECT COALESCE(MAX(
-          CASE WHEN substring(transaction_id FROM ${lastDigitPosition}) ~ '^[0-9]+$'
-               THEN substring(transaction_id FROM ${lastDigitPosition})::integer END
+          CASE WHEN substring(transaction_id FROM CAST(${lastDigitPosition} AS INTEGER)) ~ '^[0-9]+$'
+               THEN substring(transaction_id FROM CAST(${lastDigitPosition} AS INTEGER))::integer END
         ), 0)::integer AS sequence
         FROM "Sale"
         WHERE transaction_id LIKE ${`${prefix}%`}
