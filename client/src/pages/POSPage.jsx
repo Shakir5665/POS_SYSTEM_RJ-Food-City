@@ -1431,10 +1431,10 @@ const ProductCard = memo(function ProductCard({
         </span>
 
         {/* Existing Quantity below the price */}
-        <div className="mt-1.5 flex flex-wrap items-center justify-between gap-1.5 rounded-md border border-slate-200 bg-slate-50 px-1.5 py-1 text-[11px]">
-          <div className="flex items-center gap-1 text-slate-500">
-            <span className="font-normal text-slate-400 text-[9.5px]">Qty:</span>
-            <span className={`font-bold text-[11px] leading-none ${isOut ? 'text-danger-600' : Number(product.quantity) <= Number(product.low_stock_threshold) ? 'text-amber-600' : 'text-slate-800'}`}>
+        <div className="mt-1.5 flex items-center justify-between gap-1 rounded-md border border-slate-200 bg-slate-50 px-1.5 py-1 text-[10.5px]">
+          <div className="flex min-w-0 items-center gap-1 text-slate-500">
+            <span className="shrink-0 font-normal text-slate-400 text-[9.5px]">Qty:</span>
+            <span className={`truncate font-bold text-[10.5px] leading-none ${isOut ? 'text-danger-600' : Number(product.quantity) <= Number(product.low_stock_threshold) ? 'text-amber-600' : 'text-slate-800'}`}>
               {formatQuantityWithUnit(product.quantity, product.base_unit)}
             </span>
           </div>
@@ -1535,7 +1535,7 @@ const POSProductGrid = memo(function POSProductGrid({
       style={{ height: Math.max(0, totalRows * POS_PRODUCT_ROW_STRIDE - POS_PRODUCT_ROW_GAP) }}
     >
       <div
-        className="pos-product-grid absolute left-0 right-0 top-0 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5"
+        className="pos-product-grid absolute left-0 right-0 top-0 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2.5"
         style={{
           top: startRow * POS_PRODUCT_ROW_STRIDE,
           gridTemplateColumns: `repeat(${columnCount}, minmax(0, 1fr))`,
@@ -3160,7 +3160,7 @@ export default function POSPage() {
         {/* Product grid */}
         <div ref={productGridViewportRef} className="min-h-0 flex-1 overflow-y-auto">
           {isLoadingProducts && (
-            <div className="pos-product-grid grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5">
+            <div className="pos-product-grid grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2.5">
               {Array.from({ length: 12 }).map((_, i) => (
                 <div key={i} className="h-[248px] rounded-xl border border-slate-200 bg-white p-2.5">
                   <div className="w-full h-16 sm:h-[72px] bg-slate-200 rounded-lg mb-2" />

@@ -73,7 +73,6 @@ function compressionMiddleware(req, res, next) {
 
   const rawWrite = res.write.bind(res)
   const rawEnd = res.end.bind(res)
-  const rawOn = res.on.bind(res)
 
   let decided = false
   let compressing = false
@@ -81,8 +80,6 @@ function compressionMiddleware(req, res, next) {
   let bufferedChunks = []
   let bufferedLength = 0
   let ended = false
-
-  const listeners = []
 
   function startPassthrough() {
     decided = true
@@ -110,6 +107,9 @@ function compressionMiddleware(req, res, next) {
         compressor.pause()
       }
     })
+    compressor.on('drain', () => {
+      res.emit('drain')
+    })
     compressor.on('end', () => {
       rawEnd()
     })
@@ -120,35 +120,14 @@ function compressionMiddleware(req, res, next) {
       }
     })
 
-    for (const [event, listener] of listeners) {
-      if (event === 'drain') {
-        compressor.on('drain', listener)
-      }
-    }
-
     for (const chunk of bufferedChunks) {
       compressor.write(chunk)
     }
     bufferedChunks = []
   }
 
-  res.on = function on(event, listener) {
-    if (event === 'drain') {
-      listeners.push([event, listener])
-      rawOn('drain', () => {
-        if (compressor) {
-          compressor.resume()
-        } else {
-          listener()
-        }
-      })
-      return res
-    }
-    return rawOn(event, listener)
-  }
-
-  rawOn('drain', () => {
-    if (compressor) {
+  res.on('drain', () => {
+    if (compressor && compressor.isPaused()) {
       compressor.resume()
     }
   })
@@ -193,8 +172,7 @@ function compressionMiddleware(req, res, next) {
     const contentLength = Number(res.getHeader('Content-Length'))
     if (Number.isFinite(contentLength) && contentLength >= COMPRESSION_THRESHOLD_BYTES) {
       startCompression()
-      const ok = compressor.write(buf, cb)
-      return ok
+      return compressor.write(buf, cb)
     }
 
     if (buf.length > 0) {

@@ -32,12 +32,13 @@ const systemAdminRoutes = require('./routes/systemAdmin')
 
 const app = express()
 
-// Allow Cloudinary images and local image previews in Settings.
+// Allow Cloudinary images, local image previews in Settings, and single-fetch blob audio in POS.
 app.use(helmet({
   contentSecurityPolicy: {
     directives: {
       ...helmet.contentSecurityPolicy.getDefaultDirectives(),
       'img-src': ["'self'", 'data:', 'blob:', 'https://res.cloudinary.com'],
+      'media-src': ["'self'", 'blob:'],
     },
   },
 }))

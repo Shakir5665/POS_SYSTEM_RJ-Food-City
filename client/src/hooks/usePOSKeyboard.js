@@ -2,10 +2,12 @@ import { useState, useEffect, useLayoutEffect, useRef } from 'react'
 
 const getPosProductColumnCount = (width) => {
   if (typeof window === 'undefined' && width == null) return 2
-  const availableWidth = Number(width) || window.innerWidth
-  if (availableWidth < 700) return 2
-  if (availableWidth < 1000) return 3
-  return 4
+  const availableWidth = Number(width) || Math.round(window.innerWidth * 0.65)
+  if (availableWidth < 440) return 2
+  if (availableWidth < 640) return 3
+  if (availableWidth < 840) return 4
+  if (availableWidth < 1160) return 5
+  return 6
 }
 
 /**
