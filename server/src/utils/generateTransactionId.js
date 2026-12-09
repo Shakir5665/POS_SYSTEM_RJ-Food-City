@@ -13,38 +13,35 @@ function localDateKey(date = new Date()) {
 }
 
 /**
- * Allocate a daily transaction sequence atomically. The daily counter is
- * initialized from existing IDs once per date, preserving the current format
- * and continuing safely after deleted sales.
+ * Allocate a daily transaction sequence with one atomic database statement.
+ * The historical scan runs only when this business date has no counter row.
  */
 async function generateTransactionId() {
   const dateKey = localDateKey()
   const prefix = `TXN-${dateKey}-`
   const lastDigitPosition = prefix.length + 1
-
-  const counter = await prisma.$transaction(async (tx) => {
-    const current = await tx.dailyTransactionCounter.findUnique({ where: { date_key: dateKey } })
-    if (!current) {
-      const [existing] = await tx.$queryRaw`
-        SELECT COALESCE(MAX(
-          CASE WHEN substring(transaction_id FROM CAST(${lastDigitPosition} AS INTEGER)) ~ '^[0-9]+$'
-               THEN substring(transaction_id FROM CAST(${lastDigitPosition} AS INTEGER))::integer END
-        ), 0)::integer AS sequence
-        FROM "Sale"
-        WHERE transaction_id LIKE ${`${prefix}%`}
-      `
-      await tx.dailyTransactionCounter.upsert({
-        where: { date_key: dateKey },
-        create: { date_key: dateKey, last_value: existing.sequence },
-        update: {},
-      })
-    }
-    return tx.dailyTransactionCounter.update({
-      where: { date_key: dateKey },
-      data: { last_value: { increment: 1 } },
-      select: { last_value: true },
-    })
-  })
+  const [counter] = await prisma.$queryRaw`
+    INSERT INTO "DailyTransactionCounter" ("date_key", "last_value", "updated_at")
+    VALUES (
+      ${dateKey},
+      COALESCE((
+        SELECT MAX(CASE
+          WHEN substring(s.transaction_id FROM CAST(${lastDigitPosition} AS INTEGER)) ~ '^[0-9]+$'
+          THEN substring(s.transaction_id FROM CAST(${lastDigitPosition} AS INTEGER))::integer
+        END)
+        FROM "Sale" AS s
+        WHERE s.transaction_id LIKE ${`${prefix}%`}
+          AND NOT EXISTS (
+            SELECT 1 FROM "DailyTransactionCounter" AS c WHERE c."date_key" = ${dateKey}
+          )
+      ), 0) + 1,
+      CURRENT_TIMESTAMP
+    )
+    ON CONFLICT ("date_key") DO UPDATE
+      SET "last_value" = "DailyTransactionCounter"."last_value" + 1,
+          "updated_at" = CURRENT_TIMESTAMP
+    RETURNING "last_value"
+  `
 
   return `${prefix}${String(counter.last_value).padStart(4, '0')}`
 }
