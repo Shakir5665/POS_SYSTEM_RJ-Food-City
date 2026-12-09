@@ -335,7 +335,7 @@ export default function SalesPage() {
 
     setIsUpdatingSale(true)
     try {
-      await salesService.update(editSaleTarget.id, {
+      const updatedResponse = await salesService.update(editSaleTarget.id, {
         discount_amount: editOrderDiscount,
         notes: editNotes.trim(),
         payment_method: editPaymentMethod,
@@ -349,7 +349,12 @@ export default function SalesPage() {
         })),
       })
       toast.success('Sale updated successfully')
-      broadcastRealtimeEvent('sale:updated', { id: editSaleTarget.id })
+      const changedProductIds = [...new Set([
+        ...(editSaleTarget.items || editSaleTarget.sale_items || []).map((item) => item.product_id),
+        ...editItems.map((item) => item.product_id),
+        ...(updatedResponse.data?.data?.items || updatedResponse.data?.data?.sale_items || []).map((item) => item.product_id),
+      ].filter(Boolean))]
+      broadcastRealtimeEvent('sale:updated', { id: editSaleTarget.id, product_ids: changedProductIds })
       setEditSaleTarget(null)
       fetchSales()
     } catch (err) {
@@ -380,9 +385,12 @@ export default function SalesPage() {
 
     setIsCancellingSale(true)
     try {
-      await salesService.delete(deleteSaleTarget.id, { reason })
+      const cancelledResponse = await salesService.delete(deleteSaleTarget.id, { reason })
       toast.success(`Sale ${deleteSaleTarget.transaction_id} cancelled and stock restored`)
-      broadcastRealtimeEvent('sale:cancelled', { id: deleteSaleTarget.id })
+      broadcastRealtimeEvent('sale:cancelled', {
+        id: deleteSaleTarget.id,
+        product_ids: (cancelledResponse.data?.data?.items || cancelledResponse.data?.data?.sale_items || []).map((item) => item.product_id).filter(Boolean),
+      })
       setDeleteSaleTarget(null)
       fetchSales()
     } catch (err) {
@@ -490,7 +498,11 @@ export default function SalesPage() {
 
       const returnNumber = res.data?.data?.return_number || 'SR'
       toast.success(`Sales return ${returnNumber} processed successfully!`)
-      broadcastRealtimeEvent('sale:refunded', { returnNumber, saleId: returnSaleTarget.id })
+      broadcastRealtimeEvent('sale:refunded', {
+        returnNumber,
+        saleId: returnSaleTarget.id,
+        product_ids: (res.data?.data?.items || []).filter((item) => item.restock).map((item) => item.product_id).filter(Boolean),
+      })
       setReturnSaleTarget(null)
       setShowConfirmReturnModal(false)
       fetchSales()

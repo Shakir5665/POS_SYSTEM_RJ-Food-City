@@ -23,6 +23,7 @@ const salesReturnValidation = [
 ]
 
 const saleValidation = [
+  body('idempotency_key').optional({ nullable: true }).isUUID().withMessage('Checkout idempotency key must be a UUID'),
   body('items').isArray({ min: 1 }).withMessage('At least one item is required'),
   body('items.*.product_id').isString().trim().notEmpty().withMessage('Each item must have a valid product ID'),
   body('items.*.quantity').isFloat({ gt: 0 }).withMessage('Each item quantity must be > 0'),

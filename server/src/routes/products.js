@@ -109,9 +109,18 @@ router.delete('/categories/:id', authorize(['ADMIN', 'MANAGER']), param('id').is
 // Product routes
 router.get('/', listProductsValidation(), validate, productController.listProducts)
 router.get('/barcode/:code', productController.getProductByBarcode)
-router.get('/pos-search', [query('search').optional().isString().trim().isLength({ max: 200 })], validate, async (req, res, next) => {
+router.get('/pos-search', [
+  query('search').optional().isString().trim().isLength({ max: 200 }),
+  query('category_id').optional().isString().trim().isLength({ max: 100 }),
+  query('offset').optional().isInt({ min: 0, max: 1000000 }).toInt(),
+  query('limit').optional().isInt({ min: 1, max: 100 }).toInt(),
+], validate, async (req, res, next) => {
   try {
-    const data = await require('../services/productSearch').searchPosProducts(req.query.search || '')
+    const data = await require('../services/productSearch').searchPosProducts(req.query.search || '', {
+      category_id: req.query.category_id || null,
+      offset: req.query.offset || 0,
+      limit: req.query.limit || 100,
+    })
     res.json({ success: true, data })
   } catch (error) { next(error) }
 })

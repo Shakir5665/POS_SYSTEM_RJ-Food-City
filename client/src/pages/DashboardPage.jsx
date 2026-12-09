@@ -710,20 +710,27 @@ export default function DashboardPage() {
   }, [refreshDashboard])
 
   const refreshTimerRef = useRef(null)
+  const pendingRealtimeSectionsRef = useRef(new Set())
   useEffect(() => {
     const unsubscribe = subscribeRealtimeEvents(
       ['sale:created', 'sale:updated', 'sale:cancelled', 'sale:refunded', 'inventory:updated'],
       (_payload, eventType) => {
+        const sections = eventType === 'inventory:updated'
+          ? ['inventory']
+          : ['summary', 'charts', 'inventory']
+        sections.forEach((section) => pendingRealtimeSectionsRef.current.add(section))
         if (refreshTimerRef.current) clearTimeout(refreshTimerRef.current)
         refreshTimerRef.current = setTimeout(() => {
-          refreshDashboard(eventType === 'inventory:updated' ? ['inventory'] : ['summary', 'charts', 'inventory'])
+          const pendingSections = [...pendingRealtimeSectionsRef.current]
+          pendingRealtimeSectionsRef.current.clear()
+          refreshDashboard(pendingSections)
         }, 150)
       }
     )
 
     const interval = setInterval(() => {
       if (typeof document !== 'undefined' && document.visibilityState === 'visible') refreshDashboard()
-    }, 10000)
+    }, 30000)
 
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'visible') refreshDashboard()
@@ -734,6 +741,7 @@ export default function DashboardPage() {
       unsubscribe()
       clearInterval(interval)
       if (refreshTimerRef.current) clearTimeout(refreshTimerRef.current)
+      pendingRealtimeSectionsRef.current.clear()
       document.removeEventListener('visibilitychange', handleVisibilityChange)
     }
   }, [refreshDashboard])

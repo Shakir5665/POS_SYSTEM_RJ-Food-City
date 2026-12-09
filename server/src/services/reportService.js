@@ -718,17 +718,25 @@ async function getFinancialStatement({ start_date, end_date, is_legacy_import } 
   }
 }
 
-async function getDashboardAllTimeFinancials(end_date) {
+async function getDashboardFinancialSnapshot(end_date) {
   const businessDay = end_date ? getBusinessDateParts(parseDateBoundary(end_date, false)) : getBusinessDateParts()
   const cutoffDate = `${businessDay.year}-${String(businessDay.month).padStart(2, '0')}-${String(businessDay.day).padStart(2, '0')}`
   const rows = await prisma.$queryRaw`
     SELECT
-      COALESCE(SUM(gross_sales), 0) AS gross_sales,
-      COALESCE(SUM(sales_returns), 0) AS sales_returns,
-      COALESCE(SUM(gross_purchases), 0) AS gross_purchases,
-      COALESCE(SUM(purchase_returns), 0) AS purchase_returns
-    FROM "DashboardFinancialSummary"
-    WHERE business_date >= DATE '2000-01-01' AND business_date <= ${cutoffDate}::date
+      (SELECT COALESCE(SUM(balance_due), 0) FROM "Sale" WHERE balance_due > 0) AS customer_receivables,
+      (SELECT COALESCE(SUM(balance_due), 0) FROM "Purchase" WHERE status <> 'CANCELLED' AND balance_due > 0) AS supplier_payables,
+      summary.gross_sales,
+      summary.sales_returns,
+      summary.gross_purchases,
+      summary.purchase_returns
+    FROM (
+      SELECT COALESCE(SUM(gross_sales), 0) AS gross_sales,
+             COALESCE(SUM(sales_returns), 0) AS sales_returns,
+             COALESCE(SUM(gross_purchases), 0) AS gross_purchases,
+             COALESCE(SUM(purchase_returns), 0) AS purchase_returns
+      FROM "DashboardFinancialSummary"
+      WHERE business_date >= DATE '2000-01-01' AND business_date <= ${cutoffDate}::date
+    ) AS summary
   `
   const row = rows[0]
   const grossSales = parseFloat(row.gross_sales || 0)
@@ -736,6 +744,8 @@ async function getDashboardAllTimeFinancials(end_date) {
   const grossPurchases = parseFloat(row.gross_purchases || 0)
   const purchaseReturns = parseFloat(row.purchase_returns || 0)
   return {
+    customer_receivables: parseFloat(row.customer_receivables || 0),
+    supplier_payables: parseFloat(row.supplier_payables || 0),
     sales: {
       gross_sales: grossSales,
       total_revenue: grossSales,
@@ -762,28 +772,15 @@ async function getDashboardSummary({ end_date } = {}) {
     ],
   }
 
-  const customerDebtWhere = { balance_due: { gt: 0 } }
-
-  const supplierDebtWhere = { status: { not: 'CANCELLED' }, balance_due: { gt: 0 } }
-
-
   const allTimeEndDate = end_date || `${businessToday.year}-${String(businessToday.month).padStart(2, '0')}-${String(businessToday.day).padStart(2, '0')}`
-  const [todaySales, customerDebtAgg, supplierDebtAgg, allTimeFinancials] = await Promise.all([
+  const [todaySales, financialSnapshot] = await Promise.all([
     prisma.sale.aggregate({
       where: todaySalesWhere,
       _sum: { total_amount: true, amount_paid: true, balance_due: true },
       _count: { id: true },
       _avg: { total_amount: true },
     }),
-    prisma.sale.aggregate({
-      where: customerDebtWhere,
-      _sum: { balance_due: true },
-    }),
-    prisma.purchase.aggregate({
-      where: supplierDebtWhere,
-      _sum: { balance_due: true },
-    }),
-    getDashboardAllTimeFinancials(allTimeEndDate),
+    getDashboardFinancialSnapshot(allTimeEndDate),
   ])
 
   return {
@@ -791,8 +788,8 @@ async function getDashboardSummary({ end_date } = {}) {
     today_collections: parseFloat(todaySales._sum.amount_paid || 0),
     today_credit_sales: parseFloat(todaySales._sum.balance_due || 0),
     today_transactions: todaySales._count.id,
-    total_customer_receivables: parseFloat(customerDebtAgg._sum.balance_due || 0),
-    total_supplier_payables: parseFloat(supplierDebtAgg._sum.balance_due || 0),
+    total_customer_receivables: financialSnapshot.customer_receivables,
+    total_supplier_payables: financialSnapshot.supplier_payables,
     low_stock_alerts: null,
     today_summary: {
       total_revenue: parseFloat(todaySales._sum.total_amount || 0),
@@ -802,8 +799,8 @@ async function getDashboardSummary({ end_date } = {}) {
       transaction_count: todaySales._count.id,
       average_sale: parseFloat(todaySales._avg.total_amount || 0),
     },
-    all_time_sales: allTimeFinancials.sales,
-    all_time_purchases: allTimeFinancials.purchases,
+    all_time_sales: financialSnapshot.sales,
+    all_time_purchases: financialSnapshot.purchases,
   }
 }
 

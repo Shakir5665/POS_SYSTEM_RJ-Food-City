@@ -170,6 +170,7 @@ async function createProduct(data) {
       quantity: data.quantity ?? 0,
       low_stock_threshold: data.low_stock_threshold ?? 10,
       image_url: data.image_url || null,
+      thumbnail_url: data.thumbnail_url || null,
     },
     include: {
       category: { select: { id: true, name: true } },
@@ -311,6 +312,7 @@ async function updateProduct(id, data, userId = null) {
     ...(data.quantity !== undefined && { quantity: data.quantity }),
     ...(data.low_stock_threshold !== undefined && { low_stock_threshold: data.low_stock_threshold }),
     ...(data.image_url !== undefined && { image_url: data.image_url || null }),
+    ...(data.thumbnail_url !== undefined && { thumbnail_url: data.thumbnail_url || null }),
   }
 
   const update = {

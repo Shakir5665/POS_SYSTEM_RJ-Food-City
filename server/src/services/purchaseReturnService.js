@@ -326,12 +326,16 @@ async function createPurchaseReturn(data, user) {
         })
 
         // Deduct physical stock in one conditional statement, retaining one log per line.
+        const productIds = [...returnQtyByProduct.keys()].sort()
+        await tx.$queryRaw`SELECT id FROM "Product" WHERE id IN (${Prisma.join(productIds)}) ORDER BY id FOR UPDATE`
         const values = [...returnQtyByProduct].map(([id, quantity]) => Prisma.sql`(${id}, ${quantity})`)
         const changedRows = await tx.$queryRaw`
           WITH changes(product_id, quantity) AS (VALUES ${Prisma.join(values)})
-          UPDATE "Product" AS p SET quantity = p.quantity - changes.quantity
+          UPDATE "Product" AS p
+          SET quantity = p.quantity - changes.quantity,
+              updated_at = GREATEST((CURRENT_TIMESTAMP AT TIME ZONE 'UTC'), p.updated_at + INTERVAL '1 millisecond')
           FROM changes WHERE p.id = changes.product_id AND p.quantity >= changes.quantity
-          RETURNING p.id, p.quantity
+          RETURNING p.id, p.quantity, p.updated_at
         `
         const afterById = new Map(changedRows.map((row) => [row.id, row.quantity]))
         if (afterById.size !== returnQtyByProduct.size) {

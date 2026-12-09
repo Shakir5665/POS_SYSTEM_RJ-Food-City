@@ -1,13 +1,73 @@
 const prisma = require('../utils/prismaClient')
 const { Prisma } = require('@prisma/client')
+const { createHash, randomUUID } = require('crypto')
 const generateTransactionId = require('../utils/generateTransactionId')
 const { Decimal, toMoney, roundMoney, toPesewas } = require('../utils/money')
-const { NotFoundError, ValidationError, AppError } = require('../utils/errors')
+const { NotFoundError, ValidationError, AppError, ConflictError } = require('../utils/errors')
 const { toBaseUnitQuantity, toPricingUnitQuantity, calculateLineGross, calculateLineCost, validateQuantity, isValidUnitForCategory } = require('../utils/uom')
 const { verifyTransaction, createRefund } = require('./paystackService')
 const { getSettingValue } = require('./settingsService')
 
-async function createSale({ items, customer_id, payment_method, amount_paid, discount_amount = 0, additional_charge = 0, notes, reference, sale_date, is_legacy_import = false }, userId) {
+function canonicalCheckoutValue(value) {
+  if (Array.isArray(value)) return value.map(canonicalCheckoutValue)
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.keys(value).sort().map((key) => [key, canonicalCheckoutValue(value[key])]))
+  }
+  return value
+}
+
+function checkoutPayloadHash(data, userId) {
+  const canonical = canonicalCheckoutValue({
+    user_id: userId,
+    items: data.items,
+    customer_id: data.customer_id || null,
+    payment_method: data.payment_method,
+    amount_paid: data.amount_paid ?? 0,
+    discount_amount: data.discount_amount ?? 0,
+    additional_charge: data.additional_charge ?? 0,
+    notes: data.notes ?? null,
+    reference: data.reference ?? null,
+    sale_date: data.sale_date ?? null,
+  })
+  return createHash('sha256').update(JSON.stringify(canonical)).digest('hex')
+}
+
+function isCheckoutIdempotencyConflict(err) {
+  if (err.code !== 'P2002') return false
+  const target = Array.isArray(err.meta?.target) ? err.meta.target.join(',') : String(err.meta?.target || '')
+  return target.includes('checkout_idempotency_key') || target.includes('Sale_checkout_idempotency_key_key')
+}
+
+async function loadExistingCheckout(idempotencyKey, payloadHash, userId) {
+  const existing = await prisma.sale.findUnique({
+    where: { checkout_idempotency_key: idempotencyKey },
+    select: { id: true, user_id: true, checkout_payload_hash: true },
+  })
+  if (!existing) return null
+  if (existing.user_id !== userId || existing.checkout_payload_hash !== payloadHash) {
+    const error = new ConflictError('This checkout key belongs to a different cashier or checkout. Contact a manager before retrying.')
+    error.code = 'CHECKOUT_IDEMPOTENCY_CONFLICT'
+    throw error
+  }
+
+  const sale = await getSaleById(existing.id)
+  const productIds = [...new Set(sale.sale_items.map((item) => item.product_id))]
+  const products = productIds.length
+    ? await prisma.product.findMany({
+      where: { id: { in: productIds } },
+      select: { id: true, quantity: true, updated_at: true },
+    })
+    : []
+  sale.stock_changes = products.map(({ id, quantity, updated_at }) => ({ product_id: id, quantity, updated_at }))
+  return sale
+}
+
+async function createSale({ items, customer_id, payment_method, amount_paid, discount_amount = 0, additional_charge = 0, notes, reference, sale_date, idempotency_key, is_legacy_import = false }, userId) {
+  const idempotencyKey = String(idempotency_key || randomUUID()).trim()
+  const requestHash = checkoutPayloadHash({ items, customer_id, payment_method, amount_paid, discount_amount, additional_charge, notes, reference, sale_date }, userId)
+  const priorCheckout = await loadExistingCheckout(idempotencyKey, requestHash, userId)
+  if (priorCheckout) return priorCheckout
+
   if (customer_id) {
     const activeCustomer = await prisma.customer.findFirst({
       where: { id: customer_id, archived_at: null },
@@ -273,11 +333,15 @@ async function createSale({ items, customer_id, payment_method, amount_paid, dis
 
   // Step 3–6: Execute in a single DB transaction, retried with a fresh
   // transaction ID if a concurrent sale claimed the same one
-  const sale = await withUniqueTransactionId((transaction_id) => prisma.$transaction(async (tx) => {
+  let checkoutResult
+  try {
+    checkoutResult = await withUniqueTransactionId((transaction_id) => prisma.$transaction(async (tx) => {
     // Create Sale
     const newSale = await tx.sale.create({
       data: {
         transaction_id,
+        checkout_idempotency_key: idempotencyKey,
+        checkout_payload_hash: requestHash,
         user_id: userId,
         customer_id: customer_id || null,
         sale_date: sale_date ? new Date(sale_date) : null,
@@ -351,10 +415,11 @@ async function createSale({ items, customer_id, payment_method, amount_paid, dis
     const stockRows = await tx.$queryRaw`
       WITH requested(product_id, quantity) AS (VALUES ${Prisma.join(requestedRows)})
       UPDATE "Product" AS p
-      SET quantity = p.quantity - requested.quantity
+      SET quantity = p.quantity - requested.quantity,
+          updated_at = GREATEST((CURRENT_TIMESTAMP AT TIME ZONE 'UTC'), p.updated_at + INTERVAL '1 millisecond')
       FROM requested
       WHERE p.id = requested.product_id AND p.quantity >= requested.quantity
-      RETURNING p.id, p.quantity
+      RETURNING p.id, p.quantity, p.updated_at
     `
     const stockById = new Map(stockRows.map((row) => [row.id, row.quantity]))
     for (const [productId] of stockByProduct) {
@@ -394,11 +459,23 @@ async function createSale({ items, customer_id, payment_method, amount_paid, dis
       })
     }
 
-    return newSale
-  }, { maxWait: 10000, timeout: 30000 }))
+    return {
+      sale: newSale,
+      stock_changes: stockRows.map(({ id, quantity, updated_at }) => ({ product_id: id, quantity, updated_at })),
+    }
+    }, { maxWait: 10000, timeout: 30000 }))
+  } catch (err) {
+    if (isCheckoutIdempotencyConflict(err)) {
+      const committedCheckout = await loadExistingCheckout(idempotencyKey, requestHash, userId)
+      if (committedCheckout) return committedCheckout
+    }
+    throw err
+  }
 
   // Fetch complete sale with relations
-  return getSaleById(sale.id)
+  const sale = await getSaleById(checkoutResult.sale.id)
+  sale.stock_changes = checkoutResult.stock_changes
+  return sale
 }
 
 const MAX_TRANSACTION_ID_ATTEMPTS = 10
@@ -590,6 +667,53 @@ async function failPaystackRefund(transactionReference) {
   return count > 0
 }
 
+async function restockSaleItems(tx, items, userId, notesForItem) {
+  const restockLines = items.map((item) => ({
+    ...item,
+    restore_quantity: item.restore_quantity != null
+      ? new Decimal(item.restore_quantity)
+      : (item.base_quantity != null ? new Decimal(item.base_quantity) : new Decimal(item.quantity)),
+  })).filter((item) => item.restore_quantity.gt(0))
+  if (!restockLines.length) return
+
+  const totals = new Map()
+  for (const item of restockLines) {
+    totals.set(item.product_id, (totals.get(item.product_id) || new Decimal(0)).plus(item.restore_quantity))
+  }
+  const productIds = [...totals.keys()].sort()
+  await tx.$queryRaw`SELECT id FROM "Product" WHERE id IN (${Prisma.join(productIds)}) ORDER BY id FOR UPDATE`
+  const values = [...totals].map(([id, quantity]) => Prisma.sql`(${id}, ${quantity})`)
+  const rows = await tx.$queryRaw`
+    WITH changes(product_id, quantity) AS (VALUES ${Prisma.join(values)})
+    UPDATE "Product" AS p
+    SET quantity = p.quantity + changes.quantity,
+        updated_at = GREATEST((CURRENT_TIMESTAMP AT TIME ZONE 'UTC'), p.updated_at + INTERVAL '1 millisecond')
+    FROM changes
+    WHERE p.id = changes.product_id
+    RETURNING p.id, p.quantity, p.updated_at
+  `
+  const afterById = new Map(rows.map((row) => [row.id, row.quantity]))
+  if (afterById.size !== totals.size) throw new NotFoundError('A product on this sale no longer exists')
+
+  const running = new Map([...totals].map(([id, quantity]) => [id, afterById.get(id).minus(quantity)]))
+  const logs = restockLines.map((item) => {
+    const previous = running.get(item.product_id)
+    const next = previous.plus(item.restore_quantity)
+    running.set(item.product_id, next)
+    return {
+      product_id: item.product_id,
+      change_type: 'RETURN',
+      unit: item.base_unit || 'pcs',
+      quantity_change: item.restore_quantity,
+      previous_quantity: previous,
+      new_quantity: next,
+      user_id: userId,
+      notes: notesForItem(item),
+    }
+  })
+  await tx.inventoryLog.createMany({ data: logs })
+}
+
 async function completeRefund(tx, sale, userId) {
   // Mark the sale refunded only if it is not yet REFUNDED. If a concurrent
   // refund got there first, nothing is updated and this one is rejected.
@@ -604,30 +728,30 @@ async function completeRefund(tx, sale, userId) {
     ])
   }
 
-  // Restore stock and create return inventory logs
-  for (const item of sale.sale_items) {
-    const restoreQty = item.base_quantity != null ? new Decimal(item.base_quantity) : new Decimal(item.quantity)
-    const { quantity: newQty } = await tx.product.update({
-      where: { id: item.product_id },
-      data: { quantity: { increment: restoreQty } },
-      select: { quantity: true },
-    })
-
-    const prevQty = newQty.minus(restoreQty)
-
-    await tx.inventoryLog.create({
-      data: {
-        product_id: item.product_id,
-        change_type: 'RETURN',
-        unit: item.base_unit || 'pcs',
-        quantity_change: restoreQty,
-        previous_quantity: prevQty,
-        new_quantity: newQty,
-        user_id: userId,
-        notes: `Refund for sale ${sale.transaction_id}`,
-      },
-    })
+  // Returns may already have put some quantities back. Restore only each line's
+  // remaining physical quantity, then preserve one ordered audit log per line.
+  const priorReturns = await tx.salesReturn.findMany({
+    where: { sale_id: sale.id, is_cancelled: false },
+    select: { items: { select: { sale_item_id: true, restock: true, base_quantity: true } } },
+  })
+  const alreadyRestockedByItem = new Map()
+  for (const salesReturn of priorReturns) {
+    for (const returnedItem of salesReturn.items) {
+      if (!returnedItem.restock) continue
+      alreadyRestockedByItem.set(
+        returnedItem.sale_item_id,
+        (alreadyRestockedByItem.get(returnedItem.sale_item_id) || new Decimal(0)).plus(returnedItem.base_quantity)
+      )
+    }
   }
+  const remainingItems = sale.sale_items.map((item) => {
+    const soldQuantity = item.base_quantity != null ? new Decimal(item.base_quantity) : new Decimal(item.quantity)
+    return {
+      ...item,
+      restore_quantity: Decimal.max(0, soldQuantity.minus(alreadyRestockedByItem.get(item.id) || 0)),
+    }
+  })
+  await restockSaleItems(tx, remainingItems, userId, () => `Refund for sale ${sale.transaction_id}`)
 
   // Reverse exactly the loyalty points this sale earned
   if (sale.customer_id) {
@@ -900,7 +1024,7 @@ async function voidSalePayment(saleId, paymentId, { reason }, userId) {
 }
 
 async function updateSale(saleId, data, userId) {
-  return prisma.$transaction(async (tx) => {
+  const updatedSaleId = await prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM "Sale" WHERE id = ${saleId} FOR UPDATE`
 
     const sale = await tx.sale.findUnique({
@@ -1073,46 +1197,6 @@ async function updateSale(saleId, data, userId) {
       }
     }
 
-    if (inventoryAdjustments.length) {
-      const productIds = [...new Set(inventoryAdjustments.map((entry) => entry.product_id))].sort()
-      await tx.$queryRaw`SELECT id FROM "Product" WHERE id IN (${Prisma.join(productIds)}) ORDER BY id FOR UPDATE`
-      const byProduct = new Map()
-      for (const entry of inventoryAdjustments) {
-        const row = byProduct.get(entry.product_id) || { net: new Decimal(0), running: new Decimal(0), minimum: new Decimal(0) }
-        row.net = row.net.plus(entry.delta)
-        row.running = row.running.plus(entry.delta)
-        if (row.running.lt(row.minimum)) row.minimum = row.running
-        byProduct.set(entry.product_id, row)
-      }
-      const values = [...byProduct].map(([id, row]) => Prisma.sql`(${id}, ${row.net}, ${row.minimum.negated()})`)
-      const changed = await tx.$queryRaw`
-        WITH adjustments(product_id, net_delta, minimum_stock) AS (VALUES ${Prisma.join(values)})
-        UPDATE "Product" AS p SET quantity = p.quantity + adjustments.net_delta
-        FROM adjustments
-        WHERE p.id = adjustments.product_id AND p.quantity >= adjustments.minimum_stock
-        RETURNING p.id, p.quantity
-      `
-      const afterById = new Map(changed.map((row) => [row.id, row.quantity]))
-      if (afterById.size !== byProduct.size) {
-        const failed = [...byProduct.keys()].find((id) => !afterById.has(id))
-        const line = inventoryAdjustments.find((entry) => entry.product_id === failed)
-        const current = await tx.product.findUnique({ where: { id: failed }, select: { quantity: true, name: true } })
-        throw new ValidationError(`Insufficient stock for "${current?.name || line?.product_id}". Available: ${current?.quantity ?? 0}`)
-      }
-      const runningStock = new Map([...byProduct].map(([id, row]) => [id, afterById.get(id).minus(row.net)]))
-      const logs = inventoryAdjustments.map((entry) => {
-        const previous = runningStock.get(entry.product_id)
-        const next = previous.plus(entry.delta)
-        runningStock.set(entry.product_id, next)
-        return {
-          product_id: entry.product_id, change_type: 'ADJUSTMENT', unit: entry.unit,
-          quantity_change: entry.delta, previous_quantity: previous, new_quantity: next,
-          user_id: userId, notes: entry.notes,
-        }
-      })
-      await tx.inventoryLog.createMany({ data: logs })
-    }
-
     const discountAmt = data.discount_amount !== undefined ? toMoney(data.discount_amount) : toMoney(sale.discount_amount)
     const taxRate = toMoney(await getSettingValue('tax_rate', 0))
     const taxableAmount = Decimal.max(0, newSubtotal.minus(discountAmt))
@@ -1283,8 +1367,53 @@ async function updateSale(saleId, data, userId) {
       },
     })
 
-    return getSaleById(sale.id)
+    // Apply inventory after financial fields so dashboard summary row locks are
+    // consistently acquired before product locks across checkout and edits.
+    if (inventoryAdjustments.length) {
+      const productIds = [...new Set(inventoryAdjustments.map((entry) => entry.product_id))].sort()
+      await tx.$queryRaw`SELECT id FROM "Product" WHERE id IN (${Prisma.join(productIds)}) ORDER BY id FOR UPDATE`
+      const byProduct = new Map()
+      for (const entry of inventoryAdjustments) {
+        const row = byProduct.get(entry.product_id) || { net: new Decimal(0), running: new Decimal(0), minimum: new Decimal(0) }
+        row.net = row.net.plus(entry.delta)
+        row.running = row.running.plus(entry.delta)
+        if (row.running.lt(row.minimum)) row.minimum = row.running
+        byProduct.set(entry.product_id, row)
+      }
+      const values = [...byProduct].map(([id, row]) => Prisma.sql`(${id}, ${row.net}, ${row.minimum.negated()})`)
+      const changed = await tx.$queryRaw`
+        WITH adjustments(product_id, net_delta, minimum_stock) AS (VALUES ${Prisma.join(values)})
+        UPDATE "Product" AS p
+        SET quantity = p.quantity + adjustments.net_delta,
+            updated_at = GREATEST((CURRENT_TIMESTAMP AT TIME ZONE 'UTC'), p.updated_at + INTERVAL '1 millisecond')
+        FROM adjustments
+        WHERE p.id = adjustments.product_id AND p.quantity >= adjustments.minimum_stock
+        RETURNING p.id, p.quantity, p.updated_at
+      `
+      const afterById = new Map(changed.map((row) => [row.id, row.quantity]))
+      if (afterById.size !== byProduct.size) {
+        const failed = [...byProduct.keys()].find((id) => !afterById.has(id))
+        const line = inventoryAdjustments.find((entry) => entry.product_id === failed)
+        const current = await tx.product.findUnique({ where: { id: failed }, select: { quantity: true, name: true } })
+        throw new ValidationError(`Insufficient stock for "${current?.name || line?.product_id}". Available: ${current?.quantity ?? 0}`)
+      }
+      const runningStock = new Map([...byProduct].map(([id, row]) => [id, afterById.get(id).minus(row.net)]))
+      const logs = inventoryAdjustments.map((entry) => {
+        const previous = runningStock.get(entry.product_id)
+        const next = previous.plus(entry.delta)
+        runningStock.set(entry.product_id, next)
+        return {
+          product_id: entry.product_id, change_type: 'ADJUSTMENT', unit: entry.unit,
+          quantity_change: entry.delta, previous_quantity: previous, new_quantity: next,
+          user_id: userId, notes: entry.notes,
+        }
+      })
+      await tx.inventoryLog.createMany({ data: logs })
+    }
+
+    return sale.id
   }, { maxWait: 10000, timeout: 30000 })
+  return getSaleById(updatedSaleId)
 }
 
 async function cancelSale(saleId, { reason }, userId) {
@@ -1294,7 +1423,7 @@ async function cancelSale(saleId, { reason }, userId) {
     ])
   }
 
-  return prisma.$transaction(async (tx) => {
+  await prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM "Sale" WHERE id = ${saleId} FOR UPDATE`
 
     const sale = await tx.sale.findUnique({
@@ -1329,34 +1458,30 @@ async function cancelSale(saleId, { reason }, userId) {
       }
     }
 
+    // Acquire financial-summary locks before product locks, matching checkout,
+    // returns, refunds, and sale edits. A later stock failure rolls this back.
+    await tx.sale.update({
+      where: { id: saleId },
+      data: {
+        is_cancelled: true,
+        cancelled_at: new Date(),
+        cancelled_by: userId,
+        cancellation_reason: reason.trim(),
+        payment_status: 'REFUNDED',
+        balance_due: 0,
+      },
+    })
+
     // Only restore remaining stock that was not already restored by refund or return
     if (!wasRefunded) {
+      const restockItems = []
       for (const item of sale.sale_items) {
         const itemBaseQty = item.base_quantity != null ? new Decimal(item.base_quantity) : new Decimal(item.quantity)
         const alreadyRestocked = alreadyRestockedByItem[item.id] || new Decimal(0)
         const eligibleRestore = Decimal.max(0, itemBaseQty.minus(alreadyRestocked))
-
-        if (eligibleRestore.gt(0)) {
-          const { quantity: newStock } = await tx.product.update({
-            where: { id: item.product_id },
-            data: { quantity: { increment: eligibleRestore } },
-            select: { quantity: true },
-          })
-
-          await tx.inventoryLog.create({
-            data: {
-              product_id: item.product_id,
-              change_type: 'RETURN',
-              unit: item.base_unit || 'pcs',
-              quantity_change: eligibleRestore,
-              previous_quantity: newStock.minus(eligibleRestore),
-              new_quantity: newStock,
-              user_id: userId,
-              notes: `Cancellation of Sale ${sale.transaction_id}: ${reason.trim()}`,
-            },
-          })
-        }
+        if (eligibleRestore.gt(0)) restockItems.push({ ...item, restore_quantity: eligibleRestore })
       }
+      await restockSaleItems(tx, restockItems, userId, () => `Cancellation of Sale ${sale.transaction_id}: ${reason.trim()}`)
     }
 
     // Revert loyalty points earned
@@ -1371,21 +1496,9 @@ async function cancelSale(saleId, { reason }, userId) {
       }
     }
 
-    // Mark sale cancelled
-    await tx.sale.update({
-      where: { id: saleId },
-      data: {
-        is_cancelled: true,
-        cancelled_at: new Date(),
-        cancelled_by: userId,
-        cancellation_reason: reason.trim(),
-        payment_status: 'REFUNDED',
-        balance_due: 0,
-      },
-    })
-
-    return getSaleById(saleId)
+    return saleId
   }, { maxWait: 10000, timeout: 30000 })
+  return getSaleById(saleId)
 }
 
 module.exports = {

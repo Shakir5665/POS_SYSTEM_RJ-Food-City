@@ -36,8 +36,41 @@ function CostPrice({ value }) {
   )
 }
 
+function createCheckoutIdempotencyKey() {
+  const cryptoApi = window.crypto
+  if (cryptoApi?.randomUUID) return cryptoApi.randomUUID()
+  if (!cryptoApi?.getRandomValues) {
+    const error = new Error('A secure checkout identifier could not be generated.')
+    error.code = 'CHECKOUT_IDEMPOTENCY_PERSISTENCE_FAILED'
+    throw error
+  }
+  const bytes = cryptoApi.getRandomValues(new Uint8Array(16))
+  bytes[6] = (bytes[6] & 0x0f) | 0x40
+  bytes[8] = (bytes[8] & 0x3f) | 0x80
+  const hex = [...bytes].map((value) => value.toString(16).padStart(2, '0')).join('')
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
+}
+
+function checkoutBasketSignature(payload) {
+  const items = (payload?.items || []).map((item) => ({
+    product_id: item.product_id,
+    quantity: Number(item.quantity) || 0,
+    unit: item.unit || '',
+    predefined_discount_applied: item.predefined_discount_applied !== false,
+    is_wholesale: Boolean(item.is_wholesale),
+    wholesale_price: Number(item.wholesale_price) || 0,
+    our_price: Number(item.our_price),
+    discount: Number(item.discount) || 0,
+  }))
+  return JSON.stringify({
+    items,
+    customer_id: payload?.customer_id || null,
+    additional_charge: Number(payload?.additional_charge) || 0,
+  })
+}
+
 // ─── Payment Modal (Cash, Credit & Partial Payments) ──────────────────────────
-function PaymentModal({ isOpen, onClose, total, customer, onConfirm, onOpenQuickCustomer, isLoading, paymentError }) {
+function PaymentModal({ isOpen, onClose, total, customer, onConfirm, onOpenQuickCustomer, isLoading, paymentError, isRetrying }) {
   const { currency_symbol: currencySymbol = 'LKR' } = useSettings()
   const [paymentMethod, setPaymentMethod] = useState('CASH')
   const [amountPaid, setAmountPaid] = useState('')
@@ -283,6 +316,7 @@ function PaymentModal({ isOpen, onClose, total, customer, onConfirm, onOpenQuick
         )}
 
         {paymentError && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-800">{paymentError}</p>}
+        {isRetrying && <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">Retry sends the saved basket and original payment details. Changes to this form will not change that checkout.</p>}
         {/* Action buttons */}
         <div className="flex gap-3 pt-2">
           <Button variant="secondary" className="flex-1" onClick={onClose} disabled={isLoading}>
@@ -295,7 +329,7 @@ function PaymentModal({ isOpen, onClose, total, customer, onConfirm, onOpenQuick
             isLoading={isLoading}
             disabled={paymentMethod === 'CREDIT' && !customer}
           >
-            {paymentMethod === 'CREDIT' ? 'Confirm Credit Sale' : 'Confirm Payment'}
+            {isRetrying ? 'Retry Same Checkout' : paymentMethod === 'CREDIT' ? 'Confirm Credit Sale' : 'Confirm Payment'}
           </Button>
         </div>
       </div>
@@ -1355,9 +1389,9 @@ const ProductCard = memo(function ProductCard({
       }`}
     >
       <div className="pos-product-image relative w-full h-24 sm:h-28 overflow-hidden rounded-xl mb-3 border border-slate-100">
-        {unifiedProductImageUrl || product.image_url ? (
+        {unifiedProductImageUrl || product.thumbnail_url || product.image_url ? (
           <img
-            src={unifiedProductImageUrl || product.image_url}
+            src={unifiedProductImageUrl || product.thumbnail_url || product.image_url}
             alt={unifiedProductImageUrl ? '' : product.name}
             width="256"
             height="224"
@@ -1527,6 +1561,7 @@ const POSProductGrid = memo(function POSProductGrid({
 // ─── Main POSPage ──────────────────────────────────────────────────────────────
 export default function POSPage() {
   const { user, logout } = useAuth()
+  const pendingCheckoutStorageKey = user?.id ? `nextill:pending-checkout:${user.id}` : null
   const { currency_symbol: currencySymbol = 'LKR', logo_url: logoUrl, store_name: storeName, store_name_color: storeNameColor, unified_product_image_url: unifiedProductImageUrl } = useSettings()
   const navigate = useNavigate()
   const [showLogoutModal, setShowLogoutModal] = useState(false)
@@ -1584,6 +1619,11 @@ export default function POSPage() {
   const [allCustomers, setAllCustomers] = useState([])
   const [categories, setCategories] = useState([])
   const [selectedCategory, setSelectedCategory] = useState('ALL')
+  const [browseProductIds, setBrowseProductIds] = useState([])
+  const [browsePage, setBrowsePage] = useState(0)
+  const [browseHasMore, setBrowseHasMore] = useState(false)
+  const [browseLoading, setBrowseLoading] = useState(false)
+  const browseRequestSequenceRef = useRef(0)
   const [isLoadingProducts, setIsLoadingProducts] = useState(true)
   const [showPaymentModal, setShowPaymentModal] = useState(false)
   const [showReceiptModal, setShowReceiptModal] = useState(false)
@@ -1593,6 +1633,8 @@ export default function POSPage() {
   const paymentPending = useRef(false)
   const [paymentError, setPaymentError] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const pendingCheckoutRef = useRef(null)
+  const [pendingCheckout, setPendingCheckout] = useState(null)
   const isAnyModalOpen = showPaymentModal || showReceiptModal || showClearConfirm || showQuickCustomerModal
   const scannerModalRef = useRef(false)
   scannerModalRef.current = isAnyModalOpen || isSubmitting
@@ -1628,10 +1670,60 @@ export default function POSPage() {
     searchRef.current?.focus()
     setCatalogError(false)
     setIsLoadingProducts(true)
-    catalog.search('').catch(() => { if (!cancelled) setCatalogError(true) })
-      .finally(() => { if (!cancelled) setIsLoadingProducts(false) })
+    setBrowseProductIds([])
+    setBrowsePage(0)
+    setBrowseHasMore(false)
+    const requestSequence = ++browseRequestSequenceRef.current
+    catalog.browse(selectedCategory === 'ALL' ? null : selectedCategory, 0)
+      .then((rows) => {
+        if (cancelled || requestSequence !== browseRequestSequenceRef.current) return
+        setBrowseProductIds(rows.map((row) => row.id))
+        setBrowseHasMore(rows.length === 100)
+      })
+      .catch(() => { if (!cancelled && requestSequence === browseRequestSequenceRef.current) setCatalogError(true) })
+      .finally(() => {
+        if (!cancelled && requestSequence === browseRequestSequenceRef.current) setIsLoadingProducts(false)
+      })
     return () => { cancelled = true }
-  }, [catalog, catalogAttempt])
+  }, [catalog, catalogAttempt, selectedCategory])
+
+  useEffect(() => {
+    pendingCheckoutRef.current = null
+    setPendingCheckout(null)
+    if (!pendingCheckoutStorageKey) return undefined
+    try {
+      const saved = window.localStorage.getItem(pendingCheckoutStorageKey)
+      const parsed = saved ? JSON.parse(saved) : null
+      if (parsed?.idempotency_key && parsed?.payload && parsed.user_id === user?.id) {
+        pendingCheckoutRef.current = parsed
+        setPendingCheckout(parsed)
+      }
+    } catch {
+      try { window.localStorage.removeItem(pendingCheckoutStorageKey) } catch { /* Browser storage may be unavailable. */ }
+    }
+    return undefined
+  }, [pendingCheckoutStorageKey, user?.id])
+
+  useEffect(() => {
+    if (!pendingCheckoutStorageKey) return undefined
+    const handlePendingCheckoutStorage = (event) => {
+      if (event.key !== pendingCheckoutStorageKey) return
+      if (!event.newValue) {
+        pendingCheckoutRef.current = null
+        setPendingCheckout(null)
+        return
+      }
+      try {
+        const parsed = JSON.parse(event.newValue)
+        if (parsed?.idempotency_key && parsed?.payload && parsed.user_id === user?.id) {
+          pendingCheckoutRef.current = parsed
+          setPendingCheckout(parsed)
+        }
+      } catch { /* Ignore invalid records written by another browser context. */ }
+    }
+    window.addEventListener('storage', handlePendingCheckoutStorage)
+    return () => window.removeEventListener('storage', handlePendingCheckoutStorage)
+  }, [pendingCheckoutStorageKey, user?.id])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -1641,13 +1733,36 @@ export default function POSPage() {
   }, [catalogAttempt])
 
   useEffect(() => {
-    const invalidate = () => catalog.invalidate()
-    const unsubscribe = subscribeRealtimeEvents(['sale:created', 'sale:updated', 'sale:cancelled', 'sale:refunded', 'inventory:updated', 'product:updated'], invalidate)
-    window.addEventListener('focus', invalidate)
-    return () => { unsubscribe(); window.removeEventListener('focus', invalidate); catalog.disposed = true; catalog.generation++; for (const request of catalog.pending.values()) request.cancel?.(); catalog.pending.clear() }
+    const handleCatalogEvent = (payload, eventType) => {
+      const stockChanges = payload?.stock_changes || payload?.stockChanges
+      if (Array.isArray(stockChanges) && stockChanges.length) {
+        catalog.applyStockChanges(stockChanges)
+        return
+      }
+      const ids = new Set([
+        ...(Array.isArray(payload?.product_ids) ? payload.product_ids : []),
+        ...(payload?.product_id ? [payload.product_id] : []),
+        ...(payload?.id && eventType === 'product:updated' ? [payload.id] : []),
+        ...(Array.isArray(payload?.items) ? payload.items.map((item) => item.product_id).filter(Boolean) : []),
+        ...(Array.isArray(payload?.sale_items) ? payload.sale_items.map((item) => item.product_id).filter(Boolean) : []),
+      ])
+      if (ids.size) catalog.markStale(ids)
+      else if (eventType === 'inventory:updated' || eventType === 'product:updated') catalog.expireAll()
+    }
+    const unsubscribe = subscribeRealtimeEvents(
+      ['sale:created', 'sale:updated', 'sale:cancelled', 'sale:refunded', 'inventory:updated', 'product:updated'],
+      handleCatalogEvent
+    )
+    return () => {
+      unsubscribe()
+      catalog.disposed = true
+      catalog.generation++
+      for (const request of catalog.pending.values()) request.cancel?.()
+      catalog.pending.clear()
+    }
   }, [catalog])
 
-  const searchPending = useProductSearch(searchQuery, catalog)
+  const searchPending = useProductSearch(searchQuery, catalog, selectedCategory === 'ALL' ? null : selectedCategory)
   const awaitingCatalog = searchPending
 
   const { rankedProducts, exactCodeMatch, hasCodePrefixCollision } = useMemo(() => {
@@ -1694,8 +1809,10 @@ export default function POSPage() {
     }
   }, [allProducts, searchQuery, selectedCategory, awaitingCatalog, catalog])
 
-  const products = useMemo(() => selectedCategory === 'ALL' ? rankedProducts
-    : rankedProducts.filter(p => p.category_id === selectedCategory), [rankedProducts, selectedCategory])
+  const products = useMemo(() => searchQuery.trim()
+    ? (selectedCategory === 'ALL' ? rankedProducts : rankedProducts.filter((product) => product.category_id === selectedCategory))
+    : browseProductIds.map((id) => catalog.byId.get(id)).filter(Boolean),
+  [searchQuery, rankedProducts, selectedCategory, browseProductIds, allProducts, catalog])
   const searchDropdownResults = searchQuery.trim() ? rankedProducts.slice(0, 8) : []
 
   function prefetchBarcodeScans() {
@@ -1969,7 +2086,28 @@ export default function POSPage() {
     },
     isModalOpen: isAnyModalOpen,
     searchRef,
+    productGridRef: productGridViewportRef,
   })
+
+  async function changeBrowsePage(nextPage) {
+    if (searchQuery.trim() || browseLoading || nextPage < 0 || (nextPage > browsePage && !browseHasMore)) return
+    const requestSequence = ++browseRequestSequenceRef.current
+    setBrowseLoading(true)
+    setCatalogError(false)
+    try {
+      const rows = await catalog.browse(selectedCategory === 'ALL' ? null : selectedCategory, nextPage)
+      if (requestSequence !== browseRequestSequenceRef.current) return
+      setBrowseProductIds(rows.map((row) => row.id))
+      setBrowsePage(nextPage)
+      setBrowseHasMore(rows.length === 100)
+      setSelectedProductIndex(0)
+      if (productGridViewportRef.current) productGridViewportRef.current.scrollTop = 0
+    } catch {
+      if (requestSequence === browseRequestSequenceRef.current) setCatalogError(true)
+    } finally {
+      if (requestSequence === browseRequestSequenceRef.current) setBrowseLoading(false)
+    }
+  }
 
   const handleAddProductRef = useRef(handleAddProduct)
   handleAddProductRef.current = handleAddProduct
@@ -2057,7 +2195,10 @@ export default function POSPage() {
 
     // Fallback: Query backend by search term (name/SKU/barcode) or barcode for uncached database products
     try {
-      const found = await catalog.search(q)
+      const found = await catalog.search(q, {
+        category_id: selectedCategory === 'ALL' ? null : selectedCategory,
+        priority: 'manual',
+      })
       if (searchRef.current?.value.trim() !== q || scannerModalRef.current || scannerPausedRef.current) return
       if (found.length > 0) {
         if (handleAddProduct(found[0])) {
@@ -2076,6 +2217,10 @@ export default function POSPage() {
 
   async function handleOpenPayment() {
     if (scannerPausedRef.current || checkoutPreparingRef.current || paymentPending.current) return
+    if (pendingCheckoutRef.current) {
+      toast.error('Resolve the pending checkout with “Retry Same Checkout” before starting another bill.')
+      return
+    }
     checkoutPreparingRef.current = true
     let paymentOpened = false
     const scanFailureVersion = scanFailureVersionRef.current
@@ -2092,6 +2237,20 @@ export default function POSPage() {
 
       if (scanFailureVersionRef.current !== scanFailureVersion) {
         toast.error('A product lookup failed. Check the cart and scan that item again before billing.')
+        return
+      }
+      const manualQuery = searchRef.current?.value.trim() || ''
+      if (manualQuery) {
+        try {
+          await catalog.search(manualQuery, {
+            category_id: selectedCategory === 'ALL' ? null : selectedCategory,
+            priority: 'manual',
+          })
+        } catch {
+          // Keep checkout blocked until the pending manual query is resolved or cleared.
+        }
+        if ((searchRef.current?.value.trim() || '') !== manualQuery) return
+        toast.error('Finish the pending product search, add the item, or clear the search before billing.')
         return
       }
       scannerPausedRef.current = true
@@ -2137,11 +2296,49 @@ export default function POSPage() {
     }
   }
 
-  function refreshCatalogAfterSale(itemsToRefresh) {
-    if (!itemsToRefresh?.length) return
-    const productIds = [...new Set(itemsToRefresh.map((item) => item.product_id))]
-    catalog.markStale(productIds)
-    void Promise.all(productIds.map((id) => catalog.refreshProduct(id))).catch(() => {})
+  async function persistPendingCheckout(record) {
+    const saved = { ...record, user_id: user?.id }
+    const alreadyPersisted = pendingCheckoutRef.current?.idempotency_key === saved.idempotency_key
+    const persist = () => {
+      if (!alreadyPersisted) {
+        if (!pendingCheckoutStorageKey) {
+          const error = new Error('A persistent checkout retry key is unavailable for this cashier.')
+          error.code = 'CHECKOUT_IDEMPOTENCY_PERSISTENCE_FAILED'
+          throw error
+        }
+        try {
+          const existingRaw = window.localStorage.getItem(pendingCheckoutStorageKey)
+          const existing = existingRaw ? JSON.parse(existingRaw) : null
+          if (existing?.idempotency_key && existing.idempotency_key !== saved.idempotency_key) {
+            const error = new Error('Another checkout for this cashier has an unresolved outcome.')
+            error.code = 'CHECKOUT_IDEMPOTENCY_PENDING_EXISTS'
+            throw error
+          }
+          window.localStorage.setItem(pendingCheckoutStorageKey, JSON.stringify(saved))
+        } catch (error) {
+          if (error.code) throw error
+          const storageError = new Error('Browser storage could not save the checkout retry key.')
+          storageError.code = 'CHECKOUT_IDEMPOTENCY_PERSISTENCE_FAILED'
+          throw storageError
+        }
+      }
+      pendingCheckoutRef.current = saved
+      setPendingCheckout(saved)
+      return saved
+    }
+    if (typeof navigator !== 'undefined' && navigator.locks?.request && pendingCheckoutStorageKey) {
+      return navigator.locks.request(`nextill:checkout:${pendingCheckoutStorageKey}`, persist)
+    }
+    return persist()
+  }
+
+  function clearPendingCheckout() {
+    pendingCheckoutRef.current = null
+    setPendingCheckout(null)
+    if (pendingCheckoutStorageKey) {
+      try { window.localStorage.removeItem(pendingCheckoutStorageKey) }
+      catch { /* The server has confirmed this checkout outcome. */ }
+    }
   }
 
   async function handlePaymentConfirm({ amount_paid, payment_method = 'CASH' }) {
@@ -2154,7 +2351,8 @@ export default function POSPage() {
     let checkoutCart = null
     try {
       checkoutCart = getCartSnapshot()
-      const payload = {
+      const existingPendingCheckout = pendingCheckoutRef.current
+      const payload = pendingCheckoutRef.current?.payload || {
         items: checkoutCart.items.map((i) => ({
           product_id: i.product_id,
           quantity: parseFloat(i.quantity) || 0,
@@ -2170,25 +2368,63 @@ export default function POSPage() {
         amount_paid,
         additional_charge: Number(checkoutCart.additional_charge) || 0,
       }
-      const res = await salesService.create(payload)
+      const pending = await persistPendingCheckout(pendingCheckoutRef.current || {
+        idempotency_key: createCheckoutIdempotencyKey(),
+        payload,
+      })
+      const res = await salesService.create({ ...pending.payload, idempotency_key: pending.idempotency_key })
       const sale = res.data?.data
+      clearPendingCheckout()
       setCompletedSale(sale)
       setShowPaymentModal(false)
       setShowReceiptModal(true)
       invalidateBarcodeScans()
-      clearCart()
+      if (!existingPendingCheckout || checkoutBasketSignature(pending.payload) === checkoutBasketSignature({
+        items: checkoutCart.items.map((item) => ({
+          product_id: item.product_id,
+          quantity: parseFloat(item.quantity) || 0,
+          unit: item.unit,
+          predefined_discount_applied: item.apply_predefined_discount !== false,
+          is_wholesale: Boolean(item.is_wholesale),
+          wholesale_price: parseFloat(item.wholesale_price) || 0,
+          our_price: parseFloat(item.our_price),
+          discount: parseFloat(item.discount) || 0,
+        })),
+        customer_id: checkoutCart.customer?.id || null,
+        additional_charge: Number(checkoutCart.additional_charge) || 0,
+      })) clearCart()
       toast.success('Sale completed successfully!')
       broadcastRealtimeEvent('sale:created', sale)
-      refreshCatalogAfterSale(checkoutCart.items)
+      if (Array.isArray(sale?.stock_changes)) catalog.applyStockChanges(sale.stock_changes)
+      else catalog.markStale(checkoutCart.items.map((item) => item.product_id))
     } catch (err) {
-      setPaymentError(!err.response || err.response.status >= 500
+      const errorCode = err.response?.data?.error?.code
+      const persistenceFailed = err.code === 'CHECKOUT_IDEMPOTENCY_PERSISTENCE_FAILED'
+      const pendingExists = err.code === 'CHECKOUT_IDEMPOTENCY_PENDING_EXISTS'
+      const safePersistenceError = persistenceFailed || pendingExists
+      const ambiguous = !safePersistenceError && (!err.response || err.response.status >= 500 || err.response.status === 408 || err.code === 'ECONNABORTED')
+      if (!ambiguous && !safePersistenceError && errorCode !== 'CHECKOUT_IDEMPOTENCY_CONFLICT') clearPendingCheckout()
+      setPaymentError(pendingExists
+        ? 'Another checkout for this cashier is unresolved. Retry that saved checkout before billing here.'
+        : persistenceFailed
+        ? 'This browser could not save the safe checkout retry key. Enable browser storage and try again.'
+        : !err.response || err.response.status >= 500 || err.response.status === 408
         ? 'We couldn’t confirm whether this bill was saved. Ask a manager to check Sales before taking payment again.'
         : err.response.data?.error?.message || 'Check the items and payment amount before confirming.')
-      refreshCatalogAfterSale(checkoutCart.items)
+      if (ambiguous) catalog.markStale(checkoutCart.items.map((item) => item.product_id))
     } finally {
       paymentPending.current = false
       setIsSubmitting(false)
     }
+  }
+
+  function handleRetryPendingCheckout() {
+    const pending = pendingCheckoutRef.current
+    if (!pending) return
+    return handlePaymentConfirm({
+      amount_paid: pending.payload.amount_paid,
+      payment_method: pending.payload.payment_method,
+    })
   }
 
   return (
@@ -2243,6 +2479,23 @@ export default function POSPage() {
             </div>
           </div>
         </div>
+
+        {pendingCheckout && (
+          <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950">
+            <div>
+              <p className="font-bold">A checkout outcome is still pending.</p>
+              <p className="text-xs">Retry the saved checkout to receive the original receipt or safely complete it.</p>
+            </div>
+            <button
+              type="button"
+              onClick={handleRetryPendingCheckout}
+              disabled={isSubmitting}
+              className="rounded-lg bg-amber-800 px-3 py-2 text-xs font-bold text-white disabled:opacity-50"
+            >
+              Retry Same Checkout
+            </button>
+          </div>
+        )}
 
         {/* Search bar */}
         <div ref={searchDropdownContainerRef} className="relative">
@@ -2430,9 +2683,9 @@ export default function POSPage() {
                   >
                     {/* Left: Thumbnail/Icon + Product Info */}
                     <div className="flex min-w-0 flex-1 items-center gap-3">
-                      {unifiedProductImageUrl || product.image_url ? (
+                      {unifiedProductImageUrl || product.thumbnail_url || product.image_url ? (
                         <img
-                          src={unifiedProductImageUrl || product.image_url}
+                          src={unifiedProductImageUrl || product.thumbnail_url || product.image_url}
                           alt=""
                           width="44"
                           height="44"
@@ -2537,7 +2790,11 @@ export default function POSPage() {
         {!isLoadingProducts && categories.length > 0 && (
           <div className="flex gap-2 overflow-x-auto pb-1 scrollbar-hide">
             <button
-              onClick={() => setSelectedCategory('ALL')}
+              onClick={() => {
+                setSelectedProductIndex(0)
+                setSelectedCategory('ALL')
+                if (productGridViewportRef.current) productGridViewportRef.current.scrollTop = 0
+              }}
               className={`shrink-0 px-3.5 py-1.5 rounded-full text-xs font-bold transition-all shadow-2xs ${
                 selectedCategory === 'ALL'
                   ? 'bg-gradient-to-r from-primary-600 to-indigo-600 text-white shadow-primary-glow border border-transparent'
@@ -2549,7 +2806,11 @@ export default function POSPage() {
             {categories.map((cat) => (
               <button
                 key={cat.id}
-                onClick={() => setSelectedCategory(cat.id)}
+                onClick={() => {
+                  setSelectedProductIndex(0)
+                  setSelectedCategory(cat.id)
+                  if (productGridViewportRef.current) productGridViewportRef.current.scrollTop = 0
+                }}
                 className={`shrink-0 px-3.5 py-1.5 rounded-full text-xs font-bold transition-all shadow-2xs ${
                   selectedCategory === cat.id
                     ? 'bg-gradient-to-r from-primary-600 to-indigo-600 text-white shadow-primary-glow border border-transparent'
@@ -2595,6 +2856,29 @@ export default function POSPage() {
               productColumnCount={productColumnCount}
               viewportRef={productGridViewportRef}
             />
+          )}
+          {!isLoadingProducts && !searchQuery.trim() && browseProductIds.length > 0 && (
+            <div className="flex items-center justify-between gap-3 px-1 py-3">
+              <button
+                type="button"
+                onClick={() => changeBrowsePage(browsePage - 1)}
+                disabled={browsePage === 0 || browseLoading}
+                className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                Previous products
+              </button>
+              <span className="text-xs font-semibold text-slate-500">
+                {browseLoading ? 'Loading products…' : `Category page ${browsePage + 1}`}
+              </span>
+              <button
+                type="button"
+                onClick={() => changeBrowsePage(browsePage + 1)}
+                disabled={!browseHasMore || browseLoading}
+                className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                Next products
+              </button>
+            </div>
           )}
         </div>
       </div>
@@ -2777,6 +3061,7 @@ export default function POSPage() {
           customer={customer}
           onConfirm={handlePaymentConfirm}
           paymentError={paymentError}
+          isRetrying={Boolean(pendingCheckout)}
           onOpenQuickCustomer={openQuickCustomerModal}
           isLoading={isSubmitting}
         />

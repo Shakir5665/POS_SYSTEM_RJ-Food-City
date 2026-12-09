@@ -316,9 +316,11 @@ async function createSalesReturn(data, user) {
           const values = [...totals].map(([id, quantity]) => Prisma.sql`(${id}, ${quantity})`)
           const rows = await tx.$queryRaw`
             WITH changes(product_id, quantity) AS (VALUES ${Prisma.join(values)})
-            UPDATE "Product" AS p SET quantity = p.quantity + changes.quantity
+            UPDATE "Product" AS p
+            SET quantity = p.quantity + changes.quantity,
+                updated_at = GREATEST((CURRENT_TIMESTAMP AT TIME ZONE 'UTC'), p.updated_at + INTERVAL '1 millisecond')
             FROM changes WHERE p.id = changes.product_id
-            RETURNING p.id, p.quantity
+            RETURNING p.id, p.quantity, p.updated_at
           `
           const afterById = new Map(rows.map((row) => [row.id, row.quantity]))
           const running = new Map([...totals].map(([id, quantity]) => [id, afterById.get(id).minus(quantity)]))

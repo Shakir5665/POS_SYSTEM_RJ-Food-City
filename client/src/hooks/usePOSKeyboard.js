@@ -1,10 +1,10 @@
 import { useState, useEffect, useLayoutEffect, useRef } from 'react'
 
-const getPosProductColumnCount = () => {
-  if (typeof window === 'undefined') return 2
-  const width = window.innerWidth
-  if (width < 640) return 2
-  if (width < 1200) return 3
+const getPosProductColumnCount = (width) => {
+  if (typeof window === 'undefined' && width == null) return 2
+  const availableWidth = Number(width) || window.innerWidth
+  if (availableWidth < 700) return 2
+  if (availableWidth < 1000) return 3
   return 4
 }
 
@@ -24,6 +24,7 @@ export function usePOSKeyboard({
   onOpenCustomerModal,
   isModalOpen = false,
   searchRef,
+  productGridRef,
 }) {
   const [selectedProductIndex, setSelectedProductIndex] = useState(0)
   const [selectedCartIndex, setSelectedCartIndex] = useState(-1)
@@ -31,12 +32,23 @@ export function usePOSKeyboard({
   const [productColumnCount, setProductColumnCount] = useState(getPosProductColumnCount)
 
   useEffect(() => {
-    function onResize() {
-      setProductColumnCount(getPosProductColumnCount())
+    const element = productGridRef?.current
+    const updateColumns = () => {
+      setProductColumnCount(getPosProductColumnCount(element?.clientWidth))
     }
-    window.addEventListener('resize', onResize)
-    return () => window.removeEventListener('resize', onResize)
-  }, [])
+    updateColumns()
+    let observer
+    if (element && typeof ResizeObserver !== 'undefined') {
+      observer = new ResizeObserver(updateColumns)
+      observer.observe(element)
+    } else {
+      window.addEventListener('resize', updateColumns)
+    }
+    return () => {
+      observer?.disconnect()
+      window.removeEventListener('resize', updateColumns)
+    }
+  }, [productGridRef])
 
   // Derive clamped values during render:
   const safeProductIndex = products.length === 0

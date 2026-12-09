@@ -23,6 +23,7 @@ async function createSale(req, res, next) {
       notes,
       reference,
       sale_date,
+      idempotency_key,
     } = req.body
 
     const sale = await salesService.createSale(
@@ -36,6 +37,7 @@ async function createSale(req, res, next) {
         notes,
         reference,
         sale_date: req.user && ['ADMIN', 'SUPERADMIN'].includes(req.user.role) && sale_date ? sale_date : null,
+        idempotency_key,
         is_legacy_import: false, // Server-enforced: live checkout is never a legacy import
       },
       req.user.id

@@ -46,19 +46,41 @@ async function listProductPage({ where, search, skip, take, ...rowShape }) {
   }, { isolationLevel: 'RepeatableRead' })
 }
 
-async function searchPosProducts(search = '') {
-  const query = search.trim()
+async function searchPosProducts(search = '', { category_id = null, offset = 0, limit = 100 } = {}) {
+  const query = String(search || '').trim()
+  const safeOffset = Math.max(0, Math.min(1000000, Number.parseInt(offset, 10) || 0))
+  const safeLimit = Math.max(1, Math.min(100, Number.parseInt(limit, 10) || 100))
+  const categoryFilter = category_id
+    ? Prisma.sql`AND category_id = ${category_id}`
+    : Prisma.empty
+
+  if (!query) {
+    return prisma.$queryRaw`
+      SELECT id, name, sku, barcode, category_id, unit_category, base_unit,
+             pricing_unit, price, usual_price, our_price, wholesale_price,
+             cost_price, quantity, low_stock_threshold, image_url, thumbnail_url,
+             is_active, updated_at
+      FROM "Product"
+      WHERE is_active = true ${categoryFilter}
+      ORDER BY name, id
+      LIMIT ${safeLimit} OFFSET ${safeOffset}
+    `
+  }
+
   const pattern = `%${query.replace(/[\\%_]/g, '\\$&')}%`
   return prisma.$queryRaw`
     SELECT id, name, sku, barcode, category_id, unit_category, base_unit,
            pricing_unit, price, usual_price, our_price, wholesale_price,
-           cost_price, quantity, low_stock_threshold, image_url, is_active, updated_at
+           cost_price, quantity, low_stock_threshold, image_url, thumbnail_url,
+           is_active, updated_at
     FROM "Product"
-    WHERE is_active = true
-      AND (${query} = '' OR sku ILIKE ${pattern} OR name ILIKE ${pattern} OR barcode ILIKE ${pattern})
-    ORDER BY CASE WHEN lower(sku) = lower(${query}) OR lower(barcode) = lower(${query}) THEN 0
-                  WHEN sku ILIKE ${pattern} THEN 1 ELSE 2 END, name, id
-    LIMIT 100
+    WHERE is_active = true ${categoryFilter}
+      AND (sku = ${query} OR barcode = ${query}
+           OR sku ILIKE ${pattern} OR name ILIKE ${pattern} OR barcode ILIKE ${pattern})
+    ORDER BY CASE WHEN sku = ${query} OR barcode = ${query} THEN 0
+                  WHEN lower(sku) = lower(${query}) OR lower(barcode) = lower(${query}) THEN 1
+                  WHEN sku ILIKE ${pattern} THEN 2 ELSE 3 END, name, id
+    LIMIT ${safeLimit} OFFSET ${safeOffset}
   `
 }
 

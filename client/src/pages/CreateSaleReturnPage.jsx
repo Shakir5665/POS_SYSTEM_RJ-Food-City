@@ -168,9 +168,12 @@ export default function CreateSaleReturnPage() {
         })),
       }
 
-      await returnsService.createSalesReturn(payload)
+      const response = await returnsService.createSalesReturn(payload)
       toast.success('Sales return processed successfully')
-      broadcastRealtimeEvent('sale:refunded', { saleId: payload.sale_id })
+      broadcastRealtimeEvent('sale:refunded', {
+        saleId: payload.sale_id,
+        product_ids: (response.data?.data?.items || []).filter((item) => item.restock).map((item) => item.product_id).filter(Boolean),
+      })
       navigate('/app/sale-return')
     } catch (err) {
       toast.error(staffMessage(err, 'Could not process return'))

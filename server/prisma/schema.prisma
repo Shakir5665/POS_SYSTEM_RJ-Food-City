@@ -67,6 +67,7 @@ model Product {
   quantity               Decimal               @default(0) @db.Decimal(14, 3)
   low_stock_threshold    Decimal               @default(10) @db.Decimal(14, 3)
   image_url              String?
+  thumbnail_url          String?
   is_active              Boolean               @default(true)
   created_at             DateTime              @default(now())
   updated_at             DateTime              @updatedAt
@@ -111,6 +112,8 @@ model Customer {
 model Sale {
   id                           String                      @id @default(uuid())
   transaction_id               String                      @unique
+  checkout_idempotency_key     String?                     @unique
+  checkout_payload_hash        String?
   user_id                      String
   customer_id                  String?
   subtotal                     Decimal                     @db.Decimal(10, 2)

@@ -1,5 +1,5 @@
 const productService = require('../services/productService')
-const path = require('path')
+const { createProductImageThumbnail } = require('../utils/productImageThumbnail')
 
 async function listProducts(req, res, next) {
   try {
@@ -48,6 +48,7 @@ async function createProduct(req, res, next) {
     const data = { ...req.body }
     if (req.file) {
       data.image_url = `/uploads/products/${req.file.filename}`
+      data.thumbnail_url = await createProductImageThumbnail(req.file.path, req.file.filename)
     }
     const product = await productService.createProduct(data)
     res.status(201).json({ success: true, data: product, message: 'Product created successfully' })
@@ -61,6 +62,7 @@ async function updateProduct(req, res, next) {
     const data = { ...req.body }
     if (req.file) {
       data.image_url = `/uploads/products/${req.file.filename}`
+      data.thumbnail_url = await createProductImageThumbnail(req.file.path, req.file.filename)
     }
     const product = await productService.updateProduct(req.params.id, data, req.user?.id)
     res.json({ success: true, data: product, message: 'Product updated successfully' })
