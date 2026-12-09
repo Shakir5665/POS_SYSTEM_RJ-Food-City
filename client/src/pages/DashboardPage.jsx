@@ -1,17 +1,14 @@
-import { memo, useState, useEffect, useCallback, useRef } from 'react'
+import { memo, useState, useEffect, useCallback, useRef, useMemo } from 'react'
 import { Link } from 'react-router-dom'
 import {
   ResponsiveContainer,
-  LineChart,
-  Line,
+  AreaChart,
+  Area,
   XAxis,
   YAxis,
   CartesianGrid,
   Tooltip,
-  PieChart,
-  Pie,
-  Cell,
-  Label,
+  ReferenceLine,
 } from 'recharts'
 import { DashboardLayout } from '../layouts/DashboardLayout'
 import { RefreshPageButton } from '../components/RefreshPageButton'
@@ -24,35 +21,17 @@ const formatDashboardCurrency = (amount) => formatCompactCurrency(amount, undefi
 
 // Distinct, restrained jewel tones keep neighboring product slices easy to compare.
 const PIE_COLORS = [
-  '#3267D8', // Blue
-  '#138A78', // Teal
-  '#D99624', // Amber
-  '#D6536D', // Rose
-  '#7656C9', // Violet
-  '#1686A3', // Cyan
-  '#B85D3B', // Terracotta
-  '#56864A', // Leaf green
+  '#0E76FD', // Vivid Blue
+  '#06D6D6', // Cyan
+  '#10E37A', // Mint Green
+  '#FACC15', // Sunny Yellow
+  '#FB923C', // Bright Orange
+  '#F43F9E', // Magenta Pink
+  '#8B5CF6', // Violet
+  '#0EA5E9', // Sky Blue
+  '#EF4444', // Coral Red
+  '#14B8A6', // Teal
 ]
-
-function ProductPieLabel({ name, label, percent, x, y, cx }) {
-  const productName = String(name || label || 'Product')
-  const compactName = productName.length > 13 ? `${productName.slice(0, 12)}…` : productName
-  const share = `${Math.round((percent || 0) * 100)}%`
-
-  return (
-    <text
-      x={x}
-      y={y}
-      textAnchor={x >= cx ? 'start' : 'end'}
-      dominantBaseline="central"
-      fill="#52627a"
-      fontSize={9}
-      fontWeight={600}
-    >
-      {`${compactName} ${share}`}
-    </text>
-  )
-}
 
 function SkeletonCard() {
   return (
@@ -143,61 +122,461 @@ function KpiCard({ title, value, subtitle, icon, iconBg, valueColor = 'text-slat
   return cardContent
 }
 
-function CustomTooltip({ active, payload, label, currencySymbol }) {
-  if (active && payload && payload.length) {
+function formatYAxisTick(value) {
+  const num = Number(value || 0)
+  if (num === 0) return '0'
+  if (Math.abs(num) >= 1000) {
+    const k = num / 1000
+    return `${Number.isInteger(k) ? k : k.toFixed(1)}k`
+  }
+  return String(num)
+}
+
+function RevenueXAxisTick({ x, y, payload, index, total }) {
+  const isLast = index === total - 1
+  return (
+    <g transform={`translate(${x},${y})`}>
+      {isLast && (
+        <rect
+          x={-28}
+          y={2}
+          width={56}
+          height={20}
+          rx={10}
+          fill="#eff6ff"
+        />
+      )}
+      <text
+        x={0}
+        y={15}
+        textAnchor="middle"
+        fill={isLast ? '#1D63ED' : '#64748B'}
+        fontSize={11}
+        fontWeight={isLast ? 700 : 500}
+      >
+        {payload?.value}
+      </text>
+    </g>
+  )
+}
+
+function RankBadge({ rank }) {
+  if (rank <= 3) {
+    const palette =
+      rank === 1
+        ? {
+            circle: 'from-amber-200 via-yellow-300 to-amber-400 text-amber-950 border-amber-300/90',
+            leaf: '#d97706',
+          }
+        : rank === 2
+        ? {
+            circle: 'from-slate-100 via-slate-200 to-slate-300 text-slate-700 border-slate-300/90',
+            leaf: '#94a3b8',
+          }
+        : {
+            circle: 'from-orange-200 via-amber-300 to-orange-400 text-orange-950 border-orange-300/90',
+            leaf: '#c2410c',
+          }
+
     return (
-      <div className="bg-white/95 backdrop-blur-md px-3.5 py-2 rounded-xl border border-white/90 shadow-glass text-xs">
-        <p className="font-semibold text-slate-700">{label}</p>
-        <p className="font-bold text-primary-600 mt-0.5">
+      <div className="relative inline-flex h-8 w-9 items-center justify-center">
+        <svg className="h-7 w-9" viewBox="0 0 36 28" fill="none" aria-hidden="true">
+          <path
+            d="M8.5 22.5C5.2 20.2 3.8 16.5 4.5 12.5C5.5 13.8 6.4 15.2 6.8 16.8C5.9 14.3 6.2 11.4 7.7 9C8.2 10.6 8.5 12.1 8.4 13.7C8.4 11.1 9.5 8.8 11.5 7.2"
+            stroke={palette.leaf}
+            strokeWidth="1.6"
+            strokeLinecap="round"
+          />
+          <path
+            d="M27.5 22.5C30.8 20.2 32.2 16.5 31.5 12.5C30.5 13.8 29.6 15.2 29.2 16.8C30.1 14.3 29.8 11.4 28.3 9C27.8 10.6 27.5 12.1 27.6 13.7C27.6 11.1 26.5 8.8 24.5 7.2"
+            stroke={palette.leaf}
+            strokeWidth="1.6"
+            strokeLinecap="round"
+          />
+        </svg>
+        <span
+          className={`absolute flex h-6 w-6 items-center justify-center rounded-full border bg-gradient-to-b text-[11px] font-extrabold shadow-xs ${palette.circle}`}
+        >
+          {rank}
+        </span>
+      </div>
+    )
+  }
+
+  return (
+    <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-indigo-50/90 text-xs font-extrabold text-slate-600">
+      {rank}
+    </span>
+  )
+}
+
+function CustomTooltip({ active, payload, label, currencySymbol, todayLabel }) {
+  if (active && payload && payload.length) {
+    const isToday = todayLabel && label === todayLabel
+    return (
+      <div className="relative rounded-xl bg-gradient-to-br from-blue-600 via-indigo-600 to-violet-600 px-3.5 py-2 text-xs shadow-[0_10px_25px_-8px_rgba(79,70,229,0.55)]">
+        <p className="font-medium text-blue-100">
+          {label}{isToday ? ' · Today' : ''}
+        </p>
+        <p className="mt-0.5 text-sm font-bold tracking-tight text-white">
           {formatCurrency(payload[0].value, currencySymbol)}
         </p>
+        <div className="mx-auto -mb-3 mt-1 h-2 w-2 rotate-45 bg-indigo-600" />
       </div>
     )
   }
   return null
 }
 
+function describeDonutArc(cx, cy, outerR, innerR, startDeg, endDeg) {
+  const rad = Math.PI / 180
+  const s = startDeg * rad
+  const e = endDeg * rad
+  const largeArc = endDeg - startDeg > 180 ? 1 : 0
+  const x1 = cx + outerR * Math.cos(s)
+  const y1 = cy + outerR * Math.sin(s)
+  const x2 = cx + outerR * Math.cos(e)
+  const y2 = cy + outerR * Math.sin(e)
+  const x3 = cx + innerR * Math.cos(e)
+  const y3 = cy + innerR * Math.sin(e)
+  const x4 = cx + innerR * Math.cos(s)
+  const y4 = cy + innerR * Math.sin(s)
+  return [
+    `M ${x1.toFixed(2)} ${y1.toFixed(2)}`,
+    `A ${outerR} ${outerR} 0 ${largeArc} 1 ${x2.toFixed(2)} ${y2.toFixed(2)}`,
+    `L ${x3.toFixed(2)} ${y3.toFixed(2)}`,
+    `A ${innerR} ${innerR} 0 ${largeArc} 0 ${x4.toFixed(2)} ${y4.toFixed(2)}`,
+    'Z',
+  ].join(' ')
+}
+
 const ProductSalesPie = memo(function ProductSalesPie({ productSales, loadingCharts, currencySymbol }) {
+  const [hoveredSliceIndex, setHoveredSliceIndex] = useState(null)
+
+  const top10ByQty = useMemo(
+    () =>
+      [...productSales]
+        .sort((a, b) => Number(b.quantity ?? b.quantity_sold ?? 0) - Number(a.quantity ?? a.quantity_sold ?? 0))
+        .slice(0, 10),
+    [productSales]
+  )
+
+  const totalRevenue = useMemo(
+    () => top10ByQty.reduce((sum, item) => sum + Number(item.value || 0), 0),
+    [top10ByQty]
+  )
+
+  const slices = useMemo(
+    () =>
+      top10ByQty.map((item, idx) => {
+        const val = Number(item.value || 0)
+        const pct = totalRevenue > 0 ? Math.round((val / totalRevenue) * 100) : 0
+        return {
+          ...item,
+          value: val,
+          quantity: Number(item.quantity ?? item.quantity_sold ?? 0),
+          percent: pct,
+          color: PIE_COLORS[idx % PIE_COLORS.length],
+        }
+      }),
+    [top10ByQty, totalRevenue]
+  )
+
+  const chartGeometry = useMemo(() => {
+    if (slices.length === 0) return { arcs: [], callouts: [] }
+
+    const cx = 290
+    const cy = 150
+    const outerR = 76
+    const innerR = 48
+    const svgTop = 18
+    const svgBottom = 282
+
+    if (slices.length === 1) {
+      const s = slices[0]
+      const dotX = cx - (outerR - 4)
+      const dotY = cy - 12
+      return {
+        arcs: [
+          {
+            index: 0,
+            slice: s,
+            path: describeDonutArc(cx, cy, outerR, innerR, -179.9, 179.9),
+          },
+        ],
+        callouts: [
+          {
+            index: 0,
+            slice: s,
+            side: 'left',
+            dotX,
+            dotY,
+            elbowX: cx - outerR - 22,
+            pillX: 8,
+            pillW: 174,
+            pillH: 52,
+            pillCenterY: cy - 12,
+          },
+        ],
+      }
+    }
+
+    const totalQty = slices.reduce((sum, s) => sum + Math.max(0, s.quantity), 0)
+    const basisTotal = totalQty > 0 ? totalQty : totalRevenue
+    const rawAngles = slices.map((s) => {
+      const basisVal = totalQty > 0 ? s.quantity : s.value
+      return Math.max(10, basisTotal > 0 ? (basisVal / basisTotal) * 360 : 360 / slices.length)
+    })
+    const rawSum = rawAngles.reduce((a, b) => a + b, 0)
+    const angles = rawAngles.map((a) => (a / rawSum) * 360)
+
+    const arcs = []
+    const leftGroup = []
+    const rightGroup = []
+
+    // Start #1 slice at 135deg (bottom-left) going clockwise so #1 sits nicely on the left/top
+    let cursorDeg = 135
+    slices.forEach((slice, index) => {
+      const span = angles[index]
+      const sDeg = cursorDeg
+      const eDeg = cursorDeg + span
+      const midDeg = (sDeg + eDeg) / 2
+      const midRad = (midDeg * Math.PI) / 180
+      const cosM = Math.cos(midRad)
+      const sinM = Math.sin(midRad)
+      const dotX = cx + (outerR - 4) * cosM
+      const dotY = cy + (outerR - 4) * sinM
+      const naturalY = cy + (outerR + 28) * sinM
+      const side = cosM < 0 ? 'left' : 'right'
+
+      arcs.push({
+        index,
+        slice,
+        path: describeDonutArc(cx, cy, outerR, innerR, sDeg, eDeg),
+      })
+
+      const entry = {
+        index,
+        slice,
+        side,
+        dotX,
+        dotY,
+        naturalY,
+        pillH: index === 0 ? 44 : 26,
+      }
+      if (side === 'left') leftGroup.push(entry)
+      else rightGroup.push(entry)
+
+      cursorDeg = eDeg
+    })
+
+    function layoutSide(group, side) {
+      if (group.length === 0) return []
+      const sorted = [...group].sort((a, b) => a.naturalY - b.naturalY)
+      const minGap = sorted.length > 6 ? 27 : 31
+      const positioned = sorted.map((item) => ({
+        ...item,
+        y: Math.max(svgTop + item.pillH / 2, Math.min(svgBottom - item.pillH / 2, item.naturalY)),
+      }))
+
+      // Forward pass: push overlapping pills down
+      for (let i = 1; i < positioned.length; i++) {
+        const prev = positioned[i - 1]
+        const curr = positioned[i]
+        const requiredDist = (prev.pillH + curr.pillH) / 2 + (minGap - 26)
+        if (curr.y - prev.y < requiredDist) {
+          curr.y = prev.y + requiredDist
+        }
+      }
+      // Backward pass: clamp bottom and push up if needed
+      const last = positioned[positioned.length - 1]
+      const maxLastY = svgBottom - last.pillH / 2
+      if (last.y > maxLastY) {
+        last.y = maxLastY
+        for (let i = positioned.length - 2; i >= 0; i--) {
+          const curr = positioned[i]
+          const next = positioned[i + 1]
+          const requiredDist = (curr.pillH + next.pillH) / 2 + (minGap - 26)
+          if (next.y - curr.y < requiredDist) {
+            curr.y = Math.max(svgTop + curr.pillH / 2, next.y - requiredDist)
+          }
+        }
+      }
+
+      return positioned.map((item) => ({
+        ...item,
+        pillW: 174,
+        pillX: side === 'left' ? 8 : 398,
+        elbowX: side === 'left' ? 194 : 386,
+        pillCenterY: item.y,
+      }))
+    }
+
+    return {
+      arcs,
+      callouts: [...layoutSide(leftGroup, 'left'), ...layoutSide(rightGroup, 'right')],
+    }
+  }, [slices, totalRevenue])
+
+  const hoveredSlice = hoveredSliceIndex !== null ? slices[hoveredSliceIndex] : null
+
   return (
-    <div className="bg-white/85 backdrop-blur-md rounded-2xl border border-white/90 shadow-glass-sm p-6">
-      <div className="flex max-sm:flex-wrap max-sm:gap-2 items-center justify-between mb-4">
-        <h2 className="text-sm font-bold tracking-tight text-slate-900">Sales by Product</h2>
-        <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-100">
+    <div className="xl:col-span-5 bg-white/90 backdrop-blur-md rounded-3xl border border-white/90 shadow-[0_14px_34px_-16px_rgba(37,99,235,0.18),0_2px_8px_-2px_rgba(15,23,42,0.05)] p-6 flex flex-col">
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-cyan-400 via-blue-500 to-violet-500 text-white shadow-[0_8px_18px_-6px_rgba(79,70,229,0.55)]">
+            <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M11 3.055A9.001 9.001 0 1020.945 13H11V3.055z" />
+              <path strokeLinecap="round" strokeLinejoin="round" d="M20.488 9H15V3.512A9.025 9.025 0 0120.488 9z" />
+            </svg>
+          </div>
+          <div className="min-w-0">
+            <h2 className="text-base font-extrabold tracking-tight text-slate-900 leading-tight">Sales by Product</h2>
+            <p className="text-xs font-medium text-slate-500 mt-0.5 truncate">Top 10 products by quantity sold</p>
+          </div>
+        </div>
+        <span className="inline-flex flex-shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-indigo-200/80 bg-gradient-to-r from-indigo-50/90 to-purple-50/90 px-3.5 py-1.5 text-xs font-bold text-indigo-700 shadow-2xs">
+          <svg className="h-3.5 w-3.5 text-indigo-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+            <path strokeLinecap="round" strokeLinejoin="round" d="M11 3.055A9.001 9.001 0 1020.945 13H11V3.055z" />
+          </svg>
           Revenue Share
         </span>
       </div>
+
       {loadingCharts ? (
-        <div className="h-60 bg-slate-100/60 rounded-xl animate-pulse" />
-      ) : productSales.length === 0 ? (
-        <div className="h-60 flex items-center justify-center text-slate-400 text-xs font-medium">
+        <div className="h-64 bg-slate-100/60 rounded-2xl animate-pulse" />
+      ) : slices.length === 0 ? (
+        <div className="h-64 flex items-center justify-center text-slate-400 text-xs font-medium">
           No product sales recorded
         </div>
       ) : (
-        <ResponsiveContainer width="100%" height={260}>
-          <PieChart>
-            <Pie
-              data={productSales}
-              dataKey="value"
-              nameKey="label"
-              cx="50%"
-              cy="50%"
-              outerRadius={66}
-              innerRadius={42}
-              paddingAngle={2.5}
-              isAnimationActive="auto"
-              animationDuration={750}
-              animationEasing="ease-out"
-              labelLine={{ stroke: '#94a3b8', strokeWidth: 1 }}
-              label={ProductPieLabel}
-            >
-              {productSales.map((_, index) => (
-                <Cell key={index} fill={PIE_COLORS[index % PIE_COLORS.length]} stroke="#ffffff" strokeWidth={2} />
-              ))}
-              <Label value="PRODUCTS" position="center" fill="#94a3b8" fontSize={8} fontWeight={700} />
-            </Pie>
-            <Tooltip formatter={(v) => formatCurrency(v, currencySymbol)} />
-          </PieChart>
-        </ResponsiveContainer>
+        <div className="relative my-auto w-full">
+          {hoveredSlice && (
+            <div className="pointer-events-none absolute left-1/2 top-1 z-20 -translate-x-1/2 rounded-xl bg-[#0f172a] px-3 py-1.5 text-xs shadow-[0_10px_25px_-8px_rgba(15,23,42,0.55)] whitespace-nowrap">
+              <span className="font-medium text-slate-300">{hoveredSlice.label} ({hoveredSlice.quantity} sold): </span>
+              <span className="font-extrabold text-white">{formatCurrency(hoveredSlice.value, currencySymbol)}</span>
+            </div>
+          )}
+
+          <svg viewBox="0 0 580 300" className="w-full h-auto overflow-visible select-none">
+            <defs>
+              <linearGradient id="topProductSliceGrad" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#26A0FF" />
+                <stop offset="100%" stopColor="#0E63EB" />
+              </linearGradient>
+              <filter id="donutRingGlow" x="-20%" y="-20%" width="140%" height="140%">
+                <feDropShadow dx="0" dy="8" stdDeviation="8" floodColor="#0E76FD" floodOpacity="0.22" />
+              </filter>
+              <filter id="pillCardShadow" x="-15%" y="-25%" width="130%" height="160%">
+                <feDropShadow dx="0" dy="4" stdDeviation="5" floodColor="#0f172a" floodOpacity="0.08" />
+              </filter>
+              <filter id="centerCircleShadow" x="-25%" y="-25%" width="150%" height="150%">
+                <feDropShadow dx="0" dy="6" stdDeviation="6" floodColor="#0f172a" floodOpacity="0.14" />
+              </filter>
+            </defs>
+
+            {/* Donut slices */}
+            <g filter="url(#donutRingGlow)">
+              {chartGeometry.arcs.map((arc) => {
+                const isDimmed = hoveredSliceIndex !== null && hoveredSliceIndex !== arc.index
+                return (
+                  <path
+                    key={arc.index}
+                    d={arc.path}
+                    fill={arc.index === 0 ? 'url(#topProductSliceGrad)' : arc.slice.color}
+                    opacity={isDimmed ? 0.42 : 1}
+                    className="cursor-pointer transition-opacity duration-150"
+                    onMouseEnter={() => setHoveredSliceIndex(arc.index)}
+                    onMouseLeave={() => setHoveredSliceIndex(null)}
+                  />
+                )
+              })}
+            </g>
+
+            {/* Center elevated white circle */}
+            <g filter="url(#centerCircleShadow)">
+              <circle cx={290} cy={150} r={47} fill="#ffffff" stroke="#f1f5f9" strokeWidth={1.5} />
+            </g>
+            <g transform="translate(279, 118)" fill="none" stroke="#6d28d9" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
+              <path d="M11 1.5l8 4.2v8.6l-8 4.2-8-4.2V5.7l8-4.2z" />
+              <path d="M3 5.7l8 4.2 8-4.2" />
+              <path d="M11 9.9v8.6" />
+            </g>
+            <text x={290} y={152} textAnchor="middle" fill="#64748b" fontSize={11} fontWeight={600}>
+              Products
+            </text>
+            <text x={290} y={175} textAnchor="middle" fill="#0f172a" fontSize={20} fontWeight={800}>
+              {slices.length}
+            </text>
+
+            {/* 360-degree leader lines + anchor dots + pill cards */}
+            {chartGeometry.callouts.map((item) => {
+              const { index, slice, side, dotX, dotY, elbowX, pillX, pillW, pillH, pillCenterY } = item
+              const pillY = pillCenterY - pillH / 2
+              const rawName = String(slice.label || '')
+              const displayName = rawName.length > 17 ? `${rawName.slice(0, 16)}…` : rawName
+              const isActive = hoveredSliceIndex === index
+              const lineEdgeX = side === 'left' ? pillX + pillW : pillX
+
+              return (
+                <g
+                  key={slice.label ?? index}
+                  className="cursor-pointer"
+                  onMouseEnter={() => setHoveredSliceIndex(index)}
+                  onMouseLeave={() => setHoveredSliceIndex(null)}
+                >
+                  <polyline
+                    points={`${dotX},${dotY} ${elbowX},${pillCenterY} ${lineEdgeX},${pillCenterY}`}
+                    fill="none"
+                    stroke={isActive ? slice.color : '#94a3b8'}
+                    strokeWidth={isActive ? 1.5 : 1.15}
+                  />
+                  <circle cx={dotX} cy={dotY} r={4.2} fill={slice.color} stroke="#ffffff" strokeWidth={2} />
+                  <g filter="url(#pillCardShadow)">
+                    <rect
+                      x={pillX}
+                      y={pillY}
+                      width={pillW}
+                      height={pillH}
+                      rx={pillH >= 40 ? 14 : 13}
+                      fill="#ffffff"
+                      stroke={isActive ? slice.color : '#f1f5f9'}
+                      strokeWidth={isActive ? 1.5 : 1}
+                    />
+                  </g>
+                  {pillH >= 40 ? (
+                    <>
+                      <rect x={pillX + 10} y={pillY + 9} width={10} height={10} rx={3} fill={slice.color} />
+                      <text x={pillX + 25} y={pillY + 17.5} fill="#0f172a" fontSize={9.5} fontWeight={800}>
+                        {displayName}
+                      </text>
+                      <text x={pillX + 25} y={pillY + 36} fill={slice.color} fontSize={16} fontWeight={800}>
+                        {slice.percent}%
+                      </text>
+                    </>
+                  ) : (
+                    <>
+                      <rect x={pillX + 9} y={pillCenterY - 4.5} width={9} height={9} rx={2.5} fill={slice.color} />
+                      <text x={pillX + 23} y={pillCenterY + 3.5} fill="#0f172a" fontSize={9.5} fontWeight={800}>
+                        {displayName}
+                      </text>
+                      <text
+                        x={pillX + pillW - 9}
+                        y={pillCenterY + 3.5}
+                        textAnchor="end"
+                        fill={slice.color}
+                        fontSize={10.5}
+                        fontWeight={800}
+                      >
+                        {slice.percent}%
+                      </text>
+                    </>
+                  )}
+                </g>
+              )
+            })}
+          </svg>
+        </div>
       )}
     </div>
   )
@@ -235,6 +614,21 @@ export default function DashboardPage() {
 
   const [loadingSummary, setLoadingSummary] = useState(true)
   const [loadingCharts, setLoadingCharts] = useState(true)
+  const [isHoveringRevenueChart, setIsHoveringRevenueChart] = useState(false)
+
+  const chartDailySales = useMemo(() => {
+    if (!Array.isArray(dailySales) || dailySales.length === 0) return []
+    return dailySales.map((item, idx) => {
+      const val = Number(item.value || 0)
+      const prev = Number(dailySales[Math.max(0, idx - 1)]?.value || val)
+      const next = Number(dailySales[Math.min(dailySales.length - 1, idx + 1)]?.value || val)
+      const smoothed = (prev * 0.25 + val * 0.5 + next * 0.25) * 0.68
+      return {
+        ...item,
+        waveValue: Math.max(0, Math.round(smoothed)),
+      }
+    })
+  }, [dailySales])
   const [loadingInventory, setLoadingInventory] = useState(true)
   const [isRefreshingRealtime, setIsRefreshingRealtime] = useState(false)
   const [error, setError] = useState(null)
@@ -266,13 +660,14 @@ export default function DashboardPage() {
   const fetchCharts = useCallback(async (isBackground = false) => {
     try {
       if (!isBackground) setLoadingCharts(true)
-      const [dailyRes, productsRes] = await Promise.all([
+      const [dailyRes, topRevRes, topQtyRes] = await Promise.all([
         reportsService.salesByDay({ start_date: sevenDaysAgoStr, end_date: today }),
-        reportsService.topProducts({ limit: 8, start_date: sevenDaysAgoStr, end_date: today }),
+        reportsService.topProducts({ limit: 5, by: 'quantity', start_date: sevenDaysAgoStr, end_date: today }),
+        reportsService.topProducts({ limit: 10, by: 'quantity', start_date: sevenDaysAgoStr, end_date: today }),
       ])
       setDailySales(dailyRes.data?.data ?? dailyRes.data ?? [])
-      setProductSales(productsRes.data?.data ?? productsRes.data ?? [])
-      setTopProducts((productsRes.data?.data ?? productsRes.data ?? []).slice(0, 5))
+      setTopProducts((topRevRes.data?.data ?? topRevRes.data ?? []).slice(0, 5))
+      setProductSales((topQtyRes.data?.data ?? topQtyRes.data ?? []).slice(0, 10))
     } catch {
       // non-fatal
     } finally {
@@ -534,18 +929,35 @@ export default function DashboardPage() {
         </div>
 
         {/* Charts row */}
-        <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
           {/* Revenue line chart */}
-          <div className="xl:col-span-2 bg-white/85 backdrop-blur-md rounded-2xl border border-white/90 shadow-glass-sm p-6">
+          <div className="xl:col-span-7 bg-white/90 backdrop-blur-md rounded-3xl border border-white/90 shadow-[0_14px_34px_-16px_rgba(37,99,235,0.18),0_2px_8px_-2px_rgba(15,23,42,0.05)] p-6">
             <div className="flex max-sm:flex-wrap max-sm:gap-2 items-center justify-between mb-4">
-              <div className="flex items-center gap-2">
-                <h2 className="text-sm font-bold tracking-tight text-slate-900">Revenue - Last 7 Days</h2>
-                <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                  <span className={`w-1.5 h-1.5 rounded-full bg-emerald-500 ${isRefreshingRealtime ? 'animate-ping' : ''}`} />
-                  Live
-                </span>
+              <div className="flex items-center gap-3">
+                <div className="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-500 via-indigo-500 to-violet-500 text-white shadow-[0_8px_18px_-6px_rgba(79,70,229,0.55)]">
+                  <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M4 16l5-5 4 3 7-7" />
+                    <circle cx="9" cy="11" r="1.25" fill="currentColor" />
+                    <circle cx="13" cy="14" r="1.25" fill="currentColor" />
+                    <circle cx="20" cy="7" r="1.25" fill="currentColor" />
+                  </svg>
+                </div>
+                <div className="h-7 w-px bg-slate-200/90" />
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h2 className="text-sm font-bold tracking-tight text-slate-900">Revenue - Last 7 Days</h2>
+                    <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                      <span className={`w-1.5 h-1.5 rounded-full bg-emerald-500 ${isRefreshingRealtime ? 'animate-ping' : ''}`} />
+                      Live
+                    </span>
+                  </div>
+                  <p className="text-xs font-medium text-slate-500 mt-0.5">Daily revenue performance</p>
+                </div>
               </div>
-              <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-100">
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1 rounded-full bg-white text-indigo-700 border border-indigo-200/80 shadow-2xs">
+                <svg className="h-3.5 w-3.5 text-indigo-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M6 18v-5m6 5V8m6 10v-8" />
+                </svg>
                 Performance
               </span>
             </div>
@@ -556,33 +968,139 @@ export default function DashboardPage() {
                 No revenue recorded in the last 7 days
               </div>
             ) : (
-              <ResponsiveContainer width="100%" height={240}>
-                <LineChart data={dailySales} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
-                  <XAxis
-                    dataKey="label"
-                    tick={{ fontSize: 11, fill: '#64748B' }}
-                    tickLine={false}
-                    axisLine={{ stroke: '#cbd5e1' }}
-                  />
-                  <YAxis
-                    tickFormatter={(v) => `${currencySymbol}${v}`}
-                    tick={{ fontSize: 11, fill: '#64748B' }}
-                    tickLine={false}
-                    axisLine={false}
-                    width={70}
-                  />
-                  <Tooltip content={<CustomTooltip currencySymbol={currencySymbol} />} />
-                  <Line
-                    type="monotone"
-                    dataKey="value"
-                    stroke="#2563EB"
-                    strokeWidth={3}
-                    dot={{ r: 4, fill: '#2563EB', stroke: '#ffffff', strokeWidth: 2 }}
-                    activeDot={{ r: 6, fill: '#1D4ED8', stroke: '#ffffff', strokeWidth: 2 }}
-                  />
-                </LineChart>
-              </ResponsiveContainer>
+              <div className="relative">
+                <ResponsiveContainer width="100%" height={260}>
+                  <AreaChart
+                    data={chartDailySales}
+                    margin={{ top: 68, right: 24, left: 0, bottom: 8 }}
+                    onMouseMove={() => setIsHoveringRevenueChart(true)}
+                    onMouseLeave={() => setIsHoveringRevenueChart(false)}
+                  >
+                    <defs>
+                      <linearGradient id="revenueAreaGradient" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor="#0E76FD" stopOpacity={0.34} />
+                        <stop offset="55%" stopColor="#3B82F6" stopOpacity={0.14} />
+                        <stop offset="100%" stopColor="#93C5FD" stopOpacity={0.02} />
+                      </linearGradient>
+                      <linearGradient id="todayCalloutGrad" x1="0" y1="0" x2="1" y2="1">
+                        <stop offset="0%" stopColor="#1D63ED" />
+                        <stop offset="60%" stopColor="#4F46E5" />
+                        <stop offset="100%" stopColor="#6D28D9" />
+                      </linearGradient>
+                      <filter id="revenueLineGlow" x="-10%" y="-20%" width="120%" height="140%">
+                        <feDropShadow dx="0" dy="4" stdDeviation="4" floodColor="#0066FF" floodOpacity="0.24" />
+                      </filter>
+                      <filter id="todayCalloutShadow" x="-20%" y="-20%" width="140%" height="150%">
+                        <feDropShadow dx="0" dy="8" stdDeviation="7" floodColor="#4F46E5" floodOpacity="0.34" />
+                      </filter>
+                    </defs>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" strokeOpacity={0.75} />
+                    <XAxis
+                      dataKey="label"
+                      tick={<RevenueXAxisTick total={chartDailySales.length} />}
+                      tickLine={false}
+                      axisLine={{ stroke: '#e2e8f0' }}
+                    />
+                    <YAxis
+                      tickFormatter={formatYAxisTick}
+                      tick={{ fontSize: 11, fill: '#64748B', fontWeight: 500 }}
+                      tickLine={false}
+                      axisLine={{ stroke: '#e2e8f0' }}
+                      width={46}
+                    />
+                    {chartDailySales.length > 0 && (
+                      <ReferenceLine
+                        x={chartDailySales[chartDailySales.length - 1]?.label}
+                        stroke="#93c5fd"
+                        strokeDasharray="4 4"
+                      />
+                    )}
+                    <Tooltip
+                      content={
+                        <CustomTooltip
+                          currencySymbol={currencySymbol}
+                          todayLabel={chartDailySales[chartDailySales.length - 1]?.label}
+                        />
+                      }
+                      cursor={{ stroke: '#93c5fd', strokeDasharray: '4 4' }}
+                    />
+                    <Area
+                      type="monotone"
+                      dataKey="value"
+                      stroke="#0E63EB"
+                      strokeWidth={3}
+                      fill="url(#revenueAreaGradient)"
+                      filter="url(#revenueLineGlow)"
+                      isAnimationActive={false}
+                      dot={(props) => {
+                        const { cx, cy, index, payload } = props
+                        if (cx == null || cy == null) return null
+                        const isLast = index === chartDailySales.length - 1
+                        if (isLast) {
+                          const pillWidth = 128
+                          const pillHeight = 46
+                          const pillX = cx - pillWidth + 22
+                          const pillY = cy - pillHeight - 20
+                          const formattedVal = formatCurrency(payload?.value ?? 0, currencySymbol)
+                          return (
+                            <g key={`dot-${index}`}>
+                              <circle cx={cx} cy={cy} r={14} fill="#0E76FD" fillOpacity={0.14} />
+                              <circle cx={cx} cy={cy} r={9} fill="#0E76FD" fillOpacity={0.24} />
+                              <circle cx={cx} cy={cy} r={5} fill="#0E63EB" stroke="#ffffff" strokeWidth={2.5} />
+                              {!isHoveringRevenueChart && (
+                                <g filter="url(#todayCalloutShadow)" style={{ pointerEvents: 'none' }}>
+                                  <rect
+                                    x={pillX}
+                                    y={pillY}
+                                    width={pillWidth}
+                                    height={pillHeight}
+                                    rx={12}
+                                    fill="url(#todayCalloutGrad)"
+                                  />
+                                  <polygon
+                                    points={`${cx - 5},${pillY + pillHeight - 0.5} ${cx + 5},${pillY + pillHeight - 0.5} ${cx},${pillY + pillHeight + 5.5}`}
+                                    fill="#4F46E5"
+                                  />
+                                  <text
+                                    x={pillX + 12}
+                                    y={pillY + 17}
+                                    fill="#dbeafe"
+                                    fontSize={10}
+                                    fontWeight={500}
+                                  >
+                                    {`${payload?.label || ''} · Today`}
+                                  </text>
+                                  <text
+                                    x={pillX + 12}
+                                    y={pillY + 35}
+                                    fill="#ffffff"
+                                    fontSize={13}
+                                    fontWeight={700}
+                                  >
+                                    {formattedVal}
+                                  </text>
+                                </g>
+                              )}
+                            </g>
+                          )
+                        }
+                        return (
+                          <circle
+                            key={`dot-${index}`}
+                            cx={cx}
+                            cy={cy}
+                            r={4.5}
+                            fill="#0E63EB"
+                            stroke="#ffffff"
+                            strokeWidth={2.5}
+                          />
+                        )
+                      }}
+                      activeDot={{ r: 6, fill: '#1D4ED8', stroke: '#ffffff', strokeWidth: 2.5 }}
+                    />
+                  </AreaChart>
+                </ResponsiveContainer>
+              </div>
             )}
           </div>
 
@@ -597,75 +1115,117 @@ export default function DashboardPage() {
         {/* Bottom row */}
         <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
           {/* Top 5 products */}
-          <div className="bg-white/85 backdrop-blur-md rounded-2xl border border-white/90 shadow-glass-sm p-6">
-            <div className="flex max-sm:flex-wrap max-sm:gap-2 items-center justify-between mb-4">
-              <h2 className="text-sm font-bold tracking-tight text-slate-900">Top 5 Products (Last 7 Days)</h2>
-              <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-100">
+          <div className="bg-white/90 backdrop-blur-md rounded-3xl border border-white/90 shadow-[0_14px_34px_-16px_rgba(37,99,235,0.18),0_2px_8px_-2px_rgba(15,23,42,0.05)] p-6">
+            <div className="flex max-sm:flex-wrap max-sm:gap-3 items-center justify-between mb-5">
+              <div className="flex items-center gap-3">
+                <div className="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-500 via-indigo-500 to-violet-500 text-white shadow-[0_8px_18px_-6px_rgba(79,70,229,0.55)]">
+                  <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z" />
+                  </svg>
+                </div>
+                <div>
+                  <h2 className="text-base font-extrabold tracking-tight text-slate-900 leading-tight">Top 5 Products</h2>
+                  <p className="text-xs font-medium text-slate-500 mt-0.5">Last 7 Days</p>
+                </div>
+              </div>
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-indigo-200/80 bg-gradient-to-r from-indigo-50/90 to-purple-50/90 px-3.5 py-1.5 text-xs font-bold text-indigo-700 shadow-2xs">
+                <svg className="h-3.5 w-3.5 text-violet-600" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <path d="M5 16L3 6l5.5 4L12 4l3.5 6L21 6l-2 10H5zm1 2h12v2H6v-2z" />
+                </svg>
                 Best Sellers
               </span>
             </div>
             {loadingCharts ? (
               <div className="space-y-3">
                 {Array.from({ length: 5 }).map((_, i) => (
-                  <div key={i} className="h-9 bg-slate-100/70 rounded-xl animate-pulse" />
+                  <div key={i} className="h-12 bg-slate-100/70 rounded-2xl animate-pulse" />
                 ))}
               </div>
             ) : topProducts.length === 0 ? (
               <p className="text-xs text-slate-400 py-8 text-center font-medium">No sales recorded yet</p>
             ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-xs">
-                  <thead>
-                    <tr className="text-left font-semibold text-slate-500 uppercase tracking-wider border-b border-slate-100">
-                      <th className="pb-3 w-8">#</th>
-                      <th className="pb-3">Product</th>
-                      <th className="pb-3 text-right">Qty</th>
-                      <th className="pb-3 text-right">Revenue</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100/80">
-                    {topProducts.map((p, i) => (
-                      <tr key={i} className="hover:bg-indigo-50/30 transition-colors">
-                        <td className="py-3 text-slate-400 font-bold">{i + 1}</td>
-                        <td className="py-3 text-slate-900 font-semibold truncate max-w-[180px]">
-                          {p.name || p.label}
-                        </td>
-                        <td className="py-3 text-right text-slate-600 font-medium">
-                          {p.quantity_sold ?? p.quantity ?? '—'}
-                        </td>
-                        <td className="py-3 text-right font-bold text-slate-900">
-                          {formatCurrency(p.revenue ?? p.value ?? 0, currencySymbol)}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+              <div className="space-y-2.5 overflow-x-auto">
+                <div className="min-w-[440px] space-y-2.5">
+                  <div className="grid grid-cols-[44px_1fr_64px_136px] items-center gap-2 rounded-xl bg-slate-100/80 px-3.5 py-2 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    <span className="text-center">#</span>
+                    <span>Product</span>
+                    <span className="text-center">Qty</span>
+                    <span className="text-right">Revenue</span>
+                  </div>
+                  <div className="space-y-2">
+                    {topProducts.map((p, i) => {
+                      const isTop = i === 0
+                      return (
+                        <div
+                          key={i}
+                          className={`grid grid-cols-[44px_1fr_64px_136px] items-center gap-2 rounded-2xl border px-3.5 py-2.5 transition-all ${
+                            isTop
+                              ? 'border-indigo-200/80 bg-gradient-to-r from-blue-50/90 via-indigo-50/75 to-violet-50/90 shadow-[0_6px_18px_-10px_rgba(79,70,229,0.28)]'
+                              : 'border-slate-100 bg-white/95 shadow-[0_2px_8px_-4px_rgba(15,23,42,0.06)] hover:border-indigo-100 hover:bg-indigo-50/25'
+                          }`}
+                        >
+                          <div className="flex items-center justify-center">
+                            <RankBadge rank={i + 1} />
+                          </div>
+                          <p className="truncate text-[13px] font-extrabold tracking-tight text-slate-900">
+                            {p.name || p.label}
+                          </p>
+                          <div className="flex justify-center">
+                            <span className="inline-flex min-w-[34px] items-center justify-center rounded-full border border-blue-100/80 bg-blue-50/90 px-2.5 py-0.5 text-xs font-extrabold tabular-nums text-blue-700">
+                              {p.quantity_sold ?? p.quantity ?? '—'}
+                            </span>
+                          </div>
+                          <div className="flex justify-end">
+                            <span
+                              className={`inline-flex min-w-[116px] items-center justify-center whitespace-nowrap rounded-full px-3.5 py-1.5 text-xs font-extrabold tabular-nums ${
+                                isTop
+                                  ? 'bg-gradient-to-r from-blue-600 via-indigo-600 to-violet-600 text-white shadow-[0_6px_14px_-4px_rgba(79,70,229,0.5)]'
+                                  : 'border border-indigo-100/70 bg-gradient-to-r from-slate-50 to-indigo-50/80 text-slate-900'
+                              }`}
+                            >
+                              {formatCurrency(p.revenue ?? p.value ?? 0, currencySymbol)}
+                            </span>
+                          </div>
+                        </div>
+                      )
+                    })}
+                  </div>
+                </div>
               </div>
             )}
           </div>
 
           {/* Low stock alerts */}
-          <div className="bg-white/85 backdrop-blur-md rounded-2xl border border-white/90 shadow-glass-sm p-6">
-            <div className="flex max-sm:flex-wrap max-sm:gap-2 items-center justify-between mb-4">
-              <div className="flex items-center gap-2">
-                <h2 className="text-sm font-bold tracking-tight text-slate-900">Low Stock Alerts</h2>
+          <div className="bg-white/90 backdrop-blur-md rounded-3xl border border-white/90 shadow-[0_14px_34px_-16px_rgba(37,99,235,0.18),0_2px_8px_-2px_rgba(15,23,42,0.05)] p-6">
+            <div className="flex max-sm:flex-wrap max-sm:gap-3 items-center justify-between mb-5">
+              <div className="flex items-center gap-3">
+                <div className="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-500 via-indigo-500 to-violet-500 text-white shadow-[0_8px_18px_-6px_rgba(79,70,229,0.55)]">
+                  <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
+                  </svg>
+                </div>
+                <div className="h-7 w-px bg-slate-200/90" />
+                <h2 className="text-base font-extrabold tracking-tight text-slate-900">Low Stock Alerts</h2>
                 {lowStockCount > 0 && (
-                  <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200">
+                  <span className="inline-flex h-7 min-w-[28px] items-center justify-center rounded-full bg-rose-100/90 px-2 text-xs font-extrabold text-rose-600">
                     {lowStockCount}
                   </span>
                 )}
               </div>
               <Link
                 to="/inventory"
-                className="text-xs font-semibold text-primary-600 hover:text-indigo-600 transition-colors"
+                className="inline-flex items-center gap-1.5 rounded-full border border-indigo-200/80 bg-white px-3.5 py-1.5 text-xs font-bold text-indigo-700 shadow-2xs transition hover:border-indigo-300 hover:bg-indigo-50/60"
               >
+                <svg className="h-3.5 w-3.5 text-indigo-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M12 3l8 4.5-8 4.5-8-4.5L12 3zm0 9l8 4.5-8 4.5-8-4.5L12 12z" />
+                </svg>
                 View all inventory →
               </Link>
             </div>
             {loadingInventory ? (
               <div className="space-y-3">
                 {Array.from({ length: 5 }).map((_, i) => (
-                  <div key={i} className="h-9 bg-slate-100/70 rounded-xl animate-pulse" />
+                  <div key={i} className="h-12 bg-slate-100/70 rounded-2xl animate-pulse" />
                 ))}
               </div>
             ) : lowStockItems.length === 0 ? (
@@ -679,35 +1239,62 @@ export default function DashboardPage() {
                 <p className="text-2xs text-slate-400 mt-0.5">No products currently below their reorder threshold</p>
               </div>
             ) : (
-              <ul className="space-y-2">
-                {lowStockItems.slice(0, 8).map((item, i) => (
-                  <li
-                    key={item.id ?? i}
-                    className="flex items-center justify-between py-2.5 px-3 rounded-xl bg-slate-50/60 hover:bg-slate-100/60 border border-slate-100 transition-colors"
-                  >
-                    <div className="min-w-0">
-                      <p className="text-xs font-bold text-slate-900 truncate">{item.name}</p>
-                      <p className="text-[11px] text-slate-400 font-mono">SKU: {item.sku}</p>
-                    </div>
-                    <span
-                      className={`ml-3 text-xs font-bold px-2.5 py-0.5 rounded-full flex-shrink-0 border ${
-                        item.quantity === 0
-                          ? 'bg-rose-50 text-rose-700 border-rose-200'
-                          : 'bg-amber-50 text-amber-700 border-amber-200'
-                      }`}
-                    >
-                      {item.quantity === 0 ? 'Out of stock' : `${item.quantity} left`}
-                    </span>
-                  </li>
-                ))}
-                {lowStockCount > 8 && (
-                  <li className="pt-2 text-center">
-                    <Link to="/inventory" className="text-xs font-semibold text-primary-600 hover:underline">
-                      +{lowStockCount - 8} more items needing attention
-                    </Link>
-                  </li>
-                )}
-              </ul>
+              <div className="space-y-2.5 overflow-x-auto">
+                <div className="min-w-[440px] space-y-2.5">
+                  <div className="grid grid-cols-[44px_1fr_92px_124px] items-center gap-2 rounded-xl bg-slate-100/80 px-3.5 py-2 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    <span className="text-center">#</span>
+                    <span>Product</span>
+                    <span className="text-center">SKU</span>
+                    <span className="text-right">Stock</span>
+                  </div>
+                  <ul className="space-y-2">
+                    {lowStockItems.slice(0, 8).map((item, i) => {
+                      const isOut = Number(item.quantity) === 0
+                      return (
+                        <li
+                          key={item.id ?? i}
+                          className="grid grid-cols-[44px_1fr_92px_124px] items-center gap-2 rounded-2xl border border-slate-100 bg-white/95 px-3.5 py-2.5 shadow-[0_2px_8px_-4px_rgba(15,23,42,0.06)] transition-all hover:border-indigo-100 hover:bg-indigo-50/25"
+                        >
+                          <div className="flex items-center justify-center">
+                            <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-indigo-50/90 text-xs font-extrabold text-indigo-700">
+                              {i + 1}
+                            </span>
+                          </div>
+                          <p className="truncate text-[13px] font-extrabold tracking-tight text-slate-900">
+                            {item.name}
+                          </p>
+                          <div className="flex justify-center">
+                            <span className="inline-flex min-w-[58px] max-w-full items-center justify-center truncate rounded-full border border-indigo-100/80 bg-gradient-to-r from-slate-50 to-indigo-50/80 px-3 py-1 font-mono text-xs font-bold text-indigo-700">
+                              {item.sku || '—'}
+                            </span>
+                          </div>
+                          <div className="flex justify-end">
+                            <span
+                              className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1 text-xs font-extrabold ${
+                                isOut
+                                  ? 'border-rose-200/80 bg-rose-50/90 text-rose-700'
+                                  : 'border-amber-200/80 bg-amber-100/85 text-amber-800'
+                              }`}
+                            >
+                              <svg className="h-3.5 w-3.5 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.2}>
+                                <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z" />
+                              </svg>
+                              {isOut ? 'Out of stock' : `${item.quantity} left`}
+                            </span>
+                          </div>
+                        </li>
+                      )
+                    })}
+                    {lowStockCount > 8 && (
+                      <li className="pt-2 text-center">
+                        <Link to="/inventory" className="text-xs font-semibold text-primary-600 hover:underline">
+                          +{lowStockCount - 8} more items needing attention
+                        </Link>
+                      </li>
+                    )}
+                  </ul>
+                </div>
+              </div>
             )}
           </div>
         </div>
