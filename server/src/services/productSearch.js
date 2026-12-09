@@ -9,6 +9,13 @@ const filterColumns = {
   quantity: Prisma.sql`quantity`,
 }
 
+const POS_PRODUCT_COLUMNS = Prisma.sql`
+  id, name, sku, barcode, category_id, unit_category, base_unit,
+  pricing_unit, price, usual_price, our_price, wholesale_price,
+  cost_price, quantity, low_stock_threshold, image_url, thumbnail_url,
+  is_active, updated_at
+`
+
 async function listProductPage({ where, search, skip, take, ...rowShape }) {
   const query = search?.trim()
   const orderBy = [{ name: 'asc' }, { id: 'asc' }]
@@ -46,6 +53,106 @@ async function listProductPage({ where, search, skip, take, ...rowShape }) {
   }, { isolationLevel: 'RepeatableRead' })
 }
 
+/**
+ * Dedicated indexed exact SKU/barcode lookup using unique B-tree indexes
+ * (and functional lower() B-tree indexes for case-insensitive fallback),
+ * avoiding trigram ILIKE scans and relation joins.
+ */
+async function findExactPosProduct(code, { category_id = null, field = null } = {}) {
+  const query = String(code || '').trim()
+  if (!query) return null
+  const categoryFilter = category_id
+    ? Prisma.sql`AND category_id = ${category_id}`
+    : Prisma.empty
+
+  if (field === 'barcode') {
+    const [exactBarcode] = await prisma.$queryRaw`
+      SELECT ${POS_PRODUCT_COLUMNS}
+      FROM "Product"
+      WHERE barcode = ${query} AND is_active = true ${categoryFilter}
+      LIMIT 1
+    `
+    return exactBarcode || null
+  }
+
+  if (field === 'sku') {
+    const [exactSku] = await prisma.$queryRaw`
+      SELECT ${POS_PRODUCT_COLUMNS}
+      FROM "Product"
+      WHERE sku = ${query} AND is_active = true ${categoryFilter}
+      LIMIT 1
+    `
+    if (exactSku) return exactSku
+    const [lowerSku] = await prisma.$queryRaw`
+      SELECT ${POS_PRODUCT_COLUMNS}
+      FROM "Product"
+      WHERE lower(sku) = lower(${query}) AND is_active = true ${categoryFilter}
+      ORDER BY name, id
+      LIMIT 1
+    `
+    return lowerSku || null
+  }
+
+  // Case-sensitive exact B-tree lookup on SKU then barcode.
+  const exactRows = await prisma.$queryRaw`
+    (
+      SELECT ${POS_PRODUCT_COLUMNS}, 0 AS match_priority
+      FROM "Product"
+      WHERE sku = ${query} AND is_active = true ${categoryFilter}
+      LIMIT 1
+    )
+    UNION ALL
+    (
+      SELECT ${POS_PRODUCT_COLUMNS}, 1 AS match_priority
+      FROM "Product"
+      WHERE barcode = ${query} AND is_active = true ${categoryFilter}
+      LIMIT 1
+    )
+    ORDER BY match_priority
+    LIMIT 1
+  `
+  if (exactRows[0]) {
+    const { match_priority: _matchPriority, ...row } = exactRows[0]
+    return row
+  }
+
+  // Case-insensitive exact fallback via functional lower() indexes.
+  const lowerRows = await prisma.$queryRaw`
+    (
+      SELECT ${POS_PRODUCT_COLUMNS}, 0 AS match_priority
+      FROM "Product"
+      WHERE lower(sku) = lower(${query}) AND is_active = true ${categoryFilter}
+      LIMIT 1
+    )
+    UNION ALL
+    (
+      SELECT ${POS_PRODUCT_COLUMNS}, 1 AS match_priority
+      FROM "Product"
+      WHERE barcode IS NOT NULL AND lower(barcode) = lower(${query}) AND is_active = true ${categoryFilter}
+      LIMIT 1
+    )
+    ORDER BY match_priority, name, id
+    LIMIT 1
+  `
+  if (lowerRows[0]) {
+    const { match_priority: _matchPriority, ...row } = lowerRows[0]
+    return row
+  }
+
+  return null
+}
+
+async function findPosProductById(id) {
+  if (!id) return null
+  const [row] = await prisma.$queryRaw`
+    SELECT ${POS_PRODUCT_COLUMNS}
+    FROM "Product"
+    WHERE id = ${id}
+    LIMIT 1
+  `
+  return row || null
+}
+
 async function searchPosProducts(search = '', { category_id = null, offset = 0, limit = 100 } = {}) {
   const query = String(search || '').trim()
   const safeOffset = Math.max(0, Math.min(1000000, Number.parseInt(offset, 10) || 0))
@@ -56,10 +163,7 @@ async function searchPosProducts(search = '', { category_id = null, offset = 0, 
 
   if (!query) {
     return prisma.$queryRaw`
-      SELECT id, name, sku, barcode, category_id, unit_category, base_unit,
-             pricing_unit, price, usual_price, our_price, wholesale_price,
-             cost_price, quantity, low_stock_threshold, image_url, thumbnail_url,
-             is_active, updated_at
+      SELECT ${POS_PRODUCT_COLUMNS}
       FROM "Product"
       WHERE is_active = true ${categoryFilter}
       ORDER BY name, id
@@ -67,21 +171,96 @@ async function searchPosProducts(search = '', { category_id = null, offset = 0, 
     `
   }
 
+  // Fast indexed exact-code path on first page before broader substring scan.
+  let exactRows = []
+  let exactExclusion = Prisma.empty
+  if (safeOffset === 0) {
+    const exactCandidates = await prisma.$queryRaw`
+      (
+        SELECT ${POS_PRODUCT_COLUMNS}, 0 AS exact_rank
+        FROM "Product"
+        WHERE sku = ${query} AND is_active = true ${categoryFilter}
+      )
+      UNION ALL
+      (
+        SELECT ${POS_PRODUCT_COLUMNS}, 0 AS exact_rank
+        FROM "Product"
+        WHERE barcode = ${query} AND is_active = true ${categoryFilter}
+      )
+      UNION ALL
+      (
+        SELECT ${POS_PRODUCT_COLUMNS}, 1 AS exact_rank
+        FROM "Product"
+        WHERE lower(sku) = lower(${query}) AND sku <> ${query} AND is_active = true ${categoryFilter}
+      )
+      UNION ALL
+      (
+        SELECT ${POS_PRODUCT_COLUMNS}, 1 AS exact_rank
+        FROM "Product"
+        WHERE barcode IS NOT NULL AND lower(barcode) = lower(${query}) AND barcode <> ${query} AND is_active = true ${categoryFilter}
+      )
+      ORDER BY exact_rank, name, id
+      LIMIT ${safeLimit}
+    `
+    const seen = new Set()
+    for (const candidate of exactCandidates) {
+      if (seen.has(candidate.id)) continue
+      seen.add(candidate.id)
+      const { exact_rank: _exactRank, ...row } = candidate
+      exactRows.push(row)
+    }
+    if (exactRows.length >= safeLimit) {
+      return exactRows.slice(0, safeLimit)
+    }
+    if (exactRows.length > 0) {
+      const exactIds = exactRows.map(row => row.id)
+      exactExclusion = Prisma.sql`AND id NOT IN (${Prisma.join(exactIds)})`
+    }
+  }
+
+  const remainingLimit = safeLimit - exactRows.length
   const pattern = `%${query.replace(/[\\%_]/g, '\\$&')}%`
-  return prisma.$queryRaw`
-    SELECT id, name, sku, barcode, category_id, unit_category, base_unit,
-           pricing_unit, price, usual_price, our_price, wholesale_price,
-           cost_price, quantity, low_stock_threshold, image_url, thumbnail_url,
-           is_active, updated_at
+  const prefixPattern = `${query.replace(/[\\%_]/g, '\\$&')}%`
+
+  const partialRows = await prisma.$queryRaw`
+    SELECT ${POS_PRODUCT_COLUMNS}
     FROM "Product"
-    WHERE is_active = true ${categoryFilter}
-      AND (sku = ${query} OR barcode = ${query}
-           OR sku ILIKE ${pattern} OR name ILIKE ${pattern} OR barcode ILIKE ${pattern})
-    ORDER BY CASE WHEN sku = ${query} OR barcode = ${query} THEN 0
-                  WHEN lower(sku) = lower(${query}) OR lower(barcode) = lower(${query}) THEN 1
-                  WHEN sku ILIKE ${pattern} THEN 2 ELSE 3 END, name, id
-    LIMIT ${safeLimit} OFFSET ${safeOffset}
+    WHERE is_active = true ${categoryFilter} ${exactExclusion}
+      AND (sku ILIKE ${pattern} OR name ILIKE ${pattern} OR barcode ILIKE ${pattern})
+    ORDER BY CASE WHEN sku ILIKE ${prefixPattern} THEN 0
+                  WHEN sku ILIKE ${pattern} THEN 1
+                  WHEN lower(name) = lower(${query}) THEN 2
+                  WHEN name ILIKE ${prefixPattern} THEN 3
+                  WHEN name ILIKE ${pattern} THEN 4
+                  WHEN barcode ILIKE ${prefixPattern} THEN 5
+                  ELSE 6 END, name, id
+    LIMIT ${remainingLimit} OFFSET ${safeOffset}
   `
+
+  return exactRows.length ? [...exactRows, ...partialRows] : partialRows
 }
 
-module.exports = { listProductPage, searchPosProducts }
+async function syncPosProducts(sinceIso, { limit = 200 } = {}) {
+  const parsed = new Date(sinceIso)
+  if (Number.isNaN(parsed.getTime())) {
+    return { rows: [], server_time: new Date().toISOString() }
+  }
+  const safeLimit = Math.max(1, Math.min(500, Number.parseInt(limit, 10) || 200))
+  const serverTime = new Date().toISOString()
+  const rows = await prisma.$queryRaw`
+    SELECT ${POS_PRODUCT_COLUMNS}
+    FROM "Product"
+    WHERE updated_at > ${parsed}
+    ORDER BY updated_at ASC, id ASC
+    LIMIT ${safeLimit}
+  `
+  return { rows, server_time: serverTime }
+}
+
+module.exports = {
+  listProductPage,
+  searchPosProducts,
+  findExactPosProduct,
+  findPosProductById,
+  syncPosProducts,
+}

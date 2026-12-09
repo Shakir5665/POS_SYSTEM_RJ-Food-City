@@ -23,6 +23,7 @@ import { suppliersService } from '../services/suppliers'
 import { productsService } from '../services/products'
 import { returnsService } from '../services/returns'
 import { formatCurrency, formatCompactCurrency } from '../utils/formatCurrency'
+import { broadcastRealtimeEvent } from '../utils/realtime'
 
 export default function PurchasesPage() {
   const [searchParams] = useSearchParams()
@@ -322,7 +323,7 @@ export default function PurchasesPage() {
 
     setIsSubmitting(true)
     try {
-      await purchasesService.create({
+      const res = await purchasesService.create({
         supplier_id: selectedSupplierId,
         purchase_date: purchaseDate || undefined,
         status: orderStatus,
@@ -336,6 +337,11 @@ export default function PurchasesPage() {
           unit: item.unit,
         })),
       })
+
+      if (orderStatus === 'RECEIVED') {
+        const productIds = (res?.data?.data?.items || lineItems).map((item) => item.product_id).filter(Boolean)
+        broadcastRealtimeEvent('inventory:updated', { product_ids: productIds })
+      }
 
       toast.success(
         orderStatus === 'RECEIVED'
@@ -354,7 +360,9 @@ export default function PurchasesPage() {
   async function handleReceive(purchaseId) {
     setReceivingId(purchaseId)
     try {
-      await purchasesService.receive(purchaseId)
+      const res = await purchasesService.receive(purchaseId)
+      const productIds = (res?.data?.data?.items || []).map((item) => item.product_id).filter(Boolean)
+      broadcastRealtimeEvent('inventory:updated', productIds.length ? { product_ids: productIds } : {})
       toast.success('Goods received and added to stock.')
       fetchPurchases()
       if (selectedPurchase?.id === purchaseId) {

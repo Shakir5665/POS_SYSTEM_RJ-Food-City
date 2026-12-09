@@ -12,6 +12,7 @@ import { brandsService } from '../services/brands'
 import { variationsService } from '../services/variations'
 import { useSettings } from '../hooks/useSettings'
 import { UOM_CONFIG, getUnitsForCategory, getBaseUnit, getDefaultPricingUnit } from '../utils/uom'
+import { broadcastRealtimeEvent } from '../utils/realtime'
 
 const productOptions = {
   category_id: {
@@ -350,10 +351,14 @@ export default function ProductFormPage() {
       }
 
       if (isEditing) {
-        await productsService.update(id, payload)
+        const res = await productsService.update(id, payload)
+        const updated = res?.data?.data
+        broadcastRealtimeEvent('product:updated', { id: updated?.id || id, product_id: updated?.id || id })
         toast.success('Product updated successfully')
       } else {
-        await productsService.create(payload)
+        const res = await productsService.create(payload)
+        const created = res?.data?.data
+        if (created?.id) broadcastRealtimeEvent('product:updated', { id: created.id, product_id: created.id })
         toast.success('Product created successfully')
       }
 

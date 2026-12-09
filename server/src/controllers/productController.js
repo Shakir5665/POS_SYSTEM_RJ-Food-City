@@ -1,4 +1,6 @@
 const productService = require('../services/productService')
+const productSearch = require('../services/productSearch')
+const { NotFoundError } = require('../utils/errors')
 const { createProductImageThumbnail } = require('../utils/productImageThumbnail')
 
 async function listProducts(req, res, next) {
@@ -27,8 +29,37 @@ async function listProducts(req, res, next) {
 
 async function getProduct(req, res, next) {
   try {
+    if (req.query.view === 'pos') {
+      const product = await productSearch.findPosProductById(req.params.id)
+      if (!product) throw new NotFoundError('Product not found')
+      return res.json({ success: true, data: product })
+    }
     const product = await productService.getProductById(req.params.id)
     res.json({ success: true, data: product })
+  } catch (err) {
+    next(err)
+  }
+}
+
+async function getPosExactProduct(req, res, next) {
+  try {
+    const product = await productSearch.findExactPosProduct(req.query.code || '', {
+      category_id: req.query.category_id || null,
+      field: req.query.field || null,
+    })
+    if (!product) throw new NotFoundError('Product not found')
+    res.json({ success: true, data: product })
+  } catch (err) {
+    next(err)
+  }
+}
+
+async function syncPosProducts(req, res, next) {
+  try {
+    const result = await productSearch.syncPosProducts(req.query.since, {
+      limit: req.query.limit || 200,
+    })
+    res.json({ success: true, data: result.rows, meta: { server_time: result.server_time } })
   } catch (err) {
     next(err)
   }
@@ -133,6 +164,8 @@ async function deleteCategory(req, res, next) {
 module.exports = {
   listProducts,
   getProduct,
+  getPosExactProduct,
+  syncPosProducts,
   getProductByBarcode,
   createProduct,
   updateProduct,

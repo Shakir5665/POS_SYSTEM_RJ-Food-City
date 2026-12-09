@@ -5,6 +5,7 @@
  */
 
 const CHANNEL_NAME = 'nextill_realtime_sync'
+const STORAGE_FALLBACK_KEY = 'nextill:realtime_event'
 
 let broadcastChannel = null
 try {
@@ -18,6 +19,24 @@ try {
   }
 } catch {
   // BroadcastChannel not available or blocked in current sandbox
+}
+
+if (typeof window !== 'undefined' && !broadcastChannel) {
+  try {
+    window.addEventListener('storage', (event) => {
+      if (event.key !== STORAGE_FALLBACK_KEY || !event.newValue) return
+      try {
+        const parsed = JSON.parse(event.newValue)
+        if (parsed?.type) {
+          window.dispatchEvent(new CustomEvent(parsed.type, { detail: parsed.payload }))
+        }
+      } catch {
+        // Ignore malformed storage payloads
+      }
+    })
+  } catch {
+    // Storage event listener unavailable
+  }
 }
 
 /**
@@ -36,12 +55,20 @@ export function broadcastRealtimeEvent(type, payload = null) {
   }
 
   // 2. Broadcast to other open tabs / windows
+  const message = { type, payload, timestamp: Date.now(), nonce: Math.random().toString(36).slice(2) }
   try {
     if (broadcastChannel) {
-      broadcastChannel.postMessage({ type, payload, timestamp: Date.now() })
+      broadcastChannel.postMessage(message)
+      return
     }
   } catch {
-    // Ignore BroadcastChannel errors
+    // Fall through to localStorage fallback
+  }
+
+  try {
+    window.localStorage.setItem(STORAGE_FALLBACK_KEY, JSON.stringify(message))
+  } catch {
+    // Ignore storage errors in restricted environments
   }
 }
 

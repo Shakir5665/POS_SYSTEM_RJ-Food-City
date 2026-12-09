@@ -60,32 +60,35 @@ function isEditableElement(element) {
  * Reads keyboard-wedge scanner frames. Enter and Tab are treated as frame
  * terminators; an idle fallback supports scanners without suffixes. Text aimed
  * at a cart quantity field is buffered so barcode characters cannot edit it;
- * unmatched text is replayed into the field for normal manual entry.
+ * unmatched text is replayed into the field for normal manual entry with minimal delay.
  */
 export function useBarcodeScanner(onScan, {
   enabled = true,
   minLength = 4,
   maxInterval = 75,
   idleDelay = 80,
-  editableQuantityIdleDelay = 350,
+  editableQuantityIdleDelay = 220,
   maxLength = 128,
   sessionKey = 0,
   onInputStart,
   onFramePending,
   isKnownFrameEnd,
   isKnownBarcode,
+  isKnownBarcodePrefix,
 } = {}) {
   const onScanRef = useRef(onScan)
   const onInputStartRef = useRef(onInputStart)
   const onFramePendingRef = useRef(onFramePending)
   const isKnownFrameEndRef = useRef(isKnownFrameEnd)
   const isKnownBarcodeRef = useRef(isKnownBarcode)
+  const isKnownBarcodePrefixRef = useRef(isKnownBarcodePrefix)
 
   useEffect(() => { onScanRef.current = onScan }, [onScan])
   useEffect(() => { onInputStartRef.current = onInputStart }, [onInputStart])
   useEffect(() => { onFramePendingRef.current = onFramePending }, [onFramePending])
   useEffect(() => { isKnownFrameEndRef.current = isKnownFrameEnd }, [isKnownFrameEnd])
   useEffect(() => { isKnownBarcodeRef.current = isKnownBarcode }, [isKnownBarcode])
+  useEffect(() => { isKnownBarcodePrefixRef.current = isKnownBarcodePrefix }, [isKnownBarcodePrefix])
 
   useEffect(() => {
     if (!enabled) return undefined
@@ -176,6 +179,14 @@ export function useBarcodeScanner(onScan, {
       event.stopPropagation()
     }
 
+    function handleFocusOut(event) {
+      if (!buffer || suppressingInput) return
+      const isCartQuantityInput = originalFocus?.matches?.('input[data-field="qty"]')
+      if (isCartQuantityInput && event.target === originalFocus) {
+        finishFrame(false)
+      }
+    }
+
     function handleKeyDown(event) {
       if (event.ctrlKey || event.altKey || event.metaKey || event.repeat) return
 
@@ -212,6 +223,19 @@ export function useBarcodeScanner(onScan, {
 
       if (event.key.length !== 1 || event.key < ' ' || event.key > '~') {
         if (buffer && !['Shift', 'CapsLock', 'AltGraph'].includes(event.key)) discardFrame()
+        return
+      }
+
+      // Decimal entry in a cart quantity input is unambiguous manual input unless a barcode contains '.'.
+      const activeQtyTarget = event.target?.matches?.('input[data-field="qty"]')
+      if (
+        activeQtyTarget &&
+        event.key === '.' &&
+        !suppressingInput &&
+        !isKnownBarcodePrefixRef.current?.(`${buffer}.`) &&
+        !isKnownBarcodeRef.current?.(`${buffer}.`)
+      ) {
+        if (buffer) discardFrame()
         return
       }
 
@@ -253,16 +277,35 @@ export function useBarcodeScanner(onScan, {
       }
       if (suppressingInput) preventScannerInput(event)
 
+      const trimmedCode = buffer.trim()
+      if (
+        trimmedCode.length >= minLength &&
+        fastFrame &&
+        (!isEditableElement(originalFocus) || suppressingInput) &&
+        !isCartQuantityInput &&
+        isKnownFrameEndRef.current?.(trimmedCode)
+      ) {
+        finishFrame(true)
+        return
+      }
+
       clearTimeout(idleTimer)
-      const frameIdleDelay = originalFocus?.matches?.('input[data-field="qty"]')
-        ? Math.max(idleDelay, editableQuantityIdleDelay)
+      const shortNonBarcodeQty =
+        isCartQuantityInput &&
+        buffer.length < minLength &&
+        !isKnownBarcodePrefixRef.current?.(trimmedCode) &&
+        !isKnownBarcodeRef.current?.(trimmedCode)
+      const frameIdleDelay = isCartQuantityInput
+        ? (shortNonBarcodeQty ? Math.max(idleDelay, maxInterval + 25) : Math.max(idleDelay, editableQuantityIdleDelay))
         : idleDelay
       idleTimer = setTimeout(() => finishFrame(false), Math.max(frameIdleDelay, maxInterval + 20))
     }
 
     window.addEventListener('keydown', handleKeyDown, true)
+    window.addEventListener('focusout', handleFocusOut, true)
     return () => {
       window.removeEventListener('keydown', handleKeyDown, true)
+      window.removeEventListener('focusout', handleFocusOut, true)
       discardFrame()
     }
   }, [enabled, editableQuantityIdleDelay, idleDelay, maxInterval, maxLength, minLength, sessionKey])

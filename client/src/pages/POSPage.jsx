@@ -1,6 +1,7 @@
 import { SEARCH_DELAY_MS } from '../hooks/useSearchTerm'
 import { useProductSearch } from '../hooks/useProductSearch'
 import { PosCatalog } from '../utils/posCatalog'
+import { compareProductMatches, scoreProductMatch } from '../utils/productSearch'
 import { staffMessage } from '../utils/staffMessage'
 import { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, memo } from 'react'
 import { useNavigate } from 'react-router-dom'
@@ -426,7 +427,7 @@ function QuickCustomerModal({ isOpen, onClose, onCustomerCreated }) {
 }
 
 // ─── Customer Search Modal ─────────────────────────────────────────────────────
-export function InlineCustomerSelector({ customer, customersList = [], onSelect, onOpenQuickCustomer }) {
+export const InlineCustomerSelector = memo(function InlineCustomerSelector({ customer, customersList = [], onSelect, onOpenQuickCustomer }) {
   const [isOpen, setIsOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [extraCustomers, setExtraCustomers] = useState([])
@@ -760,7 +761,7 @@ export function InlineCustomerSelector({ customer, customersList = [], onSelect,
       )}
     </div>
   )
-}
+})
 
 // ─── Cart Item Row ─────────────────────────────────────────────────────────────
 function scrollCartItemToTop(input) {
@@ -1660,6 +1661,10 @@ export default function POSPage() {
   const scannerFramePendingRef = useRef(false)
   const scannerFrameIdleResolverRef = useRef(null)
   const checkoutPreparingRef = useRef(false)
+  const pendingProductAddsRef = useRef(new Set())
+  const lastDeltaSyncAtRef = useRef(0)
+  const deltaSyncPromiseRef = useRef(null)
+  const searchBurstRef = useRef({ lastChangeAt: 0, isFastOrPasted: false })
 
   const [catalogError, setCatalogError] = useState(false)
   const [catalogAttempt, setCatalogAttempt] = useState(0)
@@ -1732,6 +1737,23 @@ export default function POSPage() {
     return () => controller.abort()
   }, [catalogAttempt])
 
+  const triggerDeltaSync = useCallback((force = false) => {
+    if (catalog.disposed || paymentPending.current) return Promise.resolve([])
+    const now = Date.now()
+    if (!force && now - lastDeltaSyncAtRef.current < 2500) {
+      return deltaSyncPromiseRef.current || Promise.resolve([])
+    }
+    if (deltaSyncPromiseRef.current) return deltaSyncPromiseRef.current
+    lastDeltaSyncAtRef.current = now
+    const promise = catalog.syncDelta()
+      .catch(() => [])
+      .finally(() => {
+        if (deltaSyncPromiseRef.current === promise) deltaSyncPromiseRef.current = null
+      })
+    deltaSyncPromiseRef.current = promise
+    return promise
+  }, [catalog])
+
   useEffect(() => {
     const handleCatalogEvent = (payload, eventType) => {
       const stockChanges = payload?.stock_changes || payload?.stockChanges
@@ -1746,84 +1768,134 @@ export default function POSPage() {
         ...(Array.isArray(payload?.items) ? payload.items.map((item) => item.product_id).filter(Boolean) : []),
         ...(Array.isArray(payload?.sale_items) ? payload.sale_items.map((item) => item.product_id).filter(Boolean) : []),
       ])
-      if (ids.size) catalog.markStale(ids)
-      else if (eventType === 'inventory:updated' || eventType === 'product:updated') catalog.expireAll()
+      if (ids.size) {
+        catalog.markStale(ids, { metadata: eventType === 'product:updated', stock: true })
+      } else if (eventType === 'inventory:updated' || eventType === 'product:updated') {
+        catalog.expireAll({ metadata: eventType === 'product:updated', stock: true })
+      }
     }
     const unsubscribe = subscribeRealtimeEvents(
       ['sale:created', 'sale:updated', 'sale:cancelled', 'sale:refunded', 'inventory:updated', 'product:updated'],
       handleCatalogEvent
     )
+    const handleVisibilityOrFocus = () => {
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+        triggerDeltaSync(false)
+      }
+    }
+    window.addEventListener('focus', handleVisibilityOrFocus)
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus)
+    const syncInterval = window.setInterval(() => {
+      if (document.visibilityState === 'visible' && !paymentPending.current) {
+        triggerDeltaSync(false)
+      }
+    }, 12000)
+
     return () => {
       unsubscribe()
+      window.removeEventListener('focus', handleVisibilityOrFocus)
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus)
+      window.clearInterval(syncInterval)
       catalog.disposed = true
       catalog.generation++
-      for (const request of catalog.pending.values()) request.cancel?.()
+      for (const request of catalog.pending.values()) request.cancel?.('cancelled')
       catalog.pending.clear()
     }
-  }, [catalog])
+  }, [catalog, triggerDeltaSync])
 
   const searchPending = useProductSearch(searchQuery, catalog, selectedCategory === 'ALL' ? null : selectedCategory)
   const awaitingCatalog = searchPending
 
-  const { rankedProducts, exactCodeMatch, hasCodePrefixCollision } = useMemo(() => {
-    const query = searchQuery.trim().toLowerCase()
+  const {
+    rankedProducts,
+    exactCodeMatch,
+    exactSkuMatch,
+    exactBarcodeMatch,
+    hasCodePrefixCollision,
+    hasAmbiguousNameMatch,
+  } = useMemo(() => {
+    const rawQuery = searchQuery.trim()
+    const query = rawQuery.toLowerCase()
     if (!query) {
-      return { rankedProducts: (selectedCategory === 'ALL' ? allProducts : allProducts.filter(product => product.category_id === selectedCategory)).slice(0, 100), exactCodeMatch: null, exactSkuMatch: null, hasCodePrefixCollision: false }
+      return {
+        rankedProducts: [],
+        exactCodeMatch: null,
+        exactSkuMatch: null,
+        exactBarcodeMatch: null,
+        hasCodePrefixCollision: false,
+        hasAmbiguousNameMatch: false,
+      }
     }
-    const matches = []
-    const exactSkuMatch = catalog.sku.get(query) || null
-    const exactBarcodeMatch = catalog.normalizedBarcode.get(query) || null
+
+    const categoryFilterId = selectedCategory === 'ALL' ? null : selectedCategory
+    const candidateSku = catalog.sku.get(query) || null
+    const candidateBarcode = catalog.normalizedBarcode.get(query) || null
+    const matchedExactSku = candidateSku && (!categoryFilterId || candidateSku.category_id === categoryFilterId) ? candidateSku : null
+    const matchedExactBarcode = candidateBarcode && (!categoryFilterId || candidateBarcode.category_id === categoryFilterId) ? candidateBarcode : null
     const prefixCollision = catalog.prefixes.has(query)
+    const exactMatchId = (matchedExactSku || matchedExactBarcode)?.id
+    let ambiguousNameMatch = false
+    const matches = []
 
     for (const product of allProducts) {
       if (product.is_active === false) continue
+      if (categoryFilterId && product.category_id !== categoryFilterId) continue
       const fields = catalog.meta.get(product.id)
       if (!fields) continue
-      const { sku, barcode, name } = fields
-      const skuRank = sku === query ? 2 : sku.includes(query) ? 1 : 0
-      if (awaitingCatalog && skuRank !== 2) continue
-      let score = 0
-      if (name === query || barcode === query) score = 4
-      else if (name.startsWith(query)) score = 3
-      else if (name.includes(query)) score = 2
-      else if (barcode.includes(query)) score = 1
-      if (skuRank || score) matches.push({ product, skuRank, score })
+      const match = scoreProductMatch(product, fields, rawQuery, query)
+      if (match) {
+        matches.push(match)
+        if (exactMatchId && product.id !== exactMatchId && fields.name.includes(query)) {
+          ambiguousNameMatch = true
+        }
+      }
     }
-    const compare = (a, b) =>
-      b.skuRank - a.skuRank || b.score - a.score ||
-      Number(b.product.category_id === selectedCategory) - Number(a.product.category_id === selectedCategory) ||
-      a.product.name.localeCompare(b.product.name)
+
     const best = []
     for (const match of matches) {
       let lo = 0, hi = best.length
-      while (lo < hi) { const mid = (lo + hi) >>> 1; if (compare(match, best[mid]) < 0) hi = mid; else lo = mid + 1 }
-      if (lo < 100) { best.splice(lo, 0, match); if (best.length > 100) best.pop() }
+      while (lo < hi) {
+        const mid = (lo + hi) >>> 1
+        if (compareProductMatches(match, best[mid]) < 0) hi = mid
+        else lo = mid + 1
+      }
+      if (lo < 100) {
+        best.splice(lo, 0, match)
+        if (best.length > 100) best.pop()
+      }
     }
-    const sorted = best.map(({ product }) => product)
 
     return {
-      rankedProducts: sorted,
-      exactCodeMatch: exactSkuMatch || exactBarcodeMatch,
-      exactSkuMatch,
+      rankedProducts: best.map(({ product }) => product),
+      exactCodeMatch: matchedExactSku || matchedExactBarcode,
+      exactSkuMatch: matchedExactSku,
+      exactBarcodeMatch: matchedExactBarcode,
       hasCodePrefixCollision: prefixCollision,
+      hasAmbiguousNameMatch: ambiguousNameMatch,
     }
-  }, [allProducts, searchQuery, selectedCategory, awaitingCatalog, catalog])
+  }, [allProducts, searchQuery, selectedCategory, catalog])
 
   const products = useMemo(() => searchQuery.trim()
-    ? (selectedCategory === 'ALL' ? rankedProducts : rankedProducts.filter((product) => product.category_id === selectedCategory))
+    ? rankedProducts
     : browseProductIds.map((id) => catalog.byId.get(id)).filter(Boolean),
-  [searchQuery, rankedProducts, selectedCategory, browseProductIds, allProducts, catalog])
-  const searchDropdownResults = searchQuery.trim() ? rankedProducts.slice(0, 8) : []
+  [searchQuery, rankedProducts, browseProductIds, allProducts, catalog])
+  const searchDropdownResults = useMemo(() => (searchQuery.trim() ? rankedProducts.slice(0, 8) : []), [searchQuery, rankedProducts])
 
   function prefetchBarcodeScans() {
     for (const scan of scanQueueRef.current) {
       if (scan.started || scan.session !== scanSessionRef.current) continue
       const local = scan.productId ? catalog.byId.get(scan.productId) : catalog.barcode.get(scan.code)
-      if (scanLookupCountRef.current >= 4 && !(local && catalog.fresh(local.id))) continue
+      const localReady = Boolean(local && catalog.canAddFromCache(local.id))
+      if (scanLookupCountRef.current >= 4 && !localReady) continue
       scan.started = true
+      if (localReady) {
+        if (!catalog.isStockFresh(local.id)) catalog.revalidateInBackground(local.id)
+        scan.resolve({ product: local })
+        continue
+      }
       scanLookupCountRef.current++
       const lookup = scan.productId
-        ? (local && catalog.fresh(local.id) ? Promise.resolve(local) : catalog.refreshProduct(scan.productId))
+        ? catalog.refreshProduct(scan.productId)
         : catalog.resolveBarcode(scan.code)
       lookup.then(product => scan.resolve({ product }), error => scan.resolve({ error }))
         .finally(() => { scanLookupCountRef.current--; scanPrefetchRef.current?.() })
@@ -1841,17 +1913,25 @@ export default function POSPage() {
         try {
           const outcome = await scan.result
           if (scanQueueRef.current[0] === scan) scanQueueRef.current.shift()
+          if (outcome.cancelled) continue
           if (outcome.error) throw outcome.error
           let product = outcome.product
           if (product) product = catalog.byId.get(product.id) || product
-          if (product && !catalog.fresh(product.id)) product = await catalog.refreshProduct(product.id)
+          if (product && !catalog.canAddFromCache(product.id)) {
+            product = await catalog.refreshProduct(product.id)
+          } else if (product && !catalog.isStockFresh(product.id)) {
+            catalog.revalidateInBackground(product.id)
+          }
           if (scan.session !== scanSessionRef.current) continue
           if (!product) {
             scanFailureVersionRef.current++
             toast.error('No item uses this barcode. Search by item name.')
             continue
           }
-          const added = handleAddProductRef.current?.(product, { focusQuantity: scan.focusQuantity })
+          const added = handleAddProductRef.current?.(product, {
+            focusQuantity: scan.focusQuantity,
+            skipFreshCheck: true,
+          })
           if (added) {
             setSearchQuery('')
             setShowProductDropdown(false)
@@ -1885,12 +1965,34 @@ export default function POSPage() {
   const enqueueBarcodeScan = useCallback((barcode, frameSession = scanSessionRef.current, lookup = null) => {
     const code = String(barcode || '').trim()
     if ((!code && !lookup?.productId) || frameSession !== scanSessionRef.current || scannerPausedRef.current || scannerModalRef.current) return
+
+    // Synchronous fast-path when queue is idle and cached product is ready.
+    if (scanQueueRef.current.length === 0 && !scanProcessingRef.current) {
+      const local = lookup?.productId ? catalog.byId.get(lookup.productId) : catalog.barcode.get(code)
+      if (local && catalog.canAddFromCache(local.id)) {
+        if (!catalog.isStockFresh(local.id)) catalog.revalidateInBackground(local.id)
+        const focusQuantity = lookup?.focusQuantity || false
+        const added = handleAddProductRef.current?.(local, { focusQuantity, skipFreshCheck: true })
+        if (added) {
+          setSearchQuery('')
+          setShowProductDropdown(false)
+          setDropdownSelectedIndex(0)
+          if (!focusQuantity) {
+            setActiveZone('SEARCH')
+            searchRef.current?.focus()
+            searchRef.current?.select?.()
+          }
+        }
+        return
+      }
+    }
+
     const scan = { code, productId: lookup?.productId, focusQuantity: lookup?.focusQuantity || false, session: frameSession, started: false }
     scan.result = new Promise(resolve => { scan.resolve = resolve })
     scanQueueRef.current.push(scan)
     scanPrefetchRef.current?.()
     scanProcessorRef.current?.()
-  }, [])
+  }, [catalog, setActiveZone])
 
   function invalidateBarcodeScans() {
     scanSessionRef.current += 1
@@ -1915,33 +2017,43 @@ export default function POSPage() {
       scannerFrameIdleResolverRef.current = null
     }
   }, [])
-  const isKnownBarcodeFrameEnd = useCallback((code) => catalog.barcode.has(code) && !catalog.barcodePrefixes.has(code), [])
-  const isKnownBarcode = useCallback((code) => catalog.barcode.has(code), [])
+  const isKnownBarcodeFrameEnd = useCallback((code) => catalog.barcode.has(code) && !catalog.barcodePrefixes.has(code), [catalog])
+  const isKnownBarcode = useCallback((code) => catalog.barcode.has(code), [catalog])
+  const isKnownBarcodePrefix = useCallback((code) => catalog.barcodePrefixes.has(code), [catalog])
 
   useBarcodeScanner(enqueueBarcodeScan, {
     enabled: true,
     minLength: showPaymentModal ? 8 : 4,
-    editableQuantityIdleDelay: 350,
+    editableQuantityIdleDelay: 220,
     sessionKey: scanSessionRef.current,
     onInputStart: primeSuccessBell,
     onFramePending: handleScannerFramePending,
     isKnownFrameEnd: isKnownBarcodeFrameEnd,
     isKnownBarcode,
+    isKnownBarcodePrefix,
   })
 
   const itemsRef = useRef(items)
   itemsRef.current = items
 
-  const handleAddProduct = useCallback((product, { focusQuantity = true } = {}) => {
+  const handleAddProduct = useCallback((product, { focusQuantity = true, skipFreshCheck = false } = {}) => {
     if (!product) return false
-    product = catalog.byId.get(product.id || product.product_id) || product
-    if (!catalog.fresh(product.id || product.product_id)) {
+    const productId = product.id || product.product_id
+    product = catalog.byId.get(productId) || product
+    if (!skipFreshCheck && !catalog.canAddFromCache(productId)) {
       // Include deferred clicks/Enter additions in the same queue that checkout drains.
-      enqueueBarcodeScan('', scanSessionRef.current, { productId: product.id || product.product_id, focusQuantity })
+      enqueueBarcodeScan('', scanSessionRef.current, { productId, focusQuantity })
       return false
+    }
+    if (!catalog.isStockFresh(productId)) {
+      catalog.revalidateInBackground(productId)
     }
     const result = addItem(product, 1)
     if (!result.added) {
+      if (result.reason === 'stock' && !skipFreshCheck && !catalog.isStockFresh(productId)) {
+        enqueueBarcodeScan('', scanSessionRef.current, { productId, focusQuantity })
+        return false
+      }
       if (result.reason === 'stock' && result.available <= 0) {
         toast.error(`${product.name} is out of stock`)
       } else if (result.reason === 'stock') {
@@ -1950,7 +2062,6 @@ export default function POSPage() {
       }
       return false
     }
-    const productId = product.id || product.product_id
     catalog.pinned.add(productId)
     lastAddedProductIdRef.current = productId
     setLastAddedId(productId)
@@ -1992,47 +2103,47 @@ export default function POSPage() {
     removeItem(productId)
   }, [removeItem])
 
-  function openClearConfirm() {
+  const openClearConfirm = useCallback(() => {
     scannerPausedRef.current = true
     scannerModalRef.current = true
     setShowClearConfirm(true)
-  }
+  }, [])
 
-  function closeClearConfirm() {
+  const closeClearConfirm = useCallback(() => {
     setShowClearConfirm(false)
     scannerPausedRef.current = false
     scannerModalRef.current = false
-  }
+  }, [])
 
-  function openQuickCustomerModal() {
+  const openQuickCustomerModal = useCallback(() => {
     invalidateBarcodeScans()
     scannerPausedRef.current = true
     scannerModalRef.current = true
     setShowQuickCustomerModal(true)
-  }
+  }, [])
 
-  function closeQuickCustomerModal() {
+  const closeQuickCustomerModal = useCallback(() => {
     setShowQuickCustomerModal(false)
     scannerPausedRef.current = false
     scannerModalRef.current = false
-  }
+  }, [])
 
-  function handleClosePayment() {
+  const handleClosePayment = useCallback(() => {
     setShowPaymentModal(false)
     scannerPausedRef.current = false
     scannerModalRef.current = false
-  }
+  }, [])
 
-  function closeReceipt() {
+  const closeReceipt = useCallback(() => {
     setShowReceiptModal(false)
     scannerPausedRef.current = false
     scannerModalRef.current = false
-  }
+  }, [])
 
-  function handleCustomerChange(nextCustomer) {
+  const handleCustomerChange = useCallback((nextCustomer) => {
     invalidateBarcodeScans()
     setCustomer(nextCustomer)
-  }
+  }, [setCustomer])
   // Consume the latest addition after React commits; scroll only outside the viewport.
   // No timer backlog or smooth-scroll animations during scanner bursts.
   useLayoutEffect(() => {
@@ -2064,7 +2175,7 @@ export default function POSPage() {
     onUpdateCartQuantity: handleCartQuantityUpdate,
     onRemoveCartItem: handleCartRemove,
     onToggleCartUnit: (productId) => {
-      const item = items.find((i) => i.product_id === productId)
+      const item = itemsRef.current.find((i) => i.product_id === productId)
       if (!item) return
       if (item.unit_category === 'WEIGHT') {
         updateUnit(productId, item.unit === 'g' ? 'kg' : 'g')
@@ -2118,14 +2229,33 @@ export default function POSPage() {
     const normalizedQuery = searchQuery.trim().toLowerCase()
     if (!normalizedQuery) {
       lastAutoCodeQueryRef.current = ''
+      searchBurstRef.current.isFastOrPasted = false
       return
     }
-    if (isAnyModalOpen || awaitingCatalog || !exactCodeMatch || !catalog.fresh(exactCodeMatch.id)) return
+    if (isAnyModalOpen || awaitingCatalog || !exactCodeMatch || !catalog.canAddFromCache(exactCodeMatch.id)) return
     if (lastAutoCodeQueryRef.current === normalizedQuery) return
 
-    const delay = hasCodePrefixCollision ? 400 : 120
-    const timer = setTimeout(() => {
+    const exactRawBarcode = String(exactBarcodeMatch?.barcode || '').trim()
+    const barcodeOnlyPrefixCollision = Boolean(exactRawBarcode && catalog.barcodePrefixes.has(exactRawBarcode))
+    const isReliableBurst = searchBurstRef.current.isFastOrPasted
+
+    let delay
+    if (hasCodePrefixCollision) {
+      delay = (exactBarcodeMatch && !barcodeOnlyPrefixCollision && isReliableBurst) ? 0 : 300
+    } else if (
+      exactBarcodeMatch ||
+      isReliableBurst ||
+      (exactSkuMatch && normalizedQuery.length >= 3 && !hasAmbiguousNameMatch)
+    ) {
+      delay = 0
+    } else {
+      delay = 120
+    }
+
+    const commitAutoAdd = () => {
+      if (scannerModalRef.current || scannerPausedRef.current) return
       lastAutoCodeQueryRef.current = normalizedQuery
+      searchBurstRef.current.isFastOrPasted = false
       const added = handleAddProductRef.current(exactCodeMatch, {
         focusQuantity: false,
       })
@@ -2138,10 +2268,28 @@ export default function POSPage() {
         searchRef.current?.focus()
         searchRef.current?.select?.()
       }
-    }, delay)
+    }
 
+    if (delay === 0) {
+      const frame = setTimeout(commitAutoAdd, 0)
+      return () => clearTimeout(frame)
+    }
+
+    const timer = setTimeout(commitAutoAdd, delay)
     return () => clearTimeout(timer)
-  }, [searchQuery, exactCodeMatch, hasCodePrefixCollision, awaitingCatalog, isAnyModalOpen, setSelectedProductIndex, setActiveZone])
+  }, [
+    searchQuery,
+    exactCodeMatch,
+    exactSkuMatch,
+    exactBarcodeMatch,
+    hasCodePrefixCollision,
+    hasAmbiguousNameMatch,
+    awaitingCatalog,
+    isAnyModalOpen,
+    catalog,
+    setSelectedProductIndex,
+    setActiveZone,
+  ])
 
   // Reset selected product highlight when search query or filtered list changes
   useEffect(() => {
@@ -2184,8 +2332,16 @@ export default function POSPage() {
       return
     }
 
-    const target = rankedProducts[0]
-    if (target && catalog.fresh(target.id) && !searchPending) {
+    if (exactCodeMatch && catalog.canAddFromCache(exactCodeMatch.id)) {
+      if (handleAddProduct(exactCodeMatch)) {
+        setSearchQuery('')
+        setSelectedProductIndex(0)
+      }
+      return
+    }
+
+    const target = products[0]
+    if (target && catalog.canAddFromCache(target.id) && !searchPending) {
       if (handleAddProduct(target)) {
         setSearchQuery('')
         setSelectedProductIndex(0)
@@ -2193,26 +2349,52 @@ export default function POSPage() {
       return
     }
 
-    // Fallback: Query backend by search term (name/SKU/barcode) or barcode for uncached database products
-    try {
-      const found = await catalog.search(q, {
-        category_id: selectedCategory === 'ALL' ? null : selectedCategory,
-        priority: 'manual',
-      })
-      if (searchRef.current?.value.trim() !== q || scannerModalRef.current || scannerPausedRef.current) return
-      if (found.length > 0) {
-        if (handleAddProduct(found[0])) {
-          setSearchQuery('')
-          setSelectedProductIndex(0)
+    const categoryId = selectedCategory === 'ALL' ? null : selectedCategory
+    const expectedKey = `search:${categoryId || 'all'}:${q.toLowerCase()}`
+    const submitTask = (async () => {
+      try {
+        const found = await catalog.search(q, {
+          category_id: categoryId,
+          priority: 'manual',
+        })
+        if (
+          (searchRef.current?.value.trim() || '') !== q ||
+          catalog.latestManualSearchKey !== expectedKey ||
+          scannerModalRef.current ||
+          scannerPausedRef.current
+        ) {
+          return
         }
-        return
+        if (found.length > 0) {
+          if (handleAddProduct(found[0])) {
+            setSearchQuery('')
+            setSelectedProductIndex(0)
+          }
+          return
+        }
+        // Only fall back to global barcode lookup when search genuinely completed with 0 results.
+        enqueueBarcodeScan(q)
+      } catch (error) {
+        if (
+          catalog.isCancelledOrSupersededError(error) ||
+          (searchRef.current?.value.trim() || '') !== q ||
+          catalog.latestManualSearchKey !== expectedKey ||
+          scannerModalRef.current ||
+          scannerPausedRef.current
+        ) {
+          return
+        }
+        // Non-cancellation error for still-active query: allow barcode endpoint fallback.
+        enqueueBarcodeScan(q)
       }
-    } catch {
-      // fallback to barcode query
-    }
+    })()
 
-    // Direct barcode scanner endpoint fallback
-    enqueueBarcodeScan(q)
+    pendingProductAddsRef.current.add(submitTask)
+    try {
+      await submitTask
+    } finally {
+      pendingProductAddsRef.current.delete(submitTask)
+    }
   }
 
   async function handleOpenPayment() {
@@ -2225,38 +2407,56 @@ export default function POSPage() {
     let paymentOpened = false
     const scanFailureVersion = scanFailureVersionRef.current
     try {
-      // Include a legacy scanner frame that is still waiting for its idle boundary.
+      // Drain active scanner frames, queued barcode/deferred additions, and pending search submits.
       while (true) {
         if (scannerFramePendingRef.current) {
           await new Promise((resolve) => { scannerFrameIdleResolverRef.current = resolve })
         }
         const pendingScans = scanProcessingPromiseRef.current
         if (pendingScans) await pendingScans
-        if (!scannerFramePendingRef.current && !scanProcessingRef.current && scanQueueRef.current.length === 0) break
+        if (pendingProductAddsRef.current.size > 0) {
+          await Promise.allSettled(Array.from(pendingProductAddsRef.current))
+        }
+        if (
+          !scannerFramePendingRef.current &&
+          !scanProcessingRef.current &&
+          scanQueueRef.current.length === 0 &&
+          pendingProductAddsRef.current.size === 0
+        ) {
+          break
+        }
       }
 
       if (scanFailureVersionRef.current !== scanFailureVersion) {
         toast.error('A product lookup failed. Check the cart and scan that item again before billing.')
         return
       }
-      const manualQuery = searchRef.current?.value.trim() || ''
-      if (manualQuery) {
-        try {
-          await catalog.search(manualQuery, {
-            category_id: selectedCategory === 'ALL' ? null : selectedCategory,
-            priority: 'manual',
-          })
-        } catch {
-          // Keep checkout blocked until the pending manual query is resolved or cleared.
-        }
-        if ((searchRef.current?.value.trim() || '') !== manualQuery) return
-        toast.error('Finish the pending product search, add the item, or clear the search before billing.')
-        return
-      }
+
       scannerPausedRef.current = true
       const cart = getCartSnapshot()
       const cartItems = cart.items
       if (cartItems.length === 0) return
+
+      // Validate stale stock or metadata for items currently in the cart before opening payment.
+      const staleCartIds = [...new Set(
+        cartItems
+          .map((item) => item.product_id)
+          .filter((id) => id && !catalog.fresh(id))
+      )]
+      if (staleCartIds.length > 0 && typeof productsService.posGet === 'function') {
+        const refreshResults = await Promise.allSettled(staleCartIds.map((id) => catalog.refreshProduct(id)))
+        const blockedByMetadataOrInvalidation = refreshResults.some((res, idx) => {
+          if (res.status === 'fulfilled') return false
+          const id = staleCartIds[idx]
+          const meta = catalog.meta.get(id)
+          return !catalog.isMetadataFresh(id) || Boolean(meta?.stockInvalidated)
+        })
+        if (blockedByMetadataOrInvalidation) {
+          toast.error('Could not verify latest stock and prices for cart items. Check connection and try again.')
+          return
+        }
+      }
+
       const unentered = cartItems.find(
         (i) => i.quantity === '' || isNaN(parseFloat(i.quantity)) || parseFloat(i.quantity) <= 0
       )
@@ -2412,6 +2612,10 @@ export default function POSPage() {
         ? 'We couldn’t confirm whether this bill was saved. Ask a manager to check Sales before taking payment again.'
         : err.response.data?.error?.message || 'Check the items and payment amount before confirming.')
       if (ambiguous) catalog.markStale(checkoutCart.items.map((item) => item.product_id))
+      else if (err.response?.status === 400 || err.response?.status === 409) {
+        catalog.markStale(checkoutCart.items.map((item) => item.product_id))
+        triggerDeltaSync(true)
+      }
     } finally {
       paymentPending.current = false
       setIsSubmitting(false)
@@ -2515,8 +2719,20 @@ export default function POSPage() {
                 setShowProductDropdown(true)
               }
             }}
+            onPaste={() => {
+              searchBurstRef.current.lastChangeAt = performance.now()
+              searchBurstRef.current.isFastOrPasted = true
+            }}
             onChange={(e) => {
               const val = e.target.value
+              const now = performance.now()
+              const gap = searchBurstRef.current.lastChangeAt ? now - searchBurstRef.current.lastChangeAt : 999
+              searchBurstRef.current.lastChangeAt = now
+              if (val.trim().length >= 3 && gap <= 45) {
+                searchBurstRef.current.isFastOrPasted = true
+              } else if (!val.trim() || gap > 120) {
+                searchBurstRef.current.isFastOrPasted = false
+              }
               setSearchQuery(val)
               setShowProductDropdown(val.trim().length > 0)
               setDropdownSelectedIndex(0)

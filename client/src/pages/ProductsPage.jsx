@@ -16,6 +16,7 @@ import { productsService } from '../services/products'
 import { formatCurrency } from '../utils/formatCurrency'
 import { formatQuantityWithUnit } from '../utils/uom'
 import { useAuth } from '../hooks/useAuth'
+import { broadcastRealtimeEvent } from '../utils/realtime'
 
 export default function ProductsPage() {
   const navigate = useNavigate()
@@ -76,6 +77,7 @@ export default function ProductsPage() {
     setIsDeleting(true)
     try {
       await productsService.delete(product.id)
+      broadcastRealtimeEvent('product:updated', { id: product.id, product_id: product.id })
       toast.success(`"${product.name}" has been deactivated`)
       setDeleteTarget(null)
       fetchProducts()

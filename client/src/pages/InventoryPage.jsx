@@ -18,6 +18,7 @@ import { inventoryService } from '../services/inventory'
 import { stockAdjustmentService } from '../services/stockAdjustment'
 import { formatCurrency } from '../utils/formatCurrency'
 import { formatQuantityWithUnit, getUnitCategory } from '../utils/uom'
+import { broadcastRealtimeEvent } from '../utils/realtime'
 
 const TABS = [
   { key: 'all', label: 'All Products' },
@@ -208,20 +209,38 @@ export default function InventoryPage() {
       const qty = parseFloat(adjustForm.quantity)
 
       if (adjustForm.type === 'RESTOCK') {
-        await inventoryService.restock({
+        const res = await inventoryService.restock({
           product_id: adjustTarget.id,
           quantity: qty,
           unit: adjustForm.unit,
           notes: adjustForm.notes || undefined,
         })
+        const updatedProduct = res?.data?.data?.product
+        broadcastRealtimeEvent('inventory:updated', updatedProduct ? {
+          product_id: adjustTarget.id,
+          stock_changes: [{
+            product_id: updatedProduct.id || adjustTarget.id,
+            quantity: updatedProduct.quantity,
+            updated_at: updatedProduct.updated_at,
+          }],
+        } : { product_id: adjustTarget.id })
         toast.success(`Restocked ${adjustTarget.name} by ${qty} ${adjustForm.unit}`)
       } else {
-        await inventoryService.adjust({
+        const res = await inventoryService.adjust({
           product_id: adjustTarget.id,
           quantity_change: qty,
           unit: adjustForm.unit,
           notes: adjustForm.notes || undefined,
         })
+        const updatedProduct = res?.data?.data?.product
+        broadcastRealtimeEvent('inventory:updated', updatedProduct ? {
+          product_id: adjustTarget.id,
+          stock_changes: [{
+            product_id: updatedProduct.id || adjustTarget.id,
+            quantity: updatedProduct.quantity,
+            updated_at: updatedProduct.updated_at,
+          }],
+        } : { product_id: adjustTarget.id })
         toast.success(`Stock adjusted for ${adjustTarget.name}`)
       }
 

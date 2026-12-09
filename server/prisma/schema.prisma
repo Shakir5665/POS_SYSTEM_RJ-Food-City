@@ -88,6 +88,7 @@ model Product {
   @@index([variation_id])
   @@index([sku(ops: raw("gin_trgm_ops")), name(ops: raw("gin_trgm_ops")), barcode(ops: raw("gin_trgm_ops"))], type: Gin, map: "Product_search_trgm_idx")
   @@index([category_id])
+  @@index([updated_at])
 }
 
 model Customer {

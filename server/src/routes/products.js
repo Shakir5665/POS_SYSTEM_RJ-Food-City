@@ -109,6 +109,15 @@ router.delete('/categories/:id', authorize(['ADMIN', 'MANAGER']), param('id').is
 // Product routes
 router.get('/', listProductsValidation(), validate, productController.listProducts)
 router.get('/barcode/:code', productController.getProductByBarcode)
+router.get('/pos-exact', [
+  query('code').isString().trim().notEmpty().isLength({ max: 200 }),
+  query('category_id').optional().isString().trim().isLength({ max: 100 }),
+  query('field').optional().isIn(['barcode', 'sku']),
+], validate, productController.getPosExactProduct)
+router.get('/pos-sync', [
+  query('since').isISO8601().withMessage('Valid ISO8601 timestamp is required'),
+  query('limit').optional().isInt({ min: 1, max: 500 }).toInt(),
+], validate, productController.syncPosProducts)
 router.get('/pos-search', [
   query('search').optional().isString().trim().isLength({ max: 200 }),
   query('category_id').optional().isString().trim().isLength({ max: 100 }),
