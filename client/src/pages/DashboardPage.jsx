@@ -630,7 +630,6 @@ export default function DashboardPage() {
     })
   }, [dailySales])
   const [loadingInventory, setLoadingInventory] = useState(true)
-  const [isRefreshingRealtime, setIsRefreshingRealtime] = useState(false)
   const [error, setError] = useState(null)
 
   // Compute last-7-days range using the business calendar (Asia/Colombo).
@@ -703,13 +702,11 @@ export default function DashboardPage() {
   // Real-time synchronization: instant update on sale events + visibility change + automatic 10s polling
   const refreshTimerRef = useRef(null)
   const refreshAllRealtime = useCallback(async () => {
-    setIsRefreshingRealtime(true)
     await Promise.all([
       fetchSummary(true),
       fetchCharts(true),
       fetchInventory(true),
     ])
-    setTimeout(() => setIsRefreshingRealtime(false), 600)
   }, [fetchSummary, fetchCharts, fetchInventory])
 
   useEffect(() => {
@@ -955,10 +952,6 @@ export default function DashboardPage() {
                 <div>
                   <div className="flex items-center gap-2">
                     <h2 className="text-sm font-bold tracking-tight text-slate-900">Revenue - Last 7 Days</h2>
-                    <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                      <span className={`w-1.5 h-1.5 rounded-full bg-emerald-500 ${isRefreshingRealtime ? 'animate-ping' : ''}`} />
-                      Live
-                    </span>
                   </div>
                   <p className="text-xs font-medium text-slate-500 mt-0.5">Daily revenue performance</p>
                 </div>
