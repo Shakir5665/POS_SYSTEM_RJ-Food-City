@@ -1879,10 +1879,10 @@ export default function POSPage() {
   const awaitingCatalog = searchPending
 
   const {
-    rankedProducts,
-    exactCodeMatch,
-    exactSkuMatch,
-    exactBarcodeMatch,
+    rankedProductIds,
+    exactCodeMatchId,
+    exactSkuMatchId,
+    exactBarcodeMatchId,
     hasCodePrefixCollision,
     hasAmbiguousNameMatch,
   } = useMemo(() => {
@@ -1891,10 +1891,10 @@ export default function POSPage() {
     if (!query) {
       localSearchCandidatesRef.current = null
       return {
-        rankedProducts: [],
-        exactCodeMatch: null,
-        exactSkuMatch: null,
-        exactBarcodeMatch: null,
+        rankedProductIds: [],
+        exactCodeMatchId: null,
+        exactSkuMatchId: null,
+        exactBarcodeMatchId: null,
         hasCodePrefixCollision: false,
         hasAmbiguousNameMatch: false,
       }
@@ -1915,9 +1915,11 @@ export default function POSPage() {
       previousSearch.categoryId === categoryFilterId &&
       previousSearch.searchRevision === catalog.searchRevision &&
       query.startsWith(previousSearch.query)
-    const searchSource = canNarrowPrevious ? previousSearch.products : allProducts
+    const searchSourceIds = canNarrowPrevious ? previousSearch.productIds : allProducts.map(({ id }) => id)
 
-    for (const product of searchSource) {
+    for (const productId of searchSourceIds) {
+      const product = catalog.byId.get(productId)
+      if (!product) continue
       if (product.is_active === false) continue
       if (categoryFilterId && product.category_id !== categoryFilterId) continue
       const fields = catalog.meta.get(product.id)
@@ -1949,18 +1951,28 @@ export default function POSPage() {
       query,
       categoryId: categoryFilterId,
       searchRevision: catalog.searchRevision,
-      products: matches.map(({ product }) => product),
+      productIds: matches.map(({ product }) => product.id),
     }
 
     return {
-      rankedProducts: best.map(({ product }) => product),
-      exactCodeMatch: matchedExactSku || matchedExactBarcode,
-      exactSkuMatch: matchedExactSku,
-      exactBarcodeMatch: matchedExactBarcode,
+      rankedProductIds: best.map(({ product }) => product.id),
+      exactCodeMatchId: (matchedExactSku || matchedExactBarcode)?.id || null,
+      exactSkuMatchId: matchedExactSku?.id || null,
+      exactBarcodeMatchId: matchedExactBarcode?.id || null,
       hasCodePrefixCollision: prefixCollision,
       hasAmbiguousNameMatch: ambiguousNameMatch,
     }
   }, [searchQuery, selectedCategory, catalog.searchRevision])
+
+  // Ranking depends only on searchable metadata; resolve current objects after
+  // every catalog snapshot so stock, prices, and availability never go stale.
+  const rankedProducts = useMemo(
+    () => rankedProductIds.map((id) => catalog.byId.get(id)).filter(Boolean),
+    [rankedProductIds, allProducts, catalog]
+  )
+  const exactCodeMatch = exactCodeMatchId ? catalog.byId.get(exactCodeMatchId) || null : null
+  const exactSkuMatch = exactSkuMatchId ? catalog.byId.get(exactSkuMatchId) || null : null
+  const exactBarcodeMatch = exactBarcodeMatchId ? catalog.byId.get(exactBarcodeMatchId) || null : null
 
   const products = useMemo(() => {
     if (searchQuery.trim()) return rankedProducts
