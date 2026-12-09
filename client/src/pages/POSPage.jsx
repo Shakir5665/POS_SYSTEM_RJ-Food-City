@@ -833,9 +833,17 @@ export const CartItem = memo(function CartItem({
     if (!pendingDotCursorRef.current) return
     pendingDotCursorRef.current = false
     const input = qtyInputRef.current
-    if (input && document.activeElement === input && input.value === '0.') {
-      input.setSelectionRange(2, 2)
+    if (!input) return
+
+    const placeCursorAfterDot = () => {
+      if (document.activeElement === input && input.value === '0.') {
+        input.setSelectionRange(2, 2)
+      }
     }
+
+    placeCursorAfterDot()
+    queueMicrotask(placeCursorAfterDot)
+    requestAnimationFrame(placeCursorAfterDot)
   })
 
   function handleDecrement() {
