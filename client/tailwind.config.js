@@ -78,7 +78,7 @@ export default {
         '4xl': '24px',
       },
       fontFamily: {
-        sans: ['Inter', 'system-ui', 'sans-serif'],
+        sans: ['system-ui', '-apple-system', 'BlinkMacSystemFont', '"Segoe UI"', 'Roboto', 'sans-serif'],
       },
       backgroundImage: {
         'primary-gradient': 'linear-gradient(135deg, #2563EB 0%, #6366F1 100%)',

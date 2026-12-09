@@ -8,6 +8,21 @@ const apiTarget = process.env.API_PROXY_TARGET || 'http://localhost:3001'
 
 export default defineConfig({
   plugins: [react()],
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (/[\\/]node_modules[\\/](react|react-dom|react-router|react-router-dom|scheduler)[\\/]/.test(id)) {
+            return 'vendor-react'
+          }
+          if (/[\\/]node_modules[\\/](axios|react-hot-toast|goober)[\\/]/.test(id)) {
+            return 'vendor-net'
+          }
+          return undefined
+        },
+      },
+    },
+  },
   server: {
     port: 5173,
     proxy: {

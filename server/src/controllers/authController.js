@@ -59,7 +59,10 @@ async function refresh(req, res, next) {
 
     res.status(200).json({
       success: true,
-      data: { accessToken: result.accessToken },
+      data: {
+        accessToken: result.accessToken,
+        user: result.user,
+      },
       message: 'Token refreshed',
     })
   } catch (err) {

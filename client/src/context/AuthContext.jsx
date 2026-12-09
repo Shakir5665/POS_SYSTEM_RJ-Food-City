@@ -79,6 +79,9 @@ function authReducer(state, action) {
 export function AuthProvider({ children }) {
   const [state, dispatch] = useReducer(authReducer, initialState)
   const requestControllerRef = useRef(null)
+  const mountedRef = useRef(false)
+  const pendingInitRef = useRef(null)
+  const pendingAbortTimerRef = useRef(null)
 
   useEffect(() => {
     function handleSystemPaused(event) {
@@ -101,27 +104,50 @@ export function AuthProvider({ children }) {
   }, [])
 
   // On app load: try silent refresh using the httpOnly cookie.
+  // Share the in-flight bootstrap check across React StrictMode remounts to avoid duplicate /auth/refresh calls.
   useEffect(() => {
-    const controller = new AbortController()
-    let isActive = true
-    requestControllerRef.current = controller
+    if (pendingAbortTimerRef.current) {
+      window.clearTimeout(pendingAbortTimerRef.current)
+      pendingAbortTimerRef.current = null
+    }
+    mountedRef.current = true
+    const attempt = state.initializationAttempt
 
-    async function checkAuth() {
-      try {
+    let pending = pendingInitRef.current
+    if (!pending || pending.attempt !== attempt) {
+      pending?.controller?.abort()
+      const controller = new AbortController()
+      requestControllerRef.current = controller
+
+      const promise = (async () => {
         const { data } = await axios.post('/api/auth/refresh', {}, {
           withCredentials: true,
           timeout: 15000,
           signal: controller.signal,
         })
-        if (!isActive) return
         const newToken = data.data.accessToken
         setAccessToken(newToken)
 
+        if (data?.data?.user) {
+          return data.data.user
+        }
+
         const meRes = await api.get('/auth/me', { timeout: 15000, signal: controller.signal })
-        if (!isActive) return
-        dispatch({ type: 'LOGIN_SUCCESS', payload: { user: meRes.data.data } })
-      } catch (error) {
-        if (!isActive || controller.signal.aborted) return
+        return meRes.data.data
+      })()
+
+      pending = { attempt, controller, promise }
+      pendingInitRef.current = pending
+    }
+
+    let isActive = true
+    pending.promise
+      .then((user) => {
+        if (!isActive || !mountedRef.current) return
+        dispatch({ type: 'LOGIN_SUCCESS', payload: { user } })
+      })
+      .catch((error) => {
+        if (!isActive || !mountedRef.current || pending.controller.signal.aborted) return
 
         const status = error.response?.status
         if (status === 423) {
@@ -146,18 +172,29 @@ export function AuthProvider({ children }) {
           // An expired or absent refresh session is an expected signed-out state.
           dispatch({ type: 'AUTH_CHECKED' })
         }
-      }
-    }
-    checkAuth()
+      })
+
     return () => {
       isActive = false
-      controller.abort()
-      if (requestControllerRef.current === controller) requestControllerRef.current = null
+      mountedRef.current = false
+      pendingAbortTimerRef.current = window.setTimeout(() => {
+        pendingAbortTimerRef.current = null
+        if (!mountedRef.current) {
+          pending.controller.abort()
+          if (pendingInitRef.current === pending) pendingInitRef.current = null
+          if (requestControllerRef.current === pending.controller) requestControllerRef.current = null
+        }
+      }, 0)
     }
   }, [state.initializationAttempt])
 
   function retryInitialization() {
+    if (pendingAbortTimerRef.current) {
+      window.clearTimeout(pendingAbortTimerRef.current)
+      pendingAbortTimerRef.current = null
+    }
     requestControllerRef.current?.abort()
+    pendingInitRef.current = null
     dispatch({ type: 'AUTH_RETRY' })
   }
 

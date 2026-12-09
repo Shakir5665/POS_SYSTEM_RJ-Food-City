@@ -8,6 +8,7 @@ const path = require('path')
 const fs = require('fs')
 
 const { logger, morganStream } = require('./middleware/logger')
+const compressionMiddleware = require('./middleware/compression')
 const errorHandler = require('./middleware/errorHandler')
 const { authenticate } = require('./middleware/auth')
 const salesController = require('./controllers/salesController')
@@ -72,11 +73,17 @@ app.use((req, res, next) => {
 app.use(express.urlencoded({ extended: true, limit: '150mb' }))
 app.use(cookieParser())
 
-// HTTP request logging
+// HTTP request logging and built-in gzip/brotli response compression
 app.use(morgan('combined', { stream: morganStream }))
+app.use(compressionMiddleware)
 
-// Static files for uploaded product images
-app.use('/uploads', express.static(path.join(__dirname, '..', 'uploads')))
+// Static files for uploaded product images (unique/uploaded filenames safe for 24h cache)
+app.use('/uploads', express.static(path.join(__dirname, '..', 'uploads'), {
+  maxAge: '1d',
+  setHeaders(res) {
+    res.setHeader('Cache-Control', 'public, max-age=86400, stale-while-revalidate=604800')
+  },
+}))
 
 // Health & Readiness Checks
 app.get(['/health', '/api/health'], (req, res) => {
@@ -105,7 +112,11 @@ app.get(['/health/ready', '/api/health/ready'], async (req, res) => {
   }
 })
 
-// API Routes
+// API Routes (never cache authenticated/dynamic API payloads in shared or browser caches)
+app.use('/api', (req, res, next) => {
+  res.setHeader('Cache-Control', 'no-store')
+  next()
+})
 app.use('/api/auth', authRoutes)
 app.use('/api/system-admin', systemAdminRoutes)
 app.use('/api/products', productRoutes)
@@ -130,11 +141,23 @@ app.get('/api/sale-return-pdf-download/:id', authenticate, salesReturnController
 // Serve frontend SPA in production when client/dist exists
 const clientDist = path.join(__dirname, '..', '..', 'client', 'dist')
 if (fs.existsSync(clientDist)) {
-  app.use(express.static(clientDist))
+  const hashedAssetPattern = /[\\/]assets[\\/]/
+  app.use(express.static(clientDist, {
+    setHeaders(res, filePath) {
+      if (hashedAssetPattern.test(filePath)) {
+        res.setHeader('Cache-Control', 'public, max-age=31536000, immutable')
+      } else if (path.basename(filePath) === 'index.html') {
+        res.setHeader('Cache-Control', 'no-cache')
+      } else {
+        res.setHeader('Cache-Control', 'public, max-age=86400, stale-while-revalidate=604800')
+      }
+    },
+  }))
   app.get('*', (req, res, next) => {
     if (req.path.startsWith('/api') || req.path.startsWith('/uploads')) {
       return next()
     }
+    res.setHeader('Cache-Control', 'no-cache')
     res.sendFile(path.join(clientDist, 'index.html'))
   })
 }

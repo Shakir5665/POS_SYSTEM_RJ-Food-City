@@ -31,7 +31,7 @@ function CostPrice({ value }) {
   if (value == null || value === '') return null
 
   return (
-    <span className="shrink-0 whitespace-nowrap text-[12px] font-bold leading-4 text-slate-200">
+    <span className="shrink-0 whitespace-nowrap text-[11px] font-bold leading-3.5 text-slate-200">
       Cost: {formatAmount(value)}
     </span>
   )
@@ -1047,9 +1047,9 @@ export const CartItem = memo(function CartItem({
     <div
       id={`cart-item-${item.product_id}`}
       data-cart-item
-      className={`relative rounded-2xl border p-3 ${
+      className={`relative rounded-xl border p-2 ${
         isEditingQuantity || isEditingOurPrice
-          ? 'border-4 border-emerald-800 bg-gradient-to-br from-[#132a22] via-[#10221d] to-[#0d1916] shadow-[0_0_8px_rgba(16,185,129,0.28)]'
+          ? 'border-2 border-emerald-700 bg-gradient-to-br from-[#132a22] via-[#10221d] to-[#0d1916] shadow-[0_0_8px_rgba(16,185,129,0.28)]'
           : isLastAdded
           ? 'border-blue-400/90 bg-gradient-to-br from-[#082f75] via-[#071f50] to-[#041638] ring-1 ring-blue-400/40'
           : isSelected
@@ -1057,25 +1057,25 @@ export const CartItem = memo(function CartItem({
           : 'border-blue-500/45 bg-gradient-to-br from-[#08265d] via-[#061a40] to-[#04132e] hover:border-blue-400/75'
       }`}
     >
-      <div className="relative z-10 flex items-start justify-between gap-2">
+      <div className="relative z-10 flex items-start justify-between gap-1.5">
         <div className="flex-1 min-w-0">
           <div className="min-w-0">
-            <p className="min-w-0 truncate text-base font-extrabold tracking-tight text-white">{item.name}</p>
+            <p className="min-w-0 truncate text-[13px] leading-4 font-extrabold tracking-tight text-white">{item.name}</p>
             <div className="mt-0.5 flex min-w-0 items-baseline justify-between gap-2">
               <CostPrice value={item.cost_price} />
-              <span className="shrink-0 whitespace-nowrap text-[12px] font-bold leading-4 text-cyan-300">
+              <span className="shrink-0 whitespace-nowrap text-[11px] font-bold leading-3.5 text-cyan-300">
                 සා.මිල: {formatAmount(item.usual_price != null ? item.usual_price : item.price)}
                 {item.pricing_unit && item.pricing_unit !== 'pcs' ? ` / ${item.pricing_unit}` : ''}
               </span>
             </div>
           </div>
 
-          <div className="relative mt-1.5 flex max-sm:flex-wrap items-center justify-between gap-2 rounded-xl border border-blue-400/35 bg-[#061d49] px-2.5 py-2 text-xs">
+          <div className="relative mt-1 flex max-sm:flex-wrap items-center justify-between gap-1.5 rounded-lg border border-blue-400/35 bg-[#061d49] px-2 py-1 text-[11px] leading-4">
             {/* Left: Discount Checkbox */}
-            <div className="flex items-center gap-1.5 min-w-0">
+            <div className="flex items-center gap-1 min-w-0">
               {hasPredefinedDiscount ? (
                 <>
-                  <label className={`flex items-center gap-1.5 select-none text-white font-bold ${item.is_wholesale ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer'}`}>
+                  <label className={`flex items-center gap-1 select-none text-white font-bold ${item.is_wholesale ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer'}`}>
                     <input
                       type="checkbox"
                       data-testid={`predefined-discount-toggle-${item.product_id}`}
@@ -1092,12 +1092,12 @@ export const CartItem = memo(function CartItem({
                           qtyInputRef.current?.select?.()
                         }
                       }}
-                      className="h-4 w-4 rounded accent-sky-300 text-sky-300 focus:ring-sky-300/40 border-blue-200/60 bg-transparent"
+                      className="h-3.5 w-3.5 rounded accent-sky-300 text-sky-300 focus:ring-sky-300/40 border-blue-200/60 bg-transparent"
                     />
                     <span>Discount</span>
                   </label>
                   {!item.is_wholesale && (
-                    <span className="font-extrabold text-emerald-200 ml-1 text-3xs">
+                    <span className="font-extrabold text-emerald-200 ml-0.5 text-[10px]">
                       {isPredefinedApplied ? `-${formatCurrency(predefinedDiscountAmount)}` : 'Off'}
                     </span>
                   )}
@@ -1107,11 +1107,11 @@ export const CartItem = memo(function CartItem({
               )}
             </div>
 
-            <span className="hidden h-7 w-px flex-shrink-0 bg-blue-300/35 sm:block" />
+            <span className="hidden h-4 w-px flex-shrink-0 bg-blue-300/35 sm:block" />
 
             {/* Right: Wholesale Checkbox */}
-            <div className="flex items-center gap-1.5 flex-shrink-0">
-              <label className="flex items-center gap-1.5 cursor-pointer select-none text-white font-bold">
+            <div className="flex items-center gap-1 flex-shrink-0">
+              <label className="flex items-center gap-1 cursor-pointer select-none text-white font-bold">
                 <input
                   type="checkbox"
                   data-testid={`wholesale-toggle-${item.product_id}`}
@@ -1127,12 +1127,12 @@ export const CartItem = memo(function CartItem({
                       qtyInputRef.current?.select?.()
                     }
                   }}
-                  className="h-4 w-4 rounded accent-sky-400 text-sky-400 focus:ring-sky-400/40 border-blue-200/60 bg-transparent"
+                  className="h-3.5 w-3.5 rounded accent-sky-400 text-sky-400 focus:ring-sky-400/40 border-blue-200/60 bg-transparent"
                 />
                 <span>Wholesale</span>
               </label>
               {item.is_wholesale && (
-                <span className="font-bold text-blue-200 text-3xs bg-blue-500/20 border border-blue-400/30 px-1.5 py-0.5 rounded-full">
+                <span className="font-bold text-blue-200 text-[10px] bg-blue-500/20 border border-blue-400/30 px-1.5 py-0 rounded-full">
                   Active
                 </span>
               )}
@@ -1141,25 +1141,25 @@ export const CartItem = memo(function CartItem({
         </div>
         <button
           onClick={() => onRemove(item.product_id)}
-          className="flex-shrink-0 rounded-lg border border-transparent p-1 text-slate-400 transition hover:border-rose-500/30 hover:bg-rose-500/15 hover:text-rose-300"
+          className="flex-shrink-0 rounded-md border border-transparent p-0.5 text-slate-400 transition hover:border-rose-500/30 hover:bg-rose-500/15 hover:text-rose-300"
           title="Remove item"
         >
-          <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+          <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
             <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
           </svg>
         </button>
       </div>
 
-      <div className="relative z-10 mt-2.5 flex items-center justify-between gap-2 border-t border-blue-300/35 pt-2.5">
+      <div className="relative z-10 mt-1.5 flex items-center justify-between gap-1.5 border-t border-blue-300/35 pt-1.5">
         {/* Quantity control with - / + buttons and Our Price editing box */}
-        <div className="flex min-w-0 flex-1 items-center gap-1.5 flex-wrap">
-          <div className="flex items-center overflow-hidden rounded-xl border-2 border-sky-400/80 bg-[#041a42] focus-within:border-cyan-300 focus-within:ring-2 focus-within:ring-cyan-400/25">
+        <div className="flex min-w-0 flex-1 items-center gap-1 flex-wrap">
+          <div className="flex items-center overflow-hidden rounded-lg border border-sky-400/80 bg-[#041a42] focus-within:border-cyan-300 focus-within:ring-2 focus-within:ring-cyan-400/25">
             <button
               type="button"
               id={`cart-qty-dec-${index}`}
               data-testid={`qty-dec-${item.product_id}`}
               onClick={handleDecrement}
-              className="flex h-7 w-6 select-none items-center justify-center border-r border-blue-300/30 text-sm font-bold text-white transition hover:bg-blue-400/20 active:bg-blue-400/30"
+              className="flex h-6 w-5 select-none items-center justify-center border-r border-blue-300/30 text-xs font-bold text-white transition hover:bg-blue-400/20 active:bg-blue-400/30"
               title="Decrease quantity (−)"
               aria-label="Decrease quantity"
             >
@@ -1180,7 +1180,7 @@ export const CartItem = memo(function CartItem({
               onBlur={handleQuantityBlur}
               placeholder="0"
               aria-label={`Quantity for ${item.name}`}
-              className="h-8 w-11 border-x border-blue-300/30 bg-transparent px-1 text-center text-xs font-bold text-white placeholder:text-blue-100 focus:outline-none"
+              className="h-6 w-9 border-x border-blue-300/30 bg-transparent px-0.5 text-center text-[11px] font-bold text-white placeholder:text-blue-100 focus:outline-none"
             />
             <button
               type="button"
@@ -1188,7 +1188,7 @@ export const CartItem = memo(function CartItem({
               data-testid={`cart-qty-inc-${item.product_id}`}
               onClick={handleIncrement}
               disabled={isAtStockLimit}
-              className={`flex h-7 w-6 select-none items-center justify-center text-sm font-bold transition ${
+              className={`flex h-6 w-5 select-none items-center justify-center text-xs font-bold transition ${
                 isAtStockLimit
                   ? 'cursor-not-allowed border-l border-blue-300/30 bg-white/5 text-slate-600'
                   : 'border-l border-blue-300/30 text-white hover:bg-blue-400/20 active:bg-blue-400/30'
@@ -1255,13 +1255,13 @@ export const CartItem = memo(function CartItem({
           )}
 
           {item.unit_category === 'COUNT' && (
-            <span className="px-1.5 text-xs font-bold text-blue-100">{item.unit || item.base_unit || 'pcs'}</span>
+            <span className="px-1 text-[11px] font-bold text-blue-100">{item.unit || item.base_unit || 'pcs'}</span>
           )}
-          {item.unit_category === 'COUNT' && <span className="h-8 w-px flex-shrink-0 bg-blue-300/35" />}
+          {item.unit_category === 'COUNT' && <span className="h-5 w-px flex-shrink-0 bg-blue-300/35" />}
 
           {/* Our Price editing box directly next to the product count box */}
-          <div className="flex items-center gap-1 rounded-xl border border-cyan-400/65 bg-[#061a40] px-2 py-1 focus-within:border-cyan-300 focus-within:ring-2 focus-within:ring-cyan-400/25">
-            <svg className="h-3.5 w-3.5 flex-shrink-0 text-cyan-300" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <div className="flex items-center gap-1 rounded-lg border border-cyan-400/65 bg-[#061a40] px-1.5 py-0.5 focus-within:border-cyan-300 focus-within:ring-2 focus-within:ring-cyan-400/25">
+            <svg className="h-3 w-3 flex-shrink-0 text-cyan-300" viewBox="0 0 24 24" fill="none" aria-hidden="true">
               <path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0l-7.2-7.2a2 2 0 0 1 0-2.8l7.2-7.2a2 2 0 0 1 1.4-.6H20a2 2 0 0 1 2 2v8.1a2 2 0 0 1-1.4 1.5Z" transform="translate(-1 -1)" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
               <circle cx="16.5" cy="7.5" r="1.4" fill="currentColor" />
             </svg>
@@ -1326,16 +1326,16 @@ export const CartItem = memo(function CartItem({
                   qtyInputRef.current?.select?.()
                 }
               }}
-              className="w-12 bg-transparent text-right text-xs font-extrabold text-white focus:outline-none"
+              className="w-11 bg-transparent text-right text-[11px] font-extrabold text-white focus:outline-none"
             />
-            <span className="text-xs font-semibold text-blue-200">/{item.pricing_unit || 'pcs'}</span>
+            <span className="text-[11px] font-semibold text-blue-200">/{item.pricing_unit || 'pcs'}</span>
           </div>
 
           {/* Red Out of stock indicator beside the + button when stock limit is reached */}
           {isAtStockLimit && (
             <span
               data-testid={`out-of-stock-badge-${item.product_id}`}
-              className="text-3xs font-bold text-rose-200 bg-rose-500/20 border border-rose-400/40 px-2 py-0.5 rounded-full whitespace-nowrap"
+              className="text-[10px] font-bold text-rose-200 bg-rose-500/20 border border-rose-400/40 px-1.5 py-0 rounded-full whitespace-nowrap"
             >
               Out of stock
             </span>
@@ -1343,8 +1343,8 @@ export const CartItem = memo(function CartItem({
         </div>
 
         {/* Line total */}
-        <div className="flex flex-shrink-0 items-center gap-2.5">
-          <p className="min-w-[70px] whitespace-nowrap text-right text-base font-extrabold tracking-tight text-cyan-300">
+        <div className="flex flex-shrink-0 items-center gap-2">
+          <p className="min-w-[60px] whitespace-nowrap text-right text-sm font-extrabold tracking-tight text-cyan-300">
             {formatCurrency(fromPesewas(lineTotalPesewas(item)))}
           </p>
         </div>
@@ -1363,8 +1363,8 @@ export const CartItem = memo(function CartItem({
   )
 })
 
-const POS_PRODUCT_CARD_HEIGHT = 336
-const POS_PRODUCT_ROW_GAP = 12
+const POS_PRODUCT_CARD_HEIGHT = 248
+const POS_PRODUCT_ROW_GAP = 10
 const POS_PRODUCT_ROW_STRIDE = POS_PRODUCT_CARD_HEIGHT + POS_PRODUCT_ROW_GAP
 const POS_PRODUCT_OVERSCAN_ROWS = 2
 
@@ -1381,7 +1381,7 @@ const ProductCard = memo(function ProductCard({
       data-testid={`product-card-${product.id}`}
       onClick={() => onAddProduct(product)}
       disabled={isOut}
-      className={`pos-product-card group relative h-[336px] rounded-xl bg-white p-3.5 text-left border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 disabled:opacity-50 disabled:cursor-not-allowed ${
+      className={`pos-product-card group relative h-[248px] rounded-xl bg-white p-2.5 text-left border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 disabled:opacity-50 disabled:cursor-not-allowed ${
         isSelected
           ? 'border-primary-600 bg-blue-50 ring-1 ring-primary-500/25'
           : isOut
@@ -1389,52 +1389,52 @@ const ProductCard = memo(function ProductCard({
           : 'border-slate-200 hover:border-primary-300 hover:bg-blue-50/40'
       }`}
     >
-      <div className="pos-product-image relative w-full h-24 sm:h-28 overflow-hidden rounded-xl mb-3 border border-slate-100">
+      <div className="pos-product-image relative w-full h-16 sm:h-[72px] overflow-hidden rounded-lg mb-1.5 border border-slate-100">
         {unifiedProductImageUrl || product.thumbnail_url || product.image_url ? (
           <img
             src={unifiedProductImageUrl || product.thumbnail_url || product.image_url}
             alt={unifiedProductImageUrl ? '' : product.name}
             width="256"
-            height="224"
+            height="144"
             loading="lazy"
             decoding="async"
             className="h-full w-full object-cover"
           />
         ) : (
           <div className="w-full h-full bg-gradient-to-br from-blue-50 via-slate-50 to-indigo-100/80 flex items-center justify-center">
-            <div className="w-12 h-12 rounded-2xl border border-white/90 bg-white/70 flex items-center justify-center">
-              <svg className="w-7 h-7 text-blue-300" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.25}>
+            <div className="w-9 h-9 rounded-xl border border-white/90 bg-white/70 flex items-center justify-center">
+              <svg className="w-5 h-5 text-blue-300" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.25}>
                 <path strokeLinecap="round" strokeLinejoin="round" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
               </svg>
             </div>
           </div>
         )}
       </div>
-      <div className="min-h-[38px]">
-        <p className="text-[13px] leading-4 font-bold tracking-tight text-slate-900 line-clamp-2">{product.name}</p>
-        <p className="mt-1 text-[10px] font-mono font-medium tracking-wide text-slate-400 truncate">{product.sku}</p>
+      <div className="min-h-[32px]">
+        <p className="text-[12px] leading-3.5 font-bold tracking-tight text-slate-900 line-clamp-2">{product.name}</p>
+        <p className="mt-0.5 text-[9.5px] leading-3 font-mono font-medium tracking-wide text-slate-400 truncate">{product.sku}</p>
       </div>
-      <p className="mt-2 min-h-[15px] text-[10px] leading-4 text-slate-500 font-medium truncate">
+      <p className="mt-1 min-h-[13px] text-[9.5px] leading-3 text-slate-500 font-medium truncate">
         cost price: {product.cost_price != null && product.cost_price !== '' ? formatCurrency(product.cost_price) : '—'}
       </p>
-      <div className="mt-2.5 pt-2 border-t border-blue-100/70">
-        <div className="flex min-h-4 items-center gap-1.5">
+      <div className="mt-1.5 pt-1.5 border-t border-blue-100/70">
+        <div className="flex min-h-[13px] items-center gap-1">
           {Number(product.usual_price) > Number(product.our_price || product.price) && (
-            <span className="text-[10px] text-slate-400 line-through font-medium">
+            <span className="text-[9.5px] leading-3 text-slate-400 line-through font-medium">
               {formatCurrency(product.usual_price)}
             </span>
           )}
         </div>
-        <span className="mt-0.5 text-[15px] leading-5 font-extrabold text-blue-700 block tracking-tight truncate">
+        <span className="mt-0.5 text-[13px] leading-4 font-extrabold text-blue-700 block tracking-tight truncate">
             {formatCurrency(product.our_price || product.price)}
             {product.pricing_unit && product.pricing_unit !== 'pcs' ? ` / ${product.pricing_unit}` : ''}
         </span>
 
         {/* Existing Quantity below the price */}
-        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5 text-xs">
+        <div className="mt-1.5 flex flex-wrap items-center justify-between gap-1.5 rounded-md border border-slate-200 bg-slate-50 px-1.5 py-1 text-[11px]">
           <div className="flex items-center gap-1 text-slate-500">
-            <span className="font-normal text-slate-400 text-3xs">Qty:</span>
-            <span className={`font-bold text-xs ${isOut ? 'text-danger-600' : Number(product.quantity) <= Number(product.low_stock_threshold) ? 'text-amber-600' : 'text-slate-800'}`}>
+            <span className="font-normal text-slate-400 text-[9.5px]">Qty:</span>
+            <span className={`font-bold text-[11px] leading-none ${isOut ? 'text-danger-600' : Number(product.quantity) <= Number(product.low_stock_threshold) ? 'text-amber-600' : 'text-slate-800'}`}>
               {formatQuantityWithUnit(product.quantity, product.base_unit)}
             </span>
           </div>
@@ -1535,7 +1535,7 @@ const POSProductGrid = memo(function POSProductGrid({
       style={{ height: Math.max(0, totalRows * POS_PRODUCT_ROW_STRIDE - POS_PRODUCT_ROW_GAP) }}
     >
       <div
-        className="pos-product-grid absolute left-0 right-0 top-0 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3"
+        className="pos-product-grid absolute left-0 right-0 top-0 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5"
         style={{
           top: startRow * POS_PRODUCT_ROW_STRIDE,
           gridTemplateColumns: `repeat(${columnCount}, minmax(0, 1fr))`,
@@ -1668,12 +1668,20 @@ export default function POSPage() {
   const searchBurstRef = useRef({ lastChangeAt: 0, isFastOrPasted: false })
   const setActiveZoneRef = useRef(null)
   const handleAddProductRef = useRef(null)
+  const catalogMountActiveRef = useRef(false)
+  const catalogDisposeTimerRef = useRef(null)
+  const inFlightBrowseRef = useRef(null)
 
   const [catalogError, setCatalogError] = useState(false)
   const [catalogAttempt, setCatalogAttempt] = useState(0)
   // Products become usable independently of secondary picker data.
   useEffect(() => {
     let cancelled = false
+    if (catalogDisposeTimerRef.current) {
+      window.clearTimeout(catalogDisposeTimerRef.current)
+      catalogDisposeTimerRef.current = null
+    }
+    catalogMountActiveRef.current = true
     catalog.disposed = false
     searchRef.current?.focus()
     setCatalogError(false)
@@ -1681,8 +1689,26 @@ export default function POSPage() {
     setBrowseProductIds([])
     setBrowsePage(0)
     setBrowseHasMore(false)
+    const categoryKey = selectedCategory === 'ALL' ? null : selectedCategory
+    const existingBrowse = inFlightBrowseRef.current
     const requestSequence = ++browseRequestSequenceRef.current
-    catalog.browse(selectedCategory === 'ALL' ? null : selectedCategory, 0)
+    const browsePromise = (
+      existingBrowse &&
+      existingBrowse.categoryKey === categoryKey &&
+      existingBrowse.attempt === catalogAttempt
+    )
+      ? existingBrowse.promise
+      : (() => {
+          const promise = catalog.browse(categoryKey, 0)
+            .finally(() => {
+              if (inFlightBrowseRef.current?.promise === promise) {
+                inFlightBrowseRef.current = null
+              }
+            })
+          inFlightBrowseRef.current = { categoryKey, attempt: catalogAttempt, promise }
+          return promise
+        })()
+    browsePromise
       .then((rows) => {
         if (cancelled || requestSequence !== browseRequestSequenceRef.current) return
         setBrowseProductIds(rows.map((row) => row.id))
@@ -1736,8 +1762,30 @@ export default function POSPage() {
   useEffect(() => {
     const controller = new AbortController()
     productsService.categories({}, controller.signal).then(res => setCategories(res.data?.data || [])).catch(() => {})
-    customersService.posSearch('', controller.signal).then(res => setAllCustomers(res.data?.data || [])).catch(() => {})
-    return () => controller.abort()
+
+    // Defer initial customer directory preload briefly so first-page products load first on slow links.
+    let idleId = null
+    let timerId = null
+    const loadCustomers = () => {
+      customersService.posSearch('', controller.signal).then(res => setAllCustomers(res.data?.data || [])).catch(() => {})
+    }
+    if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
+      idleId = window.requestIdleCallback(loadCustomers, { timeout: 1000 })
+    } else if (typeof window !== 'undefined') {
+      timerId = window.setTimeout(loadCustomers, 250)
+    } else {
+      loadCustomers()
+    }
+
+    return () => {
+      if (idleId !== null && typeof window !== 'undefined' && typeof window.cancelIdleCallback === 'function') {
+        window.cancelIdleCallback(idleId)
+      }
+      if (timerId !== null && typeof window !== 'undefined') {
+        window.clearTimeout(timerId)
+      }
+      controller.abort()
+    }
   }, [catalogAttempt])
 
   const triggerDeltaSync = useCallback((force = false) => {
@@ -1758,6 +1806,13 @@ export default function POSPage() {
   }, [catalog])
 
   useEffect(() => {
+    if (catalogDisposeTimerRef.current) {
+      window.clearTimeout(catalogDisposeTimerRef.current)
+      catalogDisposeTimerRef.current = null
+    }
+    catalogMountActiveRef.current = true
+    catalog.disposed = false
+
     const handleCatalogEvent = (payload, eventType) => {
       const stockChanges = payload?.stock_changes || payload?.stockChanges
       if (Array.isArray(stockChanges) && stockChanges.length) {
@@ -1799,10 +1854,17 @@ export default function POSPage() {
       window.removeEventListener('focus', handleVisibilityOrFocus)
       document.removeEventListener('visibilitychange', handleVisibilityOrFocus)
       window.clearInterval(syncInterval)
-      catalog.disposed = true
-      catalog.generation++
-      for (const request of catalog.pending.values()) request.cancel?.('cancelled')
-      catalog.pending.clear()
+      catalogMountActiveRef.current = false
+      catalogDisposeTimerRef.current = window.setTimeout(() => {
+        catalogDisposeTimerRef.current = null
+        if (!catalogMountActiveRef.current) {
+          catalog.disposed = true
+          catalog.generation++
+          for (const request of catalog.pending.values()) request.cancel?.('cancelled')
+          catalog.pending.clear()
+          inFlightBrowseRef.current = null
+        }
+      }, 0)
     }
   }, [catalog, triggerDeltaSync])
 
@@ -2697,6 +2759,9 @@ export default function POSPage() {
             <img
               src={logoUrl || '/logo.png'}
               alt="Store Logo"
+              width="36"
+              height="36"
+              decoding="async"
               className="h-9 w-auto object-contain hidden sm:block drop-shadow-xs"
             />
             <div className="min-w-0">
@@ -3095,11 +3160,11 @@ export default function POSPage() {
         {/* Product grid */}
         <div ref={productGridViewportRef} className="min-h-0 flex-1 overflow-y-auto">
           {isLoadingProducts && (
-            <div className="pos-product-grid grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+            <div className="pos-product-grid grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5">
               {Array.from({ length: 12 }).map((_, i) => (
-                <div key={i} className="rounded-xl border border-slate-200 bg-white p-3">
-                  <div className="w-full h-24 bg-slate-200 rounded-lg mb-2.5" />
-                  <div className="h-4 bg-slate-200/80 rounded mb-1.5" />
+                <div key={i} className="h-[248px] rounded-xl border border-slate-200 bg-white p-2.5">
+                  <div className="w-full h-16 sm:h-[72px] bg-slate-200 rounded-lg mb-2" />
+                  <div className="h-3.5 bg-slate-200/80 rounded mb-1" />
                   <div className="h-3 bg-slate-100 rounded w-2/3" />
                 </div>
               ))}
@@ -3202,7 +3267,7 @@ export default function POSPage() {
         </div>
 
         {/* Cart items */}
-        <div ref={cartContainerRef} data-cart-scroll-container className="flex-1 space-y-2 overflow-y-auto bg-gradient-to-b from-slate-50/75 via-white/80 to-primary-50/25 px-4 py-2.5">
+        <div ref={cartContainerRef} data-cart-scroll-container className="flex-1 space-y-1.5 overflow-y-auto bg-gradient-to-b from-slate-50/75 via-white/80 to-primary-50/25 px-3 py-2">
           {items.length === 0 ? (
             <div className="flex flex-col items-center justify-center h-full text-slate-300 py-12">
               <div className="w-16 h-16 rounded-2xl bg-slate-50 border border-slate-100 flex items-center justify-center mb-3">
@@ -3214,7 +3279,7 @@ export default function POSPage() {
               <p className="text-xs text-slate-400 mt-0.5">Search for products to add</p>
             </div>
           ) : (
-            <div className="space-y-2">
+            <div className="space-y-1.5">
               {items.map((item, idx) => (
                 <CartItem
                   key={item.product_id}

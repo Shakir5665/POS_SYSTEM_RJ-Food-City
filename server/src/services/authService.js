@@ -127,10 +127,37 @@ async function refreshToken(tokenFromCookie) {
     throw new UnauthorizedError('Invalid or expired refresh token')
   }
 
-  const user = await prisma.user.findUnique({
-    where: { id: payload.userId },
-    select: { id: true, role: true, is_active: true, token_version: true },
-  })
+  // Load identity, token revocation state, and global access state in one query
+  // so startup refresh also hydrates the authenticated user without a /auth/me round trip.
+  const [authState] = await prisma.$queryRaw`
+    SELECT
+      u."id",
+      u."username",
+      u."email",
+      u."full_name",
+      u."role",
+      u."is_active",
+      u."token_version",
+      u."created_at",
+      sc."id" IS NOT NULL AS "system_control_found",
+      sc."access_enabled",
+      sc."access_block_message"
+    FROM "User" AS u
+    LEFT JOIN "SystemControl" AS sc ON sc."id" = ${GLOBAL_CONTROL_ID}
+    WHERE u."id" = ${payload.userId}
+    LIMIT 1
+  `
+
+  const user = authState && {
+    id: authState.id,
+    username: authState.username,
+    email: authState.email,
+    full_name: authState.full_name,
+    role: authState.role,
+    is_active: authState.is_active,
+    token_version: authState.token_version,
+    created_at: authState.created_at,
+  }
 
   if (!user || !user.is_active) {
     throw new UnauthorizedError('User not found or inactive')
@@ -141,13 +168,30 @@ async function refreshToken(tokenFromCookie) {
     throw new UnauthorizedError('Session is no longer valid')
   }
 
-  await assertAccessEnabled(user)
+  const systemControlState = authState.system_control_found
+    ? {
+        access_enabled: authState.access_enabled,
+        access_block_message: authState.access_block_message,
+      }
+    : null
+  await assertAccessEnabled(user, systemControlState)
 
   const accessToken = generateAccessToken(user.id, user.role, user.token_version)
 
   await logAuthEvent(user.id, 'TOKEN_REFRESH', null, null, null)
 
-  return { accessToken }
+  return {
+    accessToken,
+    user: {
+      id: user.id,
+      username: user.username,
+      email: user.email,
+      full_name: user.full_name,
+      role: user.role,
+      is_active: user.is_active,
+      created_at: user.created_at,
+    },
+  }
 }
 
 async function updateSuperAdminAccount(userId, { current_password, username, password }) {

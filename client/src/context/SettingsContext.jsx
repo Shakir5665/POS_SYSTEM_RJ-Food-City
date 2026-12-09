@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo, useContext } from 'react'
+import { useState, useEffect, useCallback, useMemo, useContext, useRef } from 'react'
 import { SettingsContext, AuthContext, DEFAULT_SETTINGS } from './contexts'
 import { settingsService } from '../services/settings'
 import { setActiveCurrencySymbol } from '../utils/formatCurrency'
@@ -49,11 +49,20 @@ export function SettingsProvider({ children }) {
     })
   }, [])
 
+  const inFlightFetchRef = useRef(null)
+  const fetchedSessionRef = useRef(false)
+
   useEffect(() => {
-    if (!isAuthenticated) return
-    settingsService
+    if (!isAuthenticated) {
+      fetchedSessionRef.current = false
+      return
+    }
+    if (fetchedSessionRef.current || inFlightFetchRef.current) return
+
+    const request = settingsService
       .get()
       .then((res) => {
+        fetchedSessionRef.current = true
         const data = res.data?.data
         if (data) {
           updateSettings(data)
@@ -62,6 +71,12 @@ export function SettingsProvider({ children }) {
       .catch(() => {
         // Fall back silently
       })
+      .finally(() => {
+        if (inFlightFetchRef.current === request) {
+          inFlightFetchRef.current = null
+        }
+      })
+    inFlightFetchRef.current = request
   }, [isAuthenticated, updateSettings])
 
   const contextValue = useMemo(() => ({
