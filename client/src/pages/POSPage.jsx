@@ -786,6 +786,7 @@ export const CartItem = memo(function CartItem({
   const ourPriceInputRef = useRef(null)
   const pendingDotCursorRef = useRef(false)
   const [stockError, setStockError] = useState('')
+  const [isEditingQuantity, setIsEditingQuantity] = useState(false)
   const [isEditingOurPrice, setIsEditingOurPrice] = useState(false)
   const [ourPriceDraft, setOurPriceDraft] = useState(() =>
     String(item.our_price != null ? item.our_price : item.price ?? '')
@@ -935,6 +936,7 @@ export const CartItem = memo(function CartItem({
   }
 
   function handleQuantityBlur() {
+    setIsEditingQuantity(false)
     if (item.quantity === '' || isNaN(parseFloat(item.quantity))) {
       onUpdate(item.product_id, '0')
     }
@@ -1041,7 +1043,9 @@ export const CartItem = memo(function CartItem({
       id={`cart-item-${item.product_id}`}
       data-cart-item
       className={`relative overflow-hidden rounded-2xl border p-3 transition-all duration-200 ${
-        isLastAdded
+        isEditingQuantity || isEditingOurPrice
+          ? 'border-4 border-emerald-800 bg-gradient-to-br from-[#132a22] via-[#10221d] to-[#0d1916] shadow-[0_0_18px_2px_rgba(16,185,129,0.28),inset_0_0_0_1px_rgba(110,231,183,0.72),inset_0_0_18px_rgba(16,185,129,0.14)]'
+          : isLastAdded
           ? 'border-blue-500/80 bg-gradient-to-br from-[#141c27] via-[#111822] to-[#0d131b] shadow-[0_10px_24px_-14px_rgba(37,99,235,0.55),inset_0_1px_0_rgba(255,255,255,0.08)] ring-2 ring-blue-500/35'
           : isSelected
           ? 'border-blue-400/75 bg-gradient-to-br from-[#141c27] via-[#111822] to-[#0d131b] shadow-[0_10px_24px_-14px_rgba(37,99,235,0.45),inset_0_1px_0_rgba(255,255,255,0.08)] ring-1 ring-blue-400/35'
@@ -1165,6 +1169,7 @@ export const CartItem = memo(function CartItem({
               value={item.quantity}
               onChange={(e) => handleQuantityChange(e.target.value)}
               onKeyDown={handleQtyKeyDown}
+              onFocus={() => setIsEditingQuantity(true)}
               onBlur={handleQuantityBlur}
               placeholder="0"
               aria-label={`Quantity for ${item.name}`}
