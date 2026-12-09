@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import POSPage, { CartItem } from '../pages/POSPage'
 import { CartProvider } from '../context/CartContext'
 import { AuthContext, SettingsContext } from '../context/contexts'
@@ -52,6 +52,11 @@ vi.mock('../services/products', () => {
   return {
     productsService: {
       list: vi.fn().mockResolvedValue(mockResponse),
+      posSearch: vi.fn().mockResolvedValue(mockResponse),
+      posSync: vi.fn().mockResolvedValue({ data: { data: [], meta: { has_more: false } } }),
+      posExact: vi.fn(),
+      posBulk: vi.fn(),
+      posGet: vi.fn(),
       getAll: vi.fn().mockResolvedValue(mockResponse),
       categories: vi.fn().mockResolvedValue({ data: { data: [] } }),
       getCategories: vi.fn().mockResolvedValue({ data: { data: [] } }),
@@ -71,6 +76,10 @@ vi.mock('../services/sales', () => ({
   salesService: {
     create: vi.fn(),
   },
+}))
+
+vi.mock('../hooks/useSuccessBell', () => ({
+  useSuccessBell: () => ({ play: vi.fn(), prime: vi.fn() }),
 }))
 
 const mockSettings = {
@@ -113,6 +122,28 @@ function CartItemHarness() {
   )
 }
 
+function CartItemDraftHarness({ onUpdate }) {
+  const item = {
+    product_id: 'prod-w1',
+    name: 'Basmati Rice',
+    price: 300,
+    usual_price: 300,
+    our_price: 300,
+    cost_price: 240,
+    unit_category: 'WEIGHT',
+    unit: 'kg',
+    base_unit: 'kg',
+    pricing_unit: 'kg',
+    quantity: '1',
+    quantity_available: 50,
+  }
+  return (
+    <SettingsContext.Provider value={mockSettings}>
+      <CartItem item={item} allCartItems={[item]} onUpdate={onUpdate} onRemove={() => {}} />
+    </SettingsContext.Provider>
+  )
+}
+
 function renderPOSPage() {
   return render(
     <MemoryRouter>
@@ -143,6 +174,42 @@ describe('POSPage & CartItem interactions', () => {
     expect(qtyInput.value).toBe('0.')
     expect(qtyInput.selectionStart).toBe(2)
     expect(qtyInput.selectionEnd).toBe(2)
+  })
+
+  it('shows manual quantity edits immediately and commits once after typing settles', () => {
+    vi.useFakeTimers()
+    const onUpdate = vi.fn()
+    render(<CartItemDraftHarness onUpdate={onUpdate} />)
+    const qtyInput = screen.getByTestId('cart-qty-prod-w1')
+    const start = performance.now()
+
+    fireEvent.change(qtyInput, { target: { value: '2.5' } })
+
+    const inputLatencyMs = performance.now() - start
+    console.info(`Manual quantity input latency: ${inputLatencyMs.toFixed(2)} ms`)
+    expect(qtyInput).toHaveValue('2.5')
+    expect(inputLatencyMs).toBeLessThan(50)
+    expect(onUpdate).not.toHaveBeenCalled()
+
+    act(() => vi.advanceTimersByTime(80))
+    expect(onUpdate).toHaveBeenCalledTimes(1)
+    expect(onUpdate).toHaveBeenCalledWith('prod-w1', '2.5')
+    vi.useRealTimers()
+  })
+
+  it('discards pending quantity drafts when the scanner accepts a barcode frame', () => {
+    vi.useFakeTimers()
+    const onUpdate = vi.fn()
+    render(<CartItemDraftHarness onUpdate={onUpdate} />)
+    const qtyInput = screen.getByTestId('cart-qty-prod-w1')
+
+    fireEvent.change(qtyInput, { target: { value: '1234' } })
+    act(() => qtyInput.dispatchEvent(new CustomEvent('pos:scanner-frame', { detail: { accepted: true, code: '1234' } })))
+    expect(qtyInput).toHaveValue('1')
+
+    act(() => vi.advanceTimersByTime(250))
+    expect(onUpdate).not.toHaveBeenCalled()
+    vi.useRealTimers()
   })
 
   it('allows left and right arrow keys in the search bar when text is present and renders dark selected suggestion', async () => {
@@ -200,5 +267,25 @@ describe('POSPage & CartItem interactions', () => {
     })
     const cartRows = [...document.querySelectorAll('[data-cart-item]')]
     expect(cartRows.map((row) => row.id)).toEqual(['cart-item-prod-1', 'cart-item-prod-2'])
+  })
+
+  it('keeps a barcode scan out of a focused cart quantity input', async () => {
+    renderPOSPage()
+    await screen.findByTestId('product-card-prod-1')
+    const scanAtWindow = (code) => {
+      for (const key of code) fireEvent.keyDown(window, { key })
+      fireEvent.keyDown(window, { key: 'Enter' })
+    }
+    scanAtWindow('111111')
+    const milkQty = await screen.findByTestId('cart-qty-prod-1')
+    expect(milkQty).toHaveValue('1')
+    milkQty.focus()
+    milkQty.select()
+
+    for (const key of '222222') fireEvent.keyDown(milkQty, { key })
+    fireEvent.keyDown(milkQty, { key: 'Enter' })
+
+    await waitFor(() => expect(screen.getByTestId('cart-qty-prod-2')).toHaveValue('1'))
+    expect(milkQty).toHaveValue('1')
   })
 })

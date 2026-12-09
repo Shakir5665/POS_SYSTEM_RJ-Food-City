@@ -157,12 +157,17 @@ export function useBarcodeScanner(onScan, {
       if (focusToRestore?.isConnected && document.activeElement !== focusToRestore) {
         focusToRestore.focus({ preventScroll: true })
       }
+      focusToRestore?.dispatchEvent(new CustomEvent('pos:scanner-frame', {
+        bubbles: false,
+        detail: { accepted: true, code },
+      }))
       onScanRef.current?.(code, completedSessionKey)
       return true
     }
 
     function discardFrame() {
       const wasSuppressed = suppressingInput
+      const rawCode = buffer
       const focusToRestore = originalFocus
       const snapshots = new Map(inputSnapshots)
       resetFrame()
@@ -273,6 +278,15 @@ export function useBarcodeScanner(onScan, {
         if (!inputStartNotified) {
           inputStartNotified = true
           onInputStartRef.current?.()
+        }
+        if (isCartQuantityInput) {
+          // Isolate a scanner burst as soon as its speed is known, before the
+          // quantity draft can commit and invoke cart validation.
+          restoreInputSnapshots(inputSnapshots)
+          originalFocus?.dispatchEvent(new CustomEvent('pos:scanner-frame', {
+            bubbles: false,
+            detail: { accepted: true, code: buffer.trim() },
+          }))
         }
       }
       if (suppressingInput) preventScannerInput(event)

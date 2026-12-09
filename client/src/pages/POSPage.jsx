@@ -789,6 +789,9 @@ export const CartItem = memo(function CartItem({
   focusSignal = 0,
 }) {
   const qtyInputRef = useRef(null)
+  const quantityCommitTimerRef = useRef(null)
+  const [quantityDraft, setQuantityDraft] = useState(() => String(item.quantity ?? ''))
+  const [previousQuantityProp, setPreviousQuantityProp] = useState(item.quantity)
   const ourPriceInputRef = useRef(null)
   const pendingDotCursorRef = useRef(false)
   const [stockError, setStockError] = useState('')
@@ -811,6 +814,26 @@ export const CartItem = memo(function CartItem({
   const current = item.quantity === '' ? 0 : parseFloat(item.quantity)
   const currentVal = isNaN(current) ? 0 : current
   const isAtStockLimit = maxStock <= 0 || currentVal >= maxStock
+
+  if (previousQuantityProp !== item.quantity) {
+    setPreviousQuantityProp(item.quantity)
+    setQuantityDraft(String(item.quantity ?? ''))
+  }
+
+  useEffect(() => () => window.clearTimeout(quantityCommitTimerRef.current), [])
+
+  useEffect(() => {
+    const input = qtyInputRef.current
+    if (!input) return undefined
+    const handleScannerFrame = (event) => {
+      if (!event.detail?.accepted) return
+      window.clearTimeout(quantityCommitTimerRef.current)
+      quantityCommitTimerRef.current = null
+      setQuantityDraft(String(item.quantity ?? ''))
+    }
+    input.addEventListener('pos:scanner-frame', handleScannerFrame)
+    return () => input.removeEventListener('pos:scanner-frame', handleScannerFrame)
+  }, [item.quantity])
 
   const usualPrice = Number(item.usual_price != null ? item.usual_price : item.price)
   const catalogOurPrice = Number(item.catalog_our_price != null ? item.catalog_our_price : (item.our_price != null ? item.our_price : item.price))
@@ -874,6 +897,7 @@ export const CartItem = memo(function CartItem({
   }
 
   function handleQuantityChange(val) {
+    setQuantityDraft(val)
     if (val === '') {
       setStockError('')
       onUpdate(item.product_id, '')
@@ -883,6 +907,7 @@ export const CartItem = memo(function CartItem({
     if (val.includes('-')) {
       val = val.replace(/-/g, '')
       if (val === '') {
+        setQuantityDraft('')
         setStockError('')
         onUpdate(item.product_id, '')
         return
@@ -900,6 +925,7 @@ export const CartItem = memo(function CartItem({
       }
       val = val.replace(/[^\d]/g, '')
       if (val === '') {
+        setQuantityDraft('')
         setStockError('')
         onUpdate(item.product_id, '')
         return
@@ -917,6 +943,7 @@ export const CartItem = memo(function CartItem({
 
     if (val === '.') {
       pendingDotCursorRef.current = true
+      setQuantityDraft('0.')
       onUpdate(item.product_id, '0.')
       return
     }
@@ -932,19 +959,46 @@ export const CartItem = memo(function CartItem({
     const unitLabel = item.unit || item.base_unit || 'units'
     if (num > maxStock) {
       setStockError(`Only ${maxStock} ${unitLabel} available in stock.`)
+      setQuantityDraft(String(maxStock))
       onUpdate(item.product_id, String(maxStock))
       return
     }
 
     setStockError('')
+    setQuantityDraft(val)
     onUpdate(item.product_id, val)
+  }
+
+  function handleQuantityInput(event) {
+    const rawValue = event.target.value
+    const value = rawValue === '.' ? '0.' : rawValue
+    if (rawValue === '.') pendingDotCursorRef.current = true
+    setQuantityDraft(value)
+    window.clearTimeout(quantityCommitTimerRef.current)
+    quantityCommitTimerRef.current = window.setTimeout(() => {
+      quantityCommitTimerRef.current = null
+      handleQuantityChange(value)
+    }, 80)
+  }
+
+  function commitQuantityInput() {
+    if (quantityCommitTimerRef.current !== null) {
+      window.clearTimeout(quantityCommitTimerRef.current)
+      quantityCommitTimerRef.current = null
+      handleQuantityChange(quantityDraft)
+    }
   }
 
   function handleQuantityBlur() {
     setIsEditingQuantity(false)
-    if (item.quantity === '' || isNaN(parseFloat(item.quantity))) {
+    if (quantityDraft === '' || isNaN(parseFloat(quantityDraft))) {
+      window.clearTimeout(quantityCommitTimerRef.current)
+      quantityCommitTimerRef.current = null
+      setQuantityDraft('0')
       onUpdate(item.product_id, '0')
+      return
     }
+    commitQuantityInput()
   }
 
   function commitOurPrice(raw) {
@@ -1027,6 +1081,7 @@ export const CartItem = memo(function CartItem({
 
     if (e.key === 'Enter') {
       e.preventDefault()
+      commitQuantityInput()
       // If there is another product line in the cart after this one, advance focus to it
       if (currentIndex >= 0 && currentIndex < allQtyInputs.length - 1) {
         const nextInput = allQtyInputs[currentIndex + 1]
@@ -1173,8 +1228,8 @@ export const CartItem = memo(function CartItem({
               data-field="qty"
               type="text"
               inputMode="decimal"
-              value={item.quantity}
-              onChange={(e) => handleQuantityChange(e.target.value)}
+              value={quantityDraft}
+              onChange={handleQuantityInput}
               onKeyDown={handleQtyKeyDown}
               onFocus={() => setIsEditingQuantity(true)}
               onBlur={handleQuantityBlur}
