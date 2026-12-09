@@ -27,26 +27,57 @@ const SettingsPage = lazy(() => import('./pages/SettingsPage'))
 const MigrationPage = lazy(() => import('./pages/MigrationPage'))
 const SystemAdminPage = lazy(() => import('./pages/SystemAdminPage'))
 
-class RouteLoadBoundary extends Component {
-  state = { hasError: false }
+function isChunkLoadError(error) {
+  if (!error) return false
+  if (error.name === 'ChunkLoadError') return true
+  const message = String(error.message || '')
+  return /Failed to fetch dynamically imported module|Importing a module script failed|Loading chunk .* failed|Loading CSS chunk .* failed|error loading dynamically imported module/i.test(message)
+}
 
-  static getDerivedStateFromError() {
-    return { hasError: true }
+class RouteLoadBoundary extends Component {
+  state = { hasError: false, isChunkError: false }
+
+  static getDerivedStateFromError(error) {
+    return { hasError: true, isChunkError: isChunkLoadError(error) }
   }
 
-  componentDidCatch(error) {
-    console.error('Page chunk failed to load:', error)
+  componentDidCatch(error, errorInfo) {
+    if (isChunkLoadError(error)) {
+      console.error('Page chunk failed to load:', error)
+    } else {
+      console.error('Page render error:', error, errorInfo)
+    }
   }
 
   render() {
     if (this.state.hasError) {
+      if (this.state.isChunkError) {
+        return (
+          <main className="mx-auto mt-12 max-w-lg rounded-xl border border-amber-200 bg-amber-50 p-5 text-slate-800" role="alert">
+            <h1 className="font-bold">This page couldn’t be loaded.</h1>
+            <p className="my-2 text-sm">Refresh the page to try loading it again.</p>
+            <button type="button" className="text-sm font-semibold text-blue-700 underline" onClick={() => window.location.reload()}>
+              Refresh page
+            </button>
+          </main>
+        )
+      }
       return (
-        <main className="mx-auto mt-12 max-w-lg rounded-xl border border-amber-200 bg-amber-50 p-5 text-slate-800" role="alert">
-          <h1 className="font-bold">This page couldn’t be loaded.</h1>
-          <p className="my-2 text-sm">Refresh the page to try loading it again.</p>
-          <button type="button" className="text-sm font-semibold text-blue-700 underline" onClick={() => window.location.reload()}>
-            Refresh page
-          </button>
+        <main className="mx-auto mt-12 max-w-lg rounded-xl border border-rose-200 bg-rose-50 p-5 text-slate-800" role="alert">
+          <h1 className="font-bold">Something went wrong on this page.</h1>
+          <p className="my-2 text-sm">Try refreshing the page. If the problem continues, contact support.</p>
+          <div className="flex items-center gap-4">
+            <button type="button" className="text-sm font-semibold text-blue-700 underline" onClick={() => window.location.reload()}>
+              Refresh page
+            </button>
+            <button
+              type="button"
+              className="text-sm font-semibold text-slate-700 underline"
+              onClick={() => this.setState({ hasError: false, isChunkError: false })}
+            >
+              Try again
+            </button>
+          </div>
         </main>
       )
     }

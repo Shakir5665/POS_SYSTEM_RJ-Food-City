@@ -40,7 +40,7 @@ export class PosCatalog {
     this.generation = 0
     this.sequence = 0
     this.maxUpdatedAtMs = 0
-    this.lastSyncServerTime = null
+    this.syncCursor = null
     this.latestManualSearchKey = null
     this.disposed = false
   }
@@ -248,6 +248,7 @@ export class PosCatalog {
   invalidate() {
     this.generation++
     this.queries.clear()
+    this.syncCursor = null
     for (const request of this.pending.values()) request.cancel?.('cancelled')
     this.pending.clear()
     for (const meta of this.meta.values()) {
@@ -314,6 +315,8 @@ export class PosCatalog {
         const code = pendingKey.slice(pendingKey.indexOf(':', 6) + 1).toLowerCase()
         const mapped = this.sku.get(code) || this.normalizedBarcode.get(code)
         if (mapped && stale.has(mapped.id)) request.invalidated = true
+      } else if (pendingKey.startsWith('bulk:') && request.targetIds?.some(id => stale.has(id))) {
+        request.invalidated = true
       }
     }
   }
@@ -377,7 +380,7 @@ export class PosCatalog {
     this.refreshProduct(id).catch(() => {})
   }
 
-  request(key, load, { kind = 'lookup', attempt = 0 } = {}) {
+  request(key, load, { kind = 'lookup', attempt = 0, targetIds = null } = {}) {
     const existing = this.pending.get(key)
     if (existing && !existing.invalidated) {
       if (kind === 'manual-search') existing.kind = 'manual-search'
@@ -405,7 +408,7 @@ export class PosCatalog {
       if (request && this.pending.get(key) === request) this.pending.delete(key)
     }
     const timer = setTimeout(() => cancel('timeout'), 5000)
-    const isTargetedLookup = kind === 'targeted-lookup' || key.startsWith('id:') || key.startsWith('barcode:') || key.startsWith('exact:')
+    const isTargetedLookup = kind === 'targeted-lookup' || key.startsWith('id:') || key.startsWith('barcode:') || key.startsWith('exact:') || key.startsWith('bulk:')
 
     request = Promise.race([load(controller.signal), deadline]).then(rows => {
       if (request.kind === 'manual-search' && this.latestManualSearchKey !== key) {
@@ -435,7 +438,7 @@ export class PosCatalog {
     }).catch(error => {
       if (!request.cancelled && !request.invalidated && !this.disposed && ticket.generation !== this.generation && attempt < 1) {
         if (this.pending.get(key) === request) this.pending.delete(key)
-        return this.request(key, load, { kind, attempt: attempt + 1 })
+        return this.request(key, load, { kind, attempt: attempt + 1, targetIds })
       }
       throw error
     }).finally(() => {
@@ -444,9 +447,18 @@ export class PosCatalog {
     })
     request.cancel = cancel
     request.kind = kind
+    request.targetIds = targetIds
     request.invalidated = false
     this.pending.set(key, request)
     return request
+  }
+
+  hasFreshQuery(query = '', categoryId = null) {
+    const normalized = String(query || '').trim().toLowerCase()
+    if (!normalized) return false
+    const key = `search:${categoryId || 'all'}:${normalized}`
+    const cached = this.queries.get(key)
+    return Boolean(cached && cached.expires > Date.now() && cached.ids.every(id => this.fresh(id)))
   }
 
   cancelObsoleteManualSearch(query, categoryId = null) {
@@ -490,6 +502,47 @@ export class PosCatalog {
         if (!rows[0] || !this.fresh(id)) throw new Error('Product unavailable; search again.')
         return rows[0]
       })
+  }
+
+  async refreshProductsBulk(ids = []) {
+    const uniqueIds = [...new Set((ids || []).filter(Boolean))]
+    if (!uniqueIds.length) return []
+
+    if (typeof productsService.posBulk !== 'function') {
+      if (typeof productsService.posGet === 'function') {
+        return Promise.all(uniqueIds.map(id => this.refreshProduct(id)))
+      }
+      return uniqueIds.map(id => this.byId.get(id)).filter(Boolean)
+    }
+
+    const chunks = []
+    for (let i = 0; i < uniqueIds.length; i += 200) {
+      chunks.push(uniqueIds.slice(i, i + 200))
+    }
+
+    const returnedIds = new Set()
+    for (const chunk of chunks) {
+      const sortedKey = `bulk:${chunk.slice().sort().join(',')}`
+      const rows = await this.request(
+        sortedKey,
+        signal => productsService.posBulk(chunk, signal).then(res => res.data?.data || []),
+        { kind: 'targeted-lookup', targetIds: chunk }
+      )
+      for (const row of rows) {
+        if (row?.id) returnedIds.add(row.id)
+      }
+    }
+
+    let removedAny = false
+    for (const id of uniqueIds) {
+      if (!returnedIds.has(id) && this.byId.has(id)) {
+        this.remove(id)
+        removedAny = true
+      }
+    }
+    if (removedAny) this.publish([...this.byId.values()])
+
+    return uniqueIds.map(id => this.byId.get(id)).filter(Boolean)
   }
 
   resolveExactCode(code, { category_id = null } = {}) {
@@ -542,27 +595,55 @@ export class PosCatalog {
     })
   }
 
-  syncDelta(signal) {
+  async syncDelta(signal) {
     if (this.disposed || typeof productsService.posSync !== 'function') {
-      return Promise.resolve([])
+      return []
     }
-    const cursorMs = this.lastSyncServerTime
-      ? Date.parse(this.lastSyncServerTime)
-      : this.maxUpdatedAtMs
-    if (!cursorMs) return Promise.resolve([])
-    const since = new Date(Math.max(0, cursorMs - 1000)).toISOString()
-    const ticket = this.ticket()
-    return productsService.posSync({ since }, signal).then(res => {
-      if (this.disposed || ticket.generation !== this.generation) return []
+
+    let since = this.syncCursor?.updatedAt
+    let afterId = this.syncCursor?.id || null
+    if (!since) {
+      if (!this.maxUpdatedAtMs) return []
+      since = new Date(Math.max(0, this.maxUpdatedAtMs - 1000)).toISOString()
+    }
+
+    const allRows = []
+    while (!this.disposed && !signal?.aborted) {
+      const ticket = this.ticket()
+      const res = await productsService.posSync({
+        since,
+        ...(afterId ? { after_id: afterId } : {}),
+      }, signal)
+
+      if (this.disposed || ticket.generation !== this.generation || signal?.aborted) {
+        break
+      }
+
       const rows = res.data?.data || []
-      const serverTime = res.data?.meta?.server_time
+      const meta = res.data?.meta || {}
       if (rows.length) {
         this._merge(rows, ticket)
+        allRows.push(...rows)
       }
-      if (serverTime) {
-        this.lastSyncServerTime = serverTime
+
+      const fallbackLast = rows[rows.length - 1]
+      const nextCursor = meta.next_cursor || (fallbackLast && fallbackLast.updated_at && fallbackLast.id
+        ? { updated_at: new Date(fallbackLast.updated_at).toISOString(), id: fallbackLast.id }
+        : null)
+
+      if (nextCursor?.updated_at && nextCursor?.id) {
+        const sameCursor = this.syncCursor?.updatedAt === nextCursor.updated_at && this.syncCursor?.id === nextCursor.id
+        this.syncCursor = { updatedAt: nextCursor.updated_at, id: nextCursor.id }
+        since = nextCursor.updated_at
+        afterId = nextCursor.id
+        if (sameCursor) break
       }
-      return rows
-    })
+
+      if (!meta.has_more || rows.length === 0) {
+        break
+      }
+    }
+
+    return allRows
   }
 }

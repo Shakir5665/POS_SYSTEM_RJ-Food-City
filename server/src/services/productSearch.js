@@ -153,6 +153,16 @@ async function findPosProductById(id) {
   return row || null
 }
 
+async function findPosProductsByIds(ids = []) {
+  const uniqueIds = [...new Set((ids || []).map((id) => String(id || '').trim()).filter(Boolean))].slice(0, 200)
+  if (!uniqueIds.length) return []
+  return prisma.$queryRaw`
+    SELECT ${POS_PRODUCT_COLUMNS}
+    FROM "Product"
+    WHERE id IN (${Prisma.join(uniqueIds)})
+  `
+}
+
 async function searchPosProducts(search = '', { category_id = null, offset = 0, limit = 100 } = {}) {
   const query = String(search || '').trim()
   const safeOffset = Math.max(0, Math.min(1000000, Number.parseInt(offset, 10) || 0))
@@ -171,90 +181,91 @@ async function searchPosProducts(search = '', { category_id = null, offset = 0, 
     `
   }
 
-  // Fast indexed exact-code path on first page before broader substring scan.
-  let exactRows = []
-  let exactExclusion = Prisma.empty
-  if (safeOffset === 0) {
-    const exactCandidates = await prisma.$queryRaw`
-      (
-        SELECT ${POS_PRODUCT_COLUMNS}, 0 AS exact_rank
-        FROM "Product"
-        WHERE sku = ${query} AND is_active = true ${categoryFilter}
-      )
-      UNION ALL
-      (
-        SELECT ${POS_PRODUCT_COLUMNS}, 0 AS exact_rank
-        FROM "Product"
-        WHERE barcode = ${query} AND is_active = true ${categoryFilter}
-      )
-      UNION ALL
-      (
-        SELECT ${POS_PRODUCT_COLUMNS}, 1 AS exact_rank
-        FROM "Product"
-        WHERE lower(sku) = lower(${query}) AND sku <> ${query} AND is_active = true ${categoryFilter}
-      )
-      UNION ALL
-      (
-        SELECT ${POS_PRODUCT_COLUMNS}, 1 AS exact_rank
-        FROM "Product"
-        WHERE barcode IS NOT NULL AND lower(barcode) = lower(${query}) AND barcode <> ${query} AND is_active = true ${categoryFilter}
-      )
-      ORDER BY exact_rank, name, id
-      LIMIT ${safeLimit}
-    `
-    const seen = new Set()
-    for (const candidate of exactCandidates) {
-      if (seen.has(candidate.id)) continue
-      seen.add(candidate.id)
-      const { exact_rank: _exactRank, ...row } = candidate
-      exactRows.push(row)
-    }
-    if (exactRows.length >= safeLimit) {
-      return exactRows.slice(0, safeLimit)
-    }
-    if (exactRows.length > 0) {
-      const exactIds = exactRows.map(row => row.id)
-      exactExclusion = Prisma.sql`AND id NOT IN (${Prisma.join(exactIds)})`
-    }
+  if (safeLimit === 1 && safeOffset === 0 && !/\s/.test(query)) {
+    const exact = await findExactPosProduct(query, { category_id })
+    if (exact) return [exact]
   }
 
-  const remainingLimit = safeLimit - exactRows.length
   const pattern = `%${query.replace(/[\\%_]/g, '\\$&')}%`
   const prefixPattern = `${query.replace(/[\\%_]/g, '\\$&')}%`
+  const isOrdinaryNameSearch = /\s/.test(query) || query.length < 2
 
-  const partialRows = await prisma.$queryRaw`
+  // Skip exact SKU/barcode equality branches on ordinary multi-word or single-char name searches.
+  if (isOrdinaryNameSearch) {
+    return prisma.$queryRaw`
+      SELECT ${POS_PRODUCT_COLUMNS}
+      FROM "Product"
+      WHERE is_active = true ${categoryFilter}
+        AND (sku ILIKE ${pattern} OR name ILIKE ${pattern} OR barcode ILIKE ${pattern})
+      ORDER BY CASE WHEN sku ILIKE ${prefixPattern} THEN 0
+                    WHEN sku ILIKE ${pattern} THEN 1
+                    WHEN lower(name) = lower(${query}) THEN 2
+                    WHEN name ILIKE ${prefixPattern} THEN 3
+                    WHEN name ILIKE ${pattern} THEN 4
+                    WHEN barcode ILIKE ${prefixPattern} THEN 5
+                    ELSE 6 END, name, id
+      LIMIT ${safeLimit} OFFSET ${safeOffset}
+    `
+  }
+
+  return prisma.$queryRaw`
     SELECT ${POS_PRODUCT_COLUMNS}
     FROM "Product"
-    WHERE is_active = true ${categoryFilter} ${exactExclusion}
-      AND (sku ILIKE ${pattern} OR name ILIKE ${pattern} OR barcode ILIKE ${pattern})
-    ORDER BY CASE WHEN sku ILIKE ${prefixPattern} THEN 0
-                  WHEN sku ILIKE ${pattern} THEN 1
-                  WHEN lower(name) = lower(${query}) THEN 2
-                  WHEN name ILIKE ${prefixPattern} THEN 3
-                  WHEN name ILIKE ${pattern} THEN 4
-                  WHEN barcode ILIKE ${prefixPattern} THEN 5
-                  ELSE 6 END, name, id
-    LIMIT ${remainingLimit} OFFSET ${safeOffset}
+    WHERE is_active = true ${categoryFilter}
+      AND (sku = ${query} OR barcode = ${query}
+           OR sku ILIKE ${pattern} OR name ILIKE ${pattern} OR barcode ILIKE ${pattern})
+    ORDER BY CASE WHEN sku = ${query} OR barcode = ${query} THEN 0
+                  WHEN lower(sku) = lower(${query}) OR lower(barcode) = lower(${query}) THEN 1
+                  WHEN sku ILIKE ${prefixPattern} THEN 2
+                  WHEN sku ILIKE ${pattern} THEN 3
+                  WHEN lower(name) = lower(${query}) THEN 4
+                  WHEN name ILIKE ${prefixPattern} THEN 5
+                  WHEN name ILIKE ${pattern} THEN 6
+                  WHEN barcode ILIKE ${prefixPattern} THEN 7
+                  ELSE 8 END, name, id
+    LIMIT ${safeLimit} OFFSET ${safeOffset}
   `
-
-  return exactRows.length ? [...exactRows, ...partialRows] : partialRows
 }
 
-async function syncPosProducts(sinceIso, { limit = 200 } = {}) {
+async function syncPosProducts(sinceIso, { afterId = null, limit = 200 } = {}) {
   const parsed = new Date(sinceIso)
   if (Number.isNaN(parsed.getTime())) {
-    return { rows: [], server_time: new Date().toISOString() }
+    return { rows: [], server_time: new Date().toISOString(), has_more: false, next_cursor: null }
   }
   const safeLimit = Math.max(1, Math.min(500, Number.parseInt(limit, 10) || 200))
+  const queryLimit = safeLimit + 1
+  const cleanAfterId = typeof afterId === 'string' && afterId.trim() ? afterId.trim() : null
   const serverTime = new Date().toISOString()
-  const rows = await prisma.$queryRaw`
-    SELECT ${POS_PRODUCT_COLUMNS}
-    FROM "Product"
-    WHERE updated_at > ${parsed}
-    ORDER BY updated_at ASC, id ASC
-    LIMIT ${safeLimit}
-  `
-  return { rows, server_time: serverTime }
+
+  const rawRows = cleanAfterId
+    ? await prisma.$queryRaw`
+        SELECT ${POS_PRODUCT_COLUMNS}
+        FROM "Product"
+        WHERE (updated_at, id) > (${parsed}, ${cleanAfterId})
+        ORDER BY updated_at ASC, id ASC
+        LIMIT ${queryLimit}
+      `
+    : await prisma.$queryRaw`
+        SELECT ${POS_PRODUCT_COLUMNS}
+        FROM "Product"
+        WHERE updated_at > ${parsed}
+        ORDER BY updated_at ASC, id ASC
+        LIMIT ${queryLimit}
+      `
+
+  const hasMore = rawRows.length > safeLimit
+  const rows = hasMore ? rawRows.slice(0, safeLimit) : rawRows
+  const lastRow = rows[rows.length - 1]
+  const nextCursor = lastRow
+    ? { updated_at: new Date(lastRow.updated_at).toISOString(), id: lastRow.id }
+    : null
+
+  return {
+    rows,
+    server_time: serverTime,
+    has_more: hasMore,
+    next_cursor: nextCursor,
+  }
 }
 
 module.exports = {
@@ -262,5 +273,6 @@ module.exports = {
   searchPosProducts,
   findExactPosProduct,
   findPosProductById,
+  findPosProductsByIds,
   syncPosProducts,
 }

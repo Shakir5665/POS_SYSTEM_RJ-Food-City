@@ -54,12 +54,30 @@ async function getPosExactProduct(req, res, next) {
   }
 }
 
+async function getPosProductsBulk(req, res, next) {
+  try {
+    const rows = await productSearch.findPosProductsByIds(req.body.ids || [])
+    res.json({ success: true, data: rows })
+  } catch (err) {
+    next(err)
+  }
+}
+
 async function syncPosProducts(req, res, next) {
   try {
     const result = await productSearch.syncPosProducts(req.query.since, {
+      afterId: req.query.after_id || null,
       limit: req.query.limit || 200,
     })
-    res.json({ success: true, data: result.rows, meta: { server_time: result.server_time } })
+    res.json({
+      success: true,
+      data: result.rows,
+      meta: {
+        server_time: result.server_time,
+        has_more: result.has_more,
+        next_cursor: result.next_cursor,
+      },
+    })
   } catch (err) {
     next(err)
   }
@@ -165,6 +183,7 @@ module.exports = {
   listProducts,
   getProduct,
   getPosExactProduct,
+  getPosProductsBulk,
   syncPosProducts,
   getProductByBarcode,
   createProduct,

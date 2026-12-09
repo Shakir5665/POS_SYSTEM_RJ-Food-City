@@ -114,8 +114,13 @@ router.get('/pos-exact', [
   query('category_id').optional().isString().trim().isLength({ max: 100 }),
   query('field').optional().isIn(['barcode', 'sku']),
 ], validate, productController.getPosExactProduct)
+router.post('/pos-bulk', [
+  body('ids').isArray({ min: 1, max: 200 }).withMessage('Product IDs array (1-200) is required'),
+  body('ids.*').isString().trim().notEmpty().withMessage('Each product ID must be a non-empty string'),
+], validate, productController.getPosProductsBulk)
 router.get('/pos-sync', [
   query('since').isISO8601().withMessage('Valid ISO8601 timestamp is required'),
+  query('after_id').optional().isString().trim().isLength({ min: 1, max: 100 }),
   query('limit').optional().isInt({ min: 1, max: 500 }).toInt(),
 ], validate, productController.syncPosProducts)
 router.get('/pos-search', [

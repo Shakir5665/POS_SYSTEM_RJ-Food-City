@@ -31,6 +31,49 @@ function updateItem(state, id, changes) {
   return { ...state, items }
 }
 
+function buildProductReconcilePatch(item, product, { includeMetadata = true } = {}) {
+  const nextQuantityAvailable = product.quantity ?? product.quantity_available
+  if (!includeMetadata) {
+    return nextQuantityAvailable !== undefined ? { quantity_available: nextQuantityAvailable } : {}
+  }
+
+  const nextUsual = product.usual_price ?? product.price
+  const nextCatalogOur = product.our_price ?? product.price
+  const nextWholesale = product.wholesale_price ?? 0
+  const nextCost = product.cost_price ?? null
+  const nextUnitCategory = product.unit_category || item.unit_category || 'COUNT'
+  const nextBaseUnit = product.base_unit || item.base_unit || 'pcs'
+  const nextPricingUnit = product.pricing_unit || item.pricing_unit || 'pcs'
+
+  const patch = {
+    name: product.name,
+    sku: product.sku,
+    barcode: product.barcode,
+    cost_price: nextCost,
+    usual_price: nextUsual,
+    wholesale_price: nextWholesale,
+    catalog_our_price: nextCatalogOur,
+    base_unit: nextBaseUnit,
+    pricing_unit: nextPricingUnit,
+    ...(nextQuantityAvailable !== undefined ? { quantity_available: nextQuantityAvailable } : {}),
+  }
+
+  if (nextUnitCategory !== item.unit_category) {
+    patch.unit_category = nextUnitCategory
+    patch.unit = nextPricingUnit
+  }
+
+  if (!item.manual_price_override) {
+    const nextOur = item.is_wholesale
+      ? nextWholesale
+      : (item.apply_predefined_discount !== false ? nextCatalogOur : nextUsual)
+    patch.our_price = nextOur
+    patch.price = nextOur
+  }
+
+  return patch
+}
+
 function cartReducer(state, action) {
   const payload = action.payload
   switch (action.type) {
@@ -39,7 +82,11 @@ function cartReducer(state, action) {
       if (existing) {
         const step = existing.unit_category === 'COUNT' ? 1 : (existing.unit === 'g' || existing.unit === 'ml' ? 100 : (existing.unit === 'cm' || existing.unit === 'mm' ? 10 : 1))
         const addAmount = payload.initialQuantity !== undefined ? Number(payload.initialQuantity) : step
-        return updateItem(state, payload.product_id, { quantity: Number((Number(existing.quantity || 0) + addAmount).toFixed(3)) })
+        const reconcilePatch = buildProductReconcilePatch(existing, payload, { includeMetadata: true })
+        return updateItem(state, payload.product_id, {
+          ...reconcilePatch,
+          quantity: Number((Number(existing.quantity || 0) + addAmount).toFixed(3)),
+        })
       }
       const items = [...state.items, {
         ...payload,
@@ -48,12 +95,32 @@ function cartReducer(state, action) {
         discount: '',
         apply_predefined_discount: true,
         is_wholesale: false,
+        manual_price_override: false,
         catalog_our_price: payload.our_price ?? payload.price,
       }]
       const index = new Map(getItemIndex(state.items))
       index.set(payload.product_id, items.length - 1)
       itemIndexes.set(items, index)
       return { ...state, items }
+    }
+    case 'RECONCILE_PRODUCTS': {
+      const { productMap, isMetadataFresh } = payload
+      if (!productMap || state.items.length === 0) return state
+      let nextItems = null
+      for (let i = 0; i < state.items.length; i++) {
+        const item = state.items[i]
+        const product = productMap.get(item.product_id)
+        if (!product || product.is_active === false) continue
+        const includeMetadata = typeof isMetadataFresh === 'function' ? Boolean(isMetadataFresh(item.product_id)) : true
+        const patch = buildProductReconcilePatch(item, product, { includeMetadata })
+        const changed = Object.keys(patch).some((key) => !Object.is(item[key], patch[key]))
+        if (!changed) continue
+        if (!nextItems) nextItems = state.items.slice()
+        nextItems[i] = { ...item, ...patch }
+      }
+      if (!nextItems) return state
+      itemIndexes.set(nextItems, getItemIndex(state.items))
+      return { ...state, items: nextItems }
     }
     case 'REMOVE_ITEM': {
       const position = getItemIndex(state.items).get(payload)
@@ -71,13 +138,18 @@ function cartReducer(state, action) {
         const applied = payload.applied !== undefined ? Boolean(payload.applied) : !item.apply_predefined_discount
         return {
           apply_predefined_discount: applied,
+          manual_price_override: false,
           our_price: item.is_wholesale ? item.our_price : (applied ? (item.catalog_our_price ?? item.price) : (item.usual_price ?? item.price)),
         }
       })
     case 'TOGGLE_WHOLESALE':
       return updateItem(state, payload.product_id, (item) => {
         const wholesale = payload.is_wholesale !== undefined ? Boolean(payload.is_wholesale) : !item.is_wholesale
-        return { is_wholesale: wholesale, our_price: wholesale ? (item.wholesale_price ?? 0) : (item.catalog_our_price ?? item.price) }
+        return {
+          is_wholesale: wholesale,
+          manual_price_override: false,
+          our_price: wholesale ? (item.wholesale_price ?? 0) : (item.catalog_our_price ?? item.price),
+        }
       })
     case 'UPDATE_UNIT':
       return updateItem(state, payload.product_id, (item) => {
@@ -86,7 +158,20 @@ function cartReducer(state, action) {
         return { unit: payload.newUnit, quantity: convertedQty > 0 ? convertedQty : 1 }
       })
     case 'UPDATE_OUR_PRICE':
-      return updateItem(state, payload.product_id, (item) => ({ our_price: payload.our_price, price: payload.our_price === '' ? item.price : payload.our_price }))
+      return updateItem(state, payload.product_id, (item) => {
+        const expectedAutoPrice = item.is_wholesale
+          ? Number(item.wholesale_price ?? 0)
+          : (item.apply_predefined_discount !== false
+            ? Number(item.catalog_our_price ?? item.price)
+            : Number(item.usual_price ?? item.price))
+        const parsed = Number(payload.our_price)
+        const isOverride = payload.our_price !== '' && Number.isFinite(parsed) && parsed !== expectedAutoPrice
+        return {
+          our_price: payload.our_price,
+          price: payload.our_price === '' ? item.price : payload.our_price,
+          manual_price_override: isOverride,
+        }
+      })
     case 'UPDATE_DISCOUNT':
       return updateItem(state, payload.product_id, { discount: payload.discount })
     case 'SET_CUSTOMER':
@@ -207,6 +292,31 @@ export function CartProvider({ children }) {
   const updateUnit = useCallback((product_id, newUnit) => { dispatchAtomic({ type: 'UPDATE_UNIT', payload: { product_id, newUnit } }) }, [])
   const updateDiscount = useCallback((product_id, discount) => { dispatchAtomic({ type: 'UPDATE_DISCOUNT', payload: { product_id, discount } }) }, [])
   const updateOurPrice = useCallback((product_id, our_price) => { dispatchAtomic({ type: 'UPDATE_OUR_PRICE', payload: { product_id, our_price } }) }, [])
+  const reconcileProducts = useCallback((products, { isMetadataFresh } = {}) => {
+    const prevState = currentStateRef.current
+    if (!prevState.items.length) return { updated: false, priceChangedIds: [] }
+    const productMap = products instanceof Map
+      ? products
+      : new Map((products || []).filter(Boolean).map((p) => [p.id || p.product_id, p]))
+    if (!productMap.size) return { updated: false, priceChangedIds: [] }
+
+    const nextState = dispatchAtomic({ type: 'RECONCILE_PRODUCTS', payload: { productMap, isMetadataFresh } })
+    if (nextState === prevState) return { updated: false, priceChangedIds: [] }
+
+    const priceChangedIds = []
+    for (let i = 0; i < prevState.items.length; i++) {
+      const before = prevState.items[i]
+      const after = nextState.items[i]
+      if (
+        after &&
+        before.product_id === after.product_id &&
+        (Number(before.our_price) !== Number(after.our_price) || Number(before.usual_price) !== Number(after.usual_price))
+      ) {
+        priceChangedIds.push(after.product_id)
+      }
+    }
+    return { updated: true, priceChangedIds }
+  }, [])
   const setCustomer = useCallback((customer) => { dispatchAtomic({ type: 'SET_CUSTOMER', payload: customer }) }, [])
   const updateAdditionalCharge = useCallback((additionalCharge) => {
     dispatchAtomic({ type: 'UPDATE_ADDITIONAL_CHARGE', payload: additionalCharge })
@@ -234,6 +344,7 @@ export function CartProvider({ children }) {
     updateUnit,
     updateDiscount,
     updateOurPrice,
+    reconcileProducts,
     setCustomer,
     updateAdditionalCharge,
     clearCart,
@@ -257,6 +368,7 @@ export function CartProvider({ children }) {
     updateUnit,
     updateDiscount,
     updateOurPrice,
+    reconcileProducts,
     setCustomer,
     updateAdditionalCharge,
     clearCart,

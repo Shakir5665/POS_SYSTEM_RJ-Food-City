@@ -4,7 +4,12 @@ import { productsService } from '../services/products'
 
 // The catalog owns shared pending requests; cancelling a subscriber must not cancel Enter.
 // Also supports a legacy React state-setter callback (e.g. PurchasesPage product picker).
-export function useProductSearch(search, catalogOrSetter, categoryId = null) {
+export function useProductSearch(
+  search,
+  catalogOrSetter,
+  categoryId = null,
+  { verifyExactCodeWithServer = false } = {}
+) {
   const query = search.trim()
   const normalizedQuery = query.toLowerCase()
   const isCatalog = Boolean(catalogOrSetter && typeof catalogOrSetter.search === 'function')
@@ -12,11 +17,15 @@ export function useProductSearch(search, catalogOrSetter, categoryId = null) {
     ? (catalogOrSetter.sku?.get(normalizedQuery) || catalogOrSetter.normalizedBarcode?.get(normalizedQuery))
     : null
   const matchesCategory = !categoryId || localExactProduct?.category_id === categoryId
+  const hasServerVerifiedQuery = isCatalog && typeof catalogOrSetter.hasFreshQuery === 'function'
+    ? catalogOrSetter.hasFreshQuery(query, categoryId)
+    : false
   const hasFreshExactCode = Boolean(
     isCatalog &&
     localExactProduct &&
     matchesCategory &&
-    catalogOrSetter.canAddFromCache(localExactProduct.id)
+    catalogOrSetter.canAddFromCache(localExactProduct.id) &&
+    (!verifyExactCodeWithServer || hasServerVerifiedQuery)
   )
   const searchKey = query ? `${categoryId || 'all'}:${query}` : ''
   const [resolvedKey, setResolvedKey] = useState(null)
