@@ -30,7 +30,7 @@ function CostPrice({ value }) {
   if (value == null || value === '') return null
 
   return (
-    <span className="shrink-0 whitespace-nowrap text-[12px] font-bold leading-4 text-primary-900">
+    <span className="shrink-0 whitespace-nowrap text-[12px] font-bold leading-4 text-blue-400">
       Cost: {formatAmount(value)}
     </span>
   )
@@ -1034,31 +1034,31 @@ export const CartItem = memo(function CartItem({
       data-cart-item
       className={`relative overflow-hidden rounded-2xl border p-3 transition-all duration-200 ${
         isLastAdded
-          ? 'border-primary-400 bg-primary-50/70 shadow-[0_8px_22px_-18px_rgba(37,99,235,0.55)] ring-2 ring-primary-400/25'
+          ? 'border-blue-500/80 bg-gradient-to-br from-[#141c27] via-[#111822] to-[#0d131b] shadow-[0_10px_24px_-14px_rgba(37,99,235,0.55),inset_0_1px_0_rgba(255,255,255,0.08)] ring-2 ring-blue-500/35'
           : isSelected
-          ? 'border-primary-300 bg-primary-50/55 shadow-[0_8px_22px_-18px_rgba(37,99,235,0.45)] ring-1 ring-primary-300/35'
-          : 'border-white/90 bg-gradient-to-br from-white/90 via-white/80 to-blue-50/60 shadow-[0_7px_18px_-14px_rgba(15,23,42,0.28),inset_0_1px_0_rgba(255,255,255,0.95)] backdrop-blur-md hover:border-blue-200 hover:from-white hover:to-indigo-50/70 hover:shadow-[0_10px_22px_-16px_rgba(37,99,235,0.35)]'
+          ? 'border-blue-400/75 bg-gradient-to-br from-[#141c27] via-[#111822] to-[#0d131b] shadow-[0_10px_24px_-14px_rgba(37,99,235,0.45),inset_0_1px_0_rgba(255,255,255,0.08)] ring-1 ring-blue-400/35'
+          : 'border-white/10 bg-gradient-to-br from-[#141b24] via-[#111720] to-[#0d121a] shadow-[0_10px_24px_-14px_rgba(0,0,0,0.65),inset_0_1px_0_rgba(255,255,255,0.06)] hover:border-blue-400/40 hover:shadow-[0_12px_26px_-14px_rgba(37,99,235,0.35),inset_0_1px_0_rgba(255,255,255,0.08)]'
       }`}
     >
       <div className="flex items-start justify-between gap-2">
         <div className="flex-1 min-w-0">
           <div className="min-w-0">
-            <p className="min-w-0 truncate text-sm font-extrabold tracking-tight text-slate-900">{item.name}</p>
+            <p className="min-w-0 truncate text-sm font-extrabold tracking-tight text-white">{item.name}</p>
             <div className="mt-0.5 flex min-w-0 items-baseline justify-between gap-2">
               <CostPrice value={item.cost_price} />
-              <span className="shrink-0 whitespace-nowrap text-[12px] font-bold leading-4 text-orange-600">
+              <span className="shrink-0 whitespace-nowrap text-[12px] font-bold leading-4 text-orange-500">
                 සා.මිල: {formatAmount(item.usual_price != null ? item.usual_price : item.price)}
                 {item.pricing_unit && item.pricing_unit !== 'pcs' ? ` / ${item.pricing_unit}` : ''}
               </span>
             </div>
           </div>
 
-          <div className="mt-1.5 flex max-sm:flex-wrap items-center justify-between gap-2 rounded-xl border border-blue-100/90 bg-gradient-to-r from-blue-50/85 via-white/70 to-indigo-50/65 px-2.5 py-1.5 text-xs shadow-[inset_0_1px_0_rgba(255,255,255,0.95)] backdrop-blur-sm">
+          <div className="mt-1.5 flex max-sm:flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-[#18212c]/90 px-2.5 py-1.5 text-xs shadow-[inset_0_1px_0_rgba(255,255,255,0.05)] backdrop-blur-sm">
             {/* Left: Discount Checkbox */}
             <div className="flex items-center gap-1.5 min-w-0">
               {hasPredefinedDiscount ? (
                 <>
-                  <label className={`flex items-center gap-1.5 select-none text-primary-950 font-bold ${item.is_wholesale ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer'}`}>
+                  <label className={`flex items-center gap-1.5 select-none text-white font-bold ${item.is_wholesale ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer'}`}>
                     <input
                       type="checkbox"
                       data-testid={`predefined-discount-toggle-${item.product_id}`}
@@ -1075,12 +1075,12 @@ export const CartItem = memo(function CartItem({
                           qtyInputRef.current?.select?.()
                         }
                       }}
-                      className="rounded text-primary-600 focus:ring-primary-500 h-3.5 w-3.5 border-slate-300"
+                      className="rounded accent-blue-500 text-blue-500 focus:ring-blue-500/40 h-3.5 w-3.5 border-white/40 bg-transparent"
                     />
                     <span>Discount</span>
                   </label>
                   {!item.is_wholesale && (
-                    <span className="font-extrabold text-emerald-700 ml-1 text-3xs">
+                    <span className="font-extrabold text-emerald-400 ml-1 text-3xs">
                       {isPredefinedApplied ? `-${formatCurrency(predefinedDiscountAmount)}` : 'Off'}
                     </span>
                   )}
@@ -1092,7 +1092,7 @@ export const CartItem = memo(function CartItem({
 
             {/* Right: Wholesale Checkbox */}
             <div className="flex items-center gap-1.5 flex-shrink-0">
-              <label className="flex items-center gap-1.5 cursor-pointer select-none text-primary-950 font-bold">
+              <label className="flex items-center gap-1.5 cursor-pointer select-none text-white font-bold">
                 <input
                   type="checkbox"
                   data-testid={`wholesale-toggle-${item.product_id}`}
@@ -1108,12 +1108,12 @@ export const CartItem = memo(function CartItem({
                       qtyInputRef.current?.select?.()
                     }
                   }}
-                  className="rounded text-primary-600 focus:ring-primary-500 h-3.5 w-3.5 border-slate-300"
+                  className="rounded accent-blue-500 text-blue-500 focus:ring-blue-500/40 h-3.5 w-3.5 border-white/40 bg-transparent"
                 />
                 <span>Wholesale</span>
               </label>
               {item.is_wholesale && (
-                <span className="font-bold text-primary-700 text-3xs bg-primary-100 px-1.5 py-0.5 rounded-full">
+                <span className="font-bold text-blue-200 text-3xs bg-blue-500/20 border border-blue-400/30 px-1.5 py-0.5 rounded-full">
                   Active
                 </span>
               )}
@@ -1122,7 +1122,7 @@ export const CartItem = memo(function CartItem({
         </div>
         <button
           onClick={() => onRemove(item.product_id)}
-          className="flex-shrink-0 rounded-lg border border-transparent p-1 text-slate-400 transition hover:border-danger-100 hover:bg-danger-50/80 hover:text-danger-600"
+          className="flex-shrink-0 rounded-lg border border-transparent p-1 text-slate-400 transition hover:border-rose-500/30 hover:bg-rose-500/15 hover:text-rose-300"
           title="Remove item"
         >
           <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
@@ -1131,16 +1131,16 @@ export const CartItem = memo(function CartItem({
         </button>
       </div>
 
-      <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-slate-100/90 pt-2.5">
+      <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-white/10 pt-2.5">
         {/* Quantity control with - / + buttons and Our Price editing box */}
         <div className="flex min-w-0 flex-1 items-center gap-2 flex-wrap">
-          <div className="flex items-center overflow-hidden rounded-xl border border-slate-200 bg-white shadow-[0_2px_5px_-4px_rgba(15,23,42,0.25)] focus-within:border-primary-400 focus-within:ring-2 focus-within:ring-primary-500/20">
+          <div className="flex items-center overflow-hidden rounded-xl border border-white/15 bg-[#18212c] shadow-[inset_0_1px_0_rgba(255,255,255,0.05)] focus-within:border-blue-400 focus-within:ring-2 focus-within:ring-blue-500/25">
             <button
               type="button"
               id={`cart-qty-dec-${index}`}
               data-testid={`qty-dec-${item.product_id}`}
               onClick={handleDecrement}
-              className="flex h-8 w-8 select-none items-center justify-center text-sm font-bold text-slate-500 transition hover:bg-primary-50 hover:text-primary-700 active:bg-primary-100"
+              className="flex h-8 w-8 select-none items-center justify-center text-sm font-bold text-slate-300 transition hover:bg-white/10 hover:text-white active:bg-white/15"
               title="Decrease quantity (−)"
               aria-label="Decrease quantity"
             >
@@ -1160,7 +1160,7 @@ export const CartItem = memo(function CartItem({
               onBlur={handleQuantityBlur}
               placeholder="0"
               aria-label={`Quantity for ${item.name}`}
-              className="w-14 border-x border-primary-100/80 bg-transparent px-1 py-1.5 text-center text-sm font-extrabold text-slate-900 focus:outline-none"
+              className="w-14 border-x border-white/10 bg-transparent px-1 py-1.5 text-center text-sm font-extrabold text-white placeholder:text-slate-500 focus:outline-none"
             />
             <button
               type="button"
@@ -1170,8 +1170,8 @@ export const CartItem = memo(function CartItem({
               disabled={isAtStockLimit}
               className={`flex h-8 w-8 select-none items-center justify-center text-sm font-bold transition ${
                 isAtStockLimit
-                  ? 'cursor-not-allowed bg-slate-50 text-slate-300'
-                  : 'text-slate-500 hover:bg-primary-50 hover:text-primary-700 active:bg-primary-100'
+                  ? 'cursor-not-allowed bg-white/5 text-slate-600'
+                  : 'text-slate-300 hover:bg-white/10 hover:text-white active:bg-white/15'
               }`}
               title={isAtStockLimit ? 'Stock limit reached' : 'Increase quantity (+)'}
               aria-label="Increase quantity"
@@ -1182,18 +1182,18 @@ export const CartItem = memo(function CartItem({
 
           {/* Unit pill switchers for Weight / Volume */}
           {item.unit_category === 'WEIGHT' && (
-            <div className="flex overflow-hidden rounded-xl border border-white/90 text-xs shadow-[0_4px_12px_-10px_rgba(15,23,42,0.45)]">
+            <div className="flex overflow-hidden rounded-xl border border-white/15 text-xs shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]">
               <button
                 type="button"
                 onClick={() => onUnitChange(item.product_id, 'g')}
-                className={`px-2 py-1 font-bold transition ${item.unit === 'g' ? 'bg-primary-600 text-white' : 'bg-white text-slate-600 hover:bg-slate-50'}`}
+                className={`px-2 py-1 font-bold transition ${item.unit === 'g' ? 'bg-blue-600 text-white' : 'bg-[#18212c] text-slate-300 hover:bg-white/10'}`}
               >
                 g
               </button>
               <button
                 type="button"
                 onClick={() => onUnitChange(item.product_id, 'kg')}
-                className={`px-2 py-1 font-bold transition ${item.unit === 'kg' ? 'bg-primary-600 text-white' : 'bg-white text-slate-600 hover:bg-slate-50'}`}
+                className={`px-2 py-1 font-bold transition ${item.unit === 'kg' ? 'bg-blue-600 text-white' : 'bg-[#18212c] text-slate-300 hover:bg-white/10'}`}
               >
                 kg
               </button>
@@ -1201,18 +1201,18 @@ export const CartItem = memo(function CartItem({
           )}
 
           {item.unit_category === 'VOLUME' && (
-            <div className="flex overflow-hidden rounded-xl border border-white/90 text-xs shadow-[0_4px_12px_-10px_rgba(15,23,42,0.45)]">
+            <div className="flex overflow-hidden rounded-xl border border-white/15 text-xs shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]">
               <button
                 type="button"
                 onClick={() => onUnitChange(item.product_id, 'ml')}
-                className={`px-2 py-1 font-bold transition ${item.unit === 'ml' ? 'bg-primary-600 text-white' : 'bg-white text-slate-600 hover:bg-slate-50'}`}
+                className={`px-2 py-1 font-bold transition ${item.unit === 'ml' ? 'bg-blue-600 text-white' : 'bg-[#18212c] text-slate-300 hover:bg-white/10'}`}
               >
                 ml
               </button>
               <button
                 type="button"
                 onClick={() => onUnitChange(item.product_id, 'L')}
-                className={`px-2 py-1 font-bold transition ${item.unit === 'L' ? 'bg-primary-600 text-white' : 'bg-white text-slate-600 hover:bg-slate-50'}`}
+                className={`px-2 py-1 font-bold transition ${item.unit === 'L' ? 'bg-blue-600 text-white' : 'bg-[#18212c] text-slate-300 hover:bg-white/10'}`}
               >
                 L
               </button>
@@ -1220,13 +1220,13 @@ export const CartItem = memo(function CartItem({
           )}
 
           {item.unit_category === 'LENGTH' && (
-            <div className="flex overflow-hidden rounded-xl border border-white/90 text-xs shadow-[0_4px_12px_-10px_rgba(15,23,42,0.45)]">
+            <div className="flex overflow-hidden rounded-xl border border-white/15 text-xs shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]">
               {['m', 'cm', 'yd'].map((u) => (
                 <button
                   key={u}
                   type="button"
                   onClick={() => onUnitChange(item.product_id, u)}
-                  className={`px-2 py-1 font-bold transition ${item.unit === u ? 'bg-primary-600 text-white' : 'bg-white text-slate-600 hover:bg-slate-50'}`}
+                  className={`px-2 py-1 font-bold transition ${item.unit === u ? 'bg-blue-600 text-white' : 'bg-[#18212c] text-slate-300 hover:bg-white/10'}`}
                 >
                   {u}
                 </button>
@@ -1239,8 +1239,8 @@ export const CartItem = memo(function CartItem({
           )}
 
           {/* Our Price editing box directly next to the product count box */}
-          <div className="flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2 py-1 shadow-[0_2px_5px_-4px_rgba(15,23,42,0.25)] focus-within:border-primary-400 focus-within:ring-2 focus-within:ring-primary-500/20">
-            <span className="text-xs font-bold text-primary-500">@</span>
+          <div className="flex items-center gap-1 rounded-xl border border-white/15 bg-[#18212c] px-2 py-1 shadow-[inset_0_1px_0_rgba(255,255,255,0.05)] focus-within:border-blue-400 focus-within:ring-2 focus-within:ring-blue-500/25">
+            <span className="text-xs font-bold text-blue-400">@</span>
             <input
               ref={ourPriceInputRef}
               data-testid={`cart-our-price-${item.product_id}`}
@@ -1302,16 +1302,16 @@ export const CartItem = memo(function CartItem({
                   qtyInputRef.current?.select?.()
                 }
               }}
-              className="w-16 bg-transparent text-right text-xs font-extrabold text-primary-900 focus:outline-none"
+              className="w-16 bg-transparent text-right text-xs font-extrabold text-blue-400 focus:outline-none"
             />
-            <span className="text-xs font-semibold text-slate-500">/{item.pricing_unit || 'pcs'}</span>
+            <span className="text-xs font-semibold text-slate-400">/{item.pricing_unit || 'pcs'}</span>
           </div>
 
           {/* Red Out of stock indicator beside the + button when stock limit is reached */}
           {isAtStockLimit && (
             <span
               data-testid={`out-of-stock-badge-${item.product_id}`}
-              className="text-3xs font-bold text-danger-700 bg-danger-50 border border-danger-200/80 px-2 py-0.5 rounded-full whitespace-nowrap shadow-2xs"
+              className="text-3xs font-bold text-rose-200 bg-rose-500/20 border border-rose-400/40 px-2 py-0.5 rounded-full whitespace-nowrap"
             >
               Out of stock
             </span>
@@ -1320,7 +1320,7 @@ export const CartItem = memo(function CartItem({
 
         {/* Line total */}
         <div className="flex items-center gap-2.5">
-          <p className="min-w-[70px] text-right text-sm font-extrabold tracking-tight text-slate-900">
+          <p className="min-w-[70px] text-right text-sm font-extrabold tracking-tight text-white">
             {formatCurrency(fromPesewas(lineTotalPesewas(item)))}
           </p>
         </div>
@@ -1330,7 +1330,7 @@ export const CartItem = memo(function CartItem({
       {stockError && (
         <p
           data-testid={`stock-error-${item.product_id}`}
-          className="text-xs font-medium text-danger-600 mt-1.5"
+          className="text-xs font-medium text-rose-400 mt-1.5"
         >
           {stockError}
         </p>
