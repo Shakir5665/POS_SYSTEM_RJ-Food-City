@@ -5,6 +5,8 @@ const METADATA_TTL = 300000 // 5 minutes for prices, names, SKU/barcode, UOM, ac
 const STOCK_TTL = 30000 // 30 seconds for stock quantity freshness
 const QUERY_LIMIT = 50
 const POS_PAGE_SIZE = 100
+const BULK_LIMIT = 200
+const HOT_LIMIT = Math.floor(LIMIT / 4)
 const INVALIDATED_SEQ_LIMIT = LIMIT * 2
 
 function sameRecord(left, right) {
@@ -27,6 +29,10 @@ export class PosCatalog {
     this.publish = publish
     this.byId = new Map()
     this.pinned = new Set()
+    this.hot = new Set()
+    this.refreshQueue = new Set()
+    this.backgroundBatch = null
+    this.batchTimer = null
     this.meta = new Map()
     this.barcode = new Map()
     this.sku = new Map()
@@ -47,6 +53,20 @@ export class PosCatalog {
   }
 
   ticket() { return { generation: this.generation, sequence: ++this.sequence } }
+
+  recordSale(ids) {
+    for (const id of new Set(ids)) {
+      const meta = this.meta.get(id)
+      if (!meta) continue
+      // Protect repeat purchases. Recent sales break ties within the protected set.
+      if (meta.soldBefore) {
+        this.hot.delete(id)
+        this.hot.add(id)
+        if (this.hot.size > HOT_LIMIT) this.hot.delete(this.hot.values().next().value)
+      }
+      meta.soldBefore = true
+    }
+  }
 
   isMetadataFresh(id) {
     const meta = this.meta.get(id)
@@ -115,11 +135,16 @@ export class PosCatalog {
     this.prefix(this.prefixes, meta.sku, -1)
     this.prefix(this.prefixes, meta.barcode, -1)
     this.prefix(this.barcodePrefixes, meta.rawBarcode, -1)
-    if (!keepPosition) this.byId.delete(id)
+    if (!keepPosition) {
+      this.byId.delete(id)
+      this.hot.delete(id)
+      this.refreshQueue.delete(id)
+    }
     this.meta.delete(id)
   }
 
   _recordInvalidatedSequence(id, seq) {
+    if ((this.invalidatedSequence.get(id) || 0) >= seq) return
     this.invalidatedSequence.delete(id)
     this.invalidatedSequence.set(id, seq)
     while (this.invalidatedSequence.size > INVALIDATED_SEQ_LIMIT) {
@@ -163,6 +188,7 @@ export class PosCatalog {
         previous.metadataInvalidated = false
         previous.stockInvalidated = false
         previous.sequence = ticket.sequence
+        previous.metadataSequence = ticket.sequence
         continue
       }
 
@@ -177,6 +203,7 @@ export class PosCatalog {
       }
 
       if (product.is_active === false) {
+        this._recordInvalidatedSequence(product.id, ticket.sequence)
         if (old || previous) {
           this.remove(product.id, false)
           changed = true
@@ -199,6 +226,7 @@ export class PosCatalog {
         previous.metadataInvalidated = false
         previous.stockInvalidated = false
         previous.sequence = ticket.sequence
+        previous.metadataSequence = ticket.sequence
         changed = true
         continue
       }
@@ -207,6 +235,7 @@ export class PosCatalog {
       changed = true
 
       const meta = {
+        soldBefore: previous?.soldBefore || false,
         sku: nextSku,
         rawSku,
         barcode: nextBarcode,
@@ -218,6 +247,7 @@ export class PosCatalog {
         stockInvalidated: false,
         invalidatedSequence: previous?.invalidatedSequence || 0,
         sequence: ticket.sequence,
+        metadataSequence: ticket.sequence,
       }
       this.byId.set(product.id, product)
       this.meta.set(product.id, meta)
@@ -236,15 +266,16 @@ export class PosCatalog {
     if (excess > 0) {
       for (const id of this.byId.keys()) {
         if (excess <= 0) break
-        if (this.pinned.has(id)) continue
+        if (this.pinned.has(id) || this.hot.has(id)) continue
         this.remove(id)
         excess--
         changed = true
+        searchChanged = true
       }
     }
 
-    if (changed) this.publish([...this.byId.values()])
     if (searchChanged) this.searchRevision++
+    if (changed) this.publish([...this.byId.values()])
     return { ok: true, rejectedIds }
   }
 
@@ -254,6 +285,9 @@ export class PosCatalog {
 
   invalidate() {
     this.generation++
+    clearTimeout(this.batchTimer)
+    this.batchTimer = null
+    this.refreshQueue.clear()
     this.queries.clear()
     this.syncCursor = null
     for (const request of this.pending.values()) request.cancel?.('cancelled')
@@ -287,7 +321,7 @@ export class PosCatalog {
   }
 
   markStale(ids, { metadata = false, stock = true } = {}) {
-    const stale = new Set((ids || []).filter(Boolean))
+    const stale = new Set(Array.from(ids || []).filter(Boolean))
     if (!stale.size) return
     const seq = ++this.sequence
 
@@ -377,14 +411,41 @@ export class PosCatalog {
   }
 
   revalidateInBackground(id) {
-    if (this.disposed || !id) return
+    if (this.disposed || !id || typeof productsService.posBulk !== 'function') return
     const meta = this.meta.get(id)
     if (!meta || (this.isMetadataFresh(id) && this.isStockFresh(id))) return
-    if (this.pending.has(`id:${id}`)) return
+    if (this.pending.has(`id:${id}`) || this.backgroundBatch?.has(id)) return
     const now = Date.now()
     if (meta.lastRevalidateAttempt && now - meta.lastRevalidateAttempt < 5000) return
-    meta.lastRevalidateAttempt = now
-    this.refreshProduct(id).catch(() => {})
+    this.refreshQueue.add(id)
+    this.scheduleBackgroundBatch()
+  }
+
+  scheduleBackgroundBatch() {
+    if (this.disposed || !this.refreshQueue.size || this.backgroundBatch || this.batchTimer || this.pending.size) return
+    this.batchTimer = setTimeout(async () => {
+      this.batchTimer = null
+      if (this.disposed || this.pending.size) return
+      const ids = new Set()
+      for (const id of this.refreshQueue) {
+        this.refreshQueue.delete(id)
+        const meta = this.meta.get(id)
+        if (!meta || this.fresh(id)) continue
+        meta.lastRevalidateAttempt = Date.now()
+        ids.add(id)
+        if (ids.size === BULK_LIMIT) break
+      }
+      if (!ids.size) return
+      this.backgroundBatch = ids
+      try {
+        await this.refreshProductsBulk([...ids])
+      } catch {
+        // Leave freshness unchanged on failure. Cashier validation can retry immediately.
+      } finally {
+        this.backgroundBatch = null
+        this.scheduleBackgroundBatch()
+      }
+    }, 16)
   }
 
   request(key, load, { kind = 'lookup', attempt = 0, targetIds = null } = {}) {
@@ -393,7 +454,9 @@ export class PosCatalog {
       if (kind === 'manual-search') existing.kind = 'manual-search'
       return existing
     }
-    const cached = this.queries.get(key)
+    // A checkout bulk lookup also verifies IDs omitted by the active-products endpoint.
+    const bulk = key.startsWith('bulk:')
+    const cached = !bulk && this.queries.get(key)
     if (cached && cached.expires > Date.now() && cached.ids.every(id => this.fresh(id))) {
       return Promise.resolve(cached.ids.map(id => this.byId.get(id)).filter(Boolean))
     }
@@ -433,7 +496,25 @@ export class PosCatalog {
       const rejectedSet = rejectedIds.length ? new Set(rejectedIds) : null
       const acceptedRows = rejectedSet ? rows.filter(row => row && !rejectedSet.has(row.id)) : rows
 
-      if (!rejectedSet) {
+      if (bulk) {
+        const returnedIds = new Set(rows.map(row => row.id))
+        let removed = false
+        for (const id of targetIds) {
+          if (returnedIds.has(id)) continue
+          const meta = this.meta.get(id)
+          // A newer active product row supersedes an omission. Stock-only
+          // events cannot confirm that the product is still active.
+          if (meta && meta.metadataSequence > ticket.sequence) continue
+          this._recordInvalidatedSequence(id, ticket.sequence)
+          if (!meta) continue
+          this.remove(id)
+          removed = true
+        }
+        if (removed) {
+          this.searchRevision++
+          this.publish([...this.byId.values()])
+        }
+      } else if (!rejectedSet) {
         this.queries.delete(key)
         this.queries.set(key, {
           ids: acceptedRows.filter(row => this.byId.has(row.id)).map(row => row.id),
@@ -451,6 +532,7 @@ export class PosCatalog {
     }).finally(() => {
       clearTimeout(timer)
       if (this.pending.get(key) === request) this.pending.delete(key)
+      this.scheduleBackgroundBatch()
     })
     request.cancel = cancel
     request.kind = kind
@@ -523,33 +605,20 @@ export class PosCatalog {
     }
 
     const chunks = []
-    for (let i = 0; i < uniqueIds.length; i += 200) {
-      chunks.push(uniqueIds.slice(i, i + 200))
+    for (let i = 0; i < uniqueIds.length; i += BULK_LIMIT) {
+      chunks.push(uniqueIds.slice(i, i + BULK_LIMIT))
     }
 
-    const returnedIds = new Set()
     for (const chunk of chunks) {
       const sortedKey = `bulk:${chunk.slice().sort().join(',')}`
-      const rows = await this.request(
+      await this.request(
         sortedKey,
-        signal => productsService.posBulk(chunk, signal).then(res => res.data?.data || []),
+        signal => productsService.posBulk(chunk, signal).then(res => {
+          if (!Array.isArray(res.data?.data)) throw new Error('Invalid bulk product response.')
+          return res.data.data
+        }),
         { kind: 'targeted-lookup', targetIds: chunk }
       )
-      for (const row of rows) {
-        if (row?.id) returnedIds.add(row.id)
-      }
-    }
-
-    let removedAny = false
-    for (const id of uniqueIds) {
-      if (!returnedIds.has(id) && this.byId.has(id)) {
-        this.remove(id)
-        removedAny = true
-      }
-    }
-    if (removedAny) {
-      this.searchRevision++
-      this.publish([...this.byId.values()])
     }
 
     return uniqueIds.map(id => this.byId.get(id)).filter(Boolean)

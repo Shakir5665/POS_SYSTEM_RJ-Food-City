@@ -1870,6 +1870,9 @@ export default function POSPage() {
     catalog.disposed = false
 
     const handleCatalogEvent = (payload, eventType) => {
+      if (eventType === 'sale:created') {
+        catalog.recordSale((payload?.items || payload?.sale_items || []).map(item => item.product_id))
+      }
       const stockChanges = payload?.stock_changes || payload?.stockChanges
       if (Array.isArray(stockChanges) && stockChanges.length) {
         catalog.applyStockChanges(stockChanges)
@@ -1915,9 +1918,7 @@ export default function POSPage() {
         catalogDisposeTimerRef.current = null
         if (!catalogMountActiveRef.current) {
           catalog.disposed = true
-          catalog.generation++
-          for (const request of catalog.pending.values()) request.cancel?.('cancelled')
-          catalog.pending.clear()
+          catalog.invalidate()
           inFlightBrowseRef.current = null
         }
       }, 0)
