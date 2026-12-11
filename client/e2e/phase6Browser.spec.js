@@ -665,6 +665,42 @@ test.describe('NexTill POS — Phase 6 Browser End-to-End Workflows', () => {
     await expect(page.getByText('Gross Sales', { exact: true })).toBeVisible()
   })
 
+  test('arrows navigate the bill decision and preserve cart field shortcuts', async ({ page }) => {
+    await setupMockRoutes(page, MOCK_CASHIER_USER)
+    await page.goto('/pos')
+    await page.getByTestId('product-card-prod-001').click()
+    const quantity = page.getByTestId('cart-qty-prod-001')
+    await page.getByRole('button', { name: 'Clear', exact: true }).click()
+    const keep = page.getByRole('button', { name: 'Keep bill' })
+    const clear = page.getByRole('button', { name: 'Clear bill' })
+    await expect(keep).toBeFocused()
+    for (const [key, choice] of [['ArrowRight', clear], ['ArrowLeft', keep], ['ArrowDown', clear], ['ArrowUp', keep]]) {
+      await page.keyboard.press(key)
+      await expect(choice).toBeFocused()
+    }
+    await page.keyboard.press('Enter')
+    await expect(keep).toHaveCount(0)
+    await quantity.press('ArrowRight')
+    await expect(page.getByTestId('cart-our-price-prod-001')).toBeFocused()
+    await page.keyboard.press('ArrowLeft')
+    await expect(quantity).toBeFocused()
+  })
+
+  test('credit sale focuses the deposit and confirms the entered amount with Enter', async ({ page }) => {
+    await setupMockRoutes(page, MOCK_CASHIER_USER)
+    await page.goto('/pos')
+    await page.getByTestId('product-card-prod-001').click()
+    await page.getByTestId('customer-search-inline-input').fill('Standard')
+    await page.getByTestId('customer-search-item-cust-001').click()
+    await page.getByTestId('pos-charge-button').click()
+    await page.getByRole('button', { name: 'Customer Credit Sale' }).click()
+    await expect(page.getByTestId('credit-deposit-input')).toBeFocused()
+    await page.keyboard.type('10')
+    const submitted = page.waitForRequest(req => req.method() === 'POST' && req.url().endsWith('/api/sales'))
+    await page.keyboard.press('Enter')
+    expect((await submitted).postDataJSON()).toMatchObject({ payment_method: 'CREDIT', amount_paid: 10 })
+  })
+
   test('cash confirmation requires an amount and preserves the bill after a lost reply', async ({ page }) => {
     await setupMockRoutes(page, MOCK_CASHIER_USER)
     await page.goto('/pos')

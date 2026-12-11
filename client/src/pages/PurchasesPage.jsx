@@ -1,3 +1,4 @@
+import { arrowStep, nextIndex } from '../utils/arrowNavigation'
 import { useSearchTerm } from '../hooks/useSearchTerm'
 import { useSearchRequest } from '../hooks/useSearchRequest'
 import { useProductSearch } from '../hooks/useProductSearch'
@@ -967,10 +968,17 @@ export default function PurchasesPage() {
                       onChange={(e) => { setProductSearch(e.target.value); setIsProductSearchOpen(true); setActiveProductSuggestion(0) }}
                       onKeyDown={(e) => {
                         const suggestions = productSuggestions
-                        if (e.key === 'ArrowDown' && suggestions.length) { e.preventDefault(); setActiveProductSuggestion((n) => (n + 1) % suggestions.length) }
-                        else if (e.key === 'ArrowUp' && suggestions.length) { e.preventDefault(); setActiveProductSuggestion((n) => (n - 1 + suggestions.length) % suggestions.length) }
-                        else if (e.key === 'Enter' && suggestions.length) { e.preventDefault(); handleProductSelect(suggestions[activeProductSuggestion]?.id || suggestions[0].id) }
-                        else if (e.key === 'Escape') setIsProductSearchOpen(false)
+                        const step = arrowStep(e)
+                        if (step && suggestions.length) {
+                          e.preventDefault()
+                          setIsProductSearchOpen(true)
+                          setActiveProductSuggestion(n => nextIndex(isProductSearchOpen ? n : -1, step, suggestions.length))
+                        } else if (e.key === 'Enter' && isProductSearchOpen && suggestions.length) { e.preventDefault(); handleProductSelect(suggestions[activeProductSuggestion]?.id || suggestions[0].id) }
+                        else if (e.key === 'Escape' && isProductSearchOpen) {
+                          e.preventDefault()
+                          e.stopPropagation()
+                          setIsProductSearchOpen(false)
+                        }
                       }}
                       placeholder="Search by SKU, product name, or barcode..."
                       className="w-full rounded-lg border border-gray-300 bg-white px-2.5 py-2 text-xs outline-none transition focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20"

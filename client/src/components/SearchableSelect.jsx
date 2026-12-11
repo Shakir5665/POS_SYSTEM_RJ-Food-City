@@ -1,8 +1,9 @@
+import { arrowStep, nextIndex } from '../utils/arrowNavigation'
 import { SEARCH_DELAY_MS } from '../hooks/useSearchTerm'
 import { useEffect, useState } from 'react'
 export function SearchableSelect({
   id, options, selected, onSelect, label, placeholder, matches, describeOption,
-  onSearch, limit, required = false, clearSelectionOnType = false,
+  onSearch, onInputChange, inputClassName, limit, required = false, clearSelectionOnType = false,
 }) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState(null)
@@ -54,19 +55,16 @@ export function SearchableSelect({
   }
 
   function handleKeyDown(e) {
+    const step = arrowStep(e)
     if (e.key === 'Escape' && open) {
       e.preventDefault()
       e.stopPropagation()
       close()
-    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    } else if (step) {
       e.preventDefault()
       setOpen(true)
       if (suggestions.length) {
-        const step = e.key === 'ArrowDown' ? 1 : -1
-        const nextIndex = activeIndex < 0
-          ? (step === 1 ? 0 : suggestions.length - 1)
-          : (activeIndex + step + suggestions.length) % suggestions.length
-        setActiveId(suggestions[nextIndex].id)
+        setActiveId(suggestions[nextIndex(activeIndex, step, suggestions.length)].id)
       }
     } else if (e.key === 'Enter' && open) {
       e.preventDefault()
@@ -93,6 +91,7 @@ export function SearchableSelect({
         onClick={() => setOpen(true)}
         onChange={(e) => {
           if (clearSelectionOnType && selected) onSelect(null)
+          onInputChange?.(e.target.value)
           setQuery(e.target.value)
           setResult(null)
           setActiveId(null)
@@ -100,7 +99,7 @@ export function SearchableSelect({
         }}
         onBlur={close}
         onKeyDown={handleKeyDown}
-        className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-primary-500"
+        className={inputClassName ?? "w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-primary-500"}
       />
       {selectedContact && <p id={`${id}-contact`} className="mt-1 break-words text-xs text-slate-600">{selectedContact}</p>}
       {open && (

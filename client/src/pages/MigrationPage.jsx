@@ -43,6 +43,7 @@ export default function MigrationPage() {
   const [schemaGuide, setSchemaGuide] = useState(null)
 
   // Clear Database State
+  const [pendingDecision, setPendingDecision] = useState(null)
   const [showClearDbModal, setShowClearDbModal] = useState(false)
   const [clearDbInput, setClearDbInput] = useState('')
   const [isClearingDb, setIsClearingDb] = useState(false)
@@ -332,8 +333,13 @@ export default function MigrationPage() {
   }, [jobPollInterval])
 
   // Batch & Issue Management Handlers
-  const handleDeleteBatch = async (batchId) => {
-    if (!window.confirm('Delete this import history entry and its activity log?')) return
+  const handleDeleteBatch = (batchId) => setPendingDecision({
+    message: 'Delete this import history entry and its activity log?',
+    label: 'Delete entry',
+    confirm: () => executeDeleteBatch(batchId),
+  })
+
+  const executeDeleteBatch = async (batchId) => {
     try {
       await migrationService.deleteBatch(batchId)
       toast.success('Migration batch deleted successfully')
@@ -343,8 +349,13 @@ export default function MigrationPage() {
     }
   }
 
-  const handleClearAllBatches = async () => {
-    if (!window.confirm('Are you sure you want to clear ALL migration batches and audit logs? This action cannot be undone.')) return
+  const handleClearAllBatches = () => setPendingDecision({
+    message: 'Are you sure you want to clear ALL migration batches and audit logs? This action cannot be undone.',
+    label: 'Clear batches',
+    confirm: () => executeClearAllBatches(),
+  })
+
+  const executeClearAllBatches = async () => {
     try {
       await migrationService.clearAllBatches()
       toast.success('All migration batches and logs cleared')
@@ -364,8 +375,13 @@ export default function MigrationPage() {
     }
   }
 
-  const handleClearAllIssues = async () => {
-    if (!window.confirm('Clear the full list of import problems?')) return
+  const handleClearAllIssues = () => setPendingDecision({
+    message: 'Clear the full list of import problems?',
+    label: 'Clear problems',
+    confirm: () => executeClearAllIssues(),
+  })
+
+  const executeClearAllIssues = async () => {
     try {
       await migrationService.clearAllIssues()
       toast.success('All migration issues cleared')
@@ -405,6 +421,16 @@ export default function MigrationPage() {
 
   return (
     <DashboardLayout>
+      <Modal isOpen={Boolean(pendingDecision)} title="Confirm migration change" onClose={() => setPendingDecision(null)} size="sm">
+        <p className="text-sm text-slate-700">{pendingDecision?.message}</p>
+        <div className="mt-4 flex justify-end gap-2">
+          <Button variant="secondary" onClick={() => setPendingDecision(null)}>Cancel</Button>
+          <Button variant="danger" onClick={() => {
+            setPendingDecision(null)
+            pendingDecision.confirm()
+          }}>{pendingDecision?.label}</Button>
+        </div>
+      </Modal>
       <div className="space-y-6">
         {/* Main Page Header */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">

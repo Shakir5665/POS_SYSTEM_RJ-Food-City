@@ -212,7 +212,7 @@ describe('POSPage & CartItem interactions', () => {
     vi.useRealTimers()
   })
 
-  it('allows left and right arrow keys in the search bar when text is present and renders dark selected suggestion', async () => {
+  it('moves the highlighted product suggestion with all four arrows', async () => {
     renderPOSPage()
     const searchInput = await screen.findByPlaceholderText(/Search by SKU, name, or scan barcode/i)
     await screen.findByTestId('product-card-prod-1')
@@ -230,22 +230,12 @@ describe('POSPage & CartItem interactions', () => {
     expect(firstSuggestion.className).toContain('text-white')
     expect(secondSuggestion.className).not.toContain('from-slate-950')
 
-    // ArrowRight / ArrowLeft should NOT be prevented when search bar has text,
-    // and should NOT change dropdownSelectedIndex away from the first item
-    const rightEvent = new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true })
-    searchInput.dispatchEvent(rightEvent)
-    expect(rightEvent.defaultPrevented).toBe(false)
-    expect(firstSuggestion.className).toContain('from-slate-950')
-
-    const leftEvent = new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true, cancelable: true })
-    searchInput.dispatchEvent(leftEvent)
-    expect(leftEvent.defaultPrevented).toBe(false)
-    expect(firstSuggestion.className).toContain('from-slate-950')
-
-    // ArrowDown still moves selection to the second suggestion with dark styling
-    fireEvent.keyDown(searchInput, { key: 'ArrowDown' })
-    expect(secondSuggestion.className).toContain('from-slate-950')
-    expect(firstSuggestion.className).not.toContain('from-slate-950')
+    for (const key of ['ArrowRight', 'ArrowDown']) {
+      fireEvent.keyDown(searchInput, { key })
+      expect(secondSuggestion.className).toContain('from-slate-950')
+      fireEvent.keyDown(searchInput, { key: key === 'ArrowRight' ? 'ArrowLeft' : 'ArrowUp' })
+      expect(firstSuggestion.className).toContain('from-slate-950')
+    }
   })
 
   it('adds rapid consecutive cached scans in order without dropping repeated scans', async () => {

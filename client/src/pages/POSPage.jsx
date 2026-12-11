@@ -1,3 +1,4 @@
+import { arrowStep, nextIndex } from '../utils/arrowNavigation'
 import { SEARCH_DELAY_MS } from '../hooks/useSearchTerm'
 import { useProductSearch } from '../hooks/useProductSearch'
 import { PosCatalog } from '../utils/posCatalog'
@@ -129,7 +130,8 @@ function PaymentAmountField({ id, label, value, onChange, onEnter, placeholder, 
           }
           if (e.key === 'Enter' && onEnter) {
             e.preventDefault()
-            onEnter()
+            e.stopPropagation()
+            if (!e.repeat && !e.nativeEvent.isComposing) onEnter()
           }
         }}
         placeholder={placeholder}
@@ -354,6 +356,8 @@ function PaymentModal({ isOpen, onClose, total, customer, onConfirm, onOpenQuick
 
                 <PaymentAmountField
                   id="credit-deposit-input"
+                  autoFocus
+                  onEnter={handleConfirm}
                   compact
                   label={`Amount paid today (${currencySymbol})`}
                   value={deposit}
@@ -3151,35 +3155,25 @@ export default function POSPage() {
               const hasDropdown = showProductDropdown && searchDropdownResults.length > 0
               const cols = productColumnCount || 2
 
-              if (e.key === 'ArrowDown') {
+              const step = arrowStep(e)
+              if (hasDropdown && step) {
                 e.preventDefault()
-                if (hasDropdown) {
-                  const nextIdx = (dropdownSelectedIndex + 1) % searchDropdownResults.length
-                  setDropdownSelectedIndex(nextIdx)
-                  const target = searchDropdownResults[nextIdx]
-                  if (target) {
-                    const gridIdx = products.findIndex((p) => p.id === target.id)
-                    if (gridIdx >= 0) setSelectedProductIndex(gridIdx)
-                  }
-                } else if (products.length > 0) {
-                  setActiveZone('PRODUCTS')
-                  setSelectedProductIndex((i) => Math.min(products.length - 1, i + cols))
-                }
+                const index = nextIndex(dropdownSelectedIndex, step, searchDropdownResults.length)
+                setDropdownSelectedIndex(index)
+                const gridIndex = products.findIndex(p => p.id === searchDropdownResults[index].id)
+                if (gridIndex >= 0) setSelectedProductIndex(gridIndex)
                 return
               }
 
-              if (e.key === 'ArrowUp') {
+              if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
                 e.preventDefault()
-                if (hasDropdown) {
-                  const prevIdx = (dropdownSelectedIndex - 1 + searchDropdownResults.length) % searchDropdownResults.length
-                  setDropdownSelectedIndex(prevIdx)
-                  const target = searchDropdownResults[prevIdx]
-                  if (target) {
-                    const gridIdx = products.findIndex((p) => p.id === target.id)
-                    if (gridIdx >= 0) setSelectedProductIndex(gridIdx)
+                if (products.length && !hasDropdown) {
+                  if (e.key === 'ArrowDown') {
+                    setActiveZone('PRODUCTS')
+                    setSelectedProductIndex(i => Math.min(products.length - 1, i + cols))
+                  } else {
+                    setSelectedProductIndex(i => Math.max(0, i - cols))
                   }
-                } else if (products.length > 0) {
-                  setSelectedProductIndex((i) => Math.max(0, i - cols))
                 }
                 return
               }

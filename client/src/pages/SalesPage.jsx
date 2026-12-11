@@ -1,3 +1,4 @@
+import { navigatePopup } from '../utils/arrowNavigation'
 import { useSearchTerm } from '../hooks/useSearchTerm'
 import { useSearchRequest } from '../hooks/useSearchRequest'
 import { staffMessage } from '../utils/staffMessage'
@@ -799,6 +800,7 @@ export default function SalesPage() {
       {/* Floating 3-Dots Action Dropdown Portal (Overlaps table and card boundaries) */}
       {activeActionMenuId && activeMenuSale && menuPosition && createPortal(
         <div
+          onKeyDown={navigatePopup}
           data-testid="sales-action-menu-portal"
           style={{
             position: 'fixed',
@@ -812,6 +814,7 @@ export default function SalesPage() {
         >
           <div className="py-1">
             <button
+              autoFocus
               type="button"
               onClick={() => {
                 const target = activeMenuSale

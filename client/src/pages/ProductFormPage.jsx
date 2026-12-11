@@ -1,3 +1,5 @@
+import { SearchableSelect } from '../components/SearchableSelect'
+import { navigatePopup } from '../utils/arrowNavigation'
 import { fieldErrors, staffMessage } from '../utils/staffMessage'
 import { useState, useEffect } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
@@ -248,6 +250,15 @@ export default function ProductFormPage() {
         return updated
       })
     }
+  }
+
+  function setBaseUnit(value) {
+    setForm(prev => ({
+      ...prev,
+      base_unit: value,
+      pricing_unit: prev.pricing_unit === prev.base_unit ? value : prev.pricing_unit,
+    }))
+    if (errors.base_unit) setErrors(prev => ({ ...prev, base_unit: undefined }))
   }
 
   function handleUnitCategoryChange(newCategory) {
@@ -513,26 +524,14 @@ export default function ProductFormPage() {
               </div>
 
               <div>
-                <label className="text-xs font-semibold text-slate-700 block mb-1.5">Base Inventory Unit *</label>
-                <div className="relative">
-                  <input
-                    type="text"
-                    list="base-unit-options"
-                    value={form.base_unit}
-                    onChange={(e) => {
-                      const newBase = e.target.value
-                      setForm((prev) => ({
-                        ...prev,
-                        base_unit: newBase,
-                        pricing_unit: prev.pricing_unit === prev.base_unit ? newBase : prev.pricing_unit,
-                      }))
-                      if (errors.base_unit)
-                        setErrors((prev) => {
-                          const err = { ...prev }
-                          delete err.base_unit
-                          return err
-                        })
-                    }}
+                <label htmlFor="base-unit" className="text-xs font-semibold text-slate-700 block mb-1.5">Base Inventory Unit *</label>
+                <SearchableSelect
+                    id="base-unit"
+                    label="Base Inventory Unit"
+                    selected={{ name: form.base_unit }}
+                    options={getUnitsForCategory(form.unit_category).map(unit => ({ id: unit.value, name: unit.label }))}
+                    onSelect={unit => setBaseUnit(unit.id)}
+                    onInputChange={setBaseUnit}
                     placeholder={
                       form.unit_category === 'WEIGHT'
                         ? 'e.g. g, kg'
@@ -542,37 +541,17 @@ export default function ProductFormPage() {
                         ? 'e.g. m, cm, yd'
                         : 'e.g. pcs, pack, box'
                     }
-                    className={`block w-full rounded-xl border px-3.5 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-600 transition-all bg-white/90 ${
+                    inputClassName={`block w-full rounded-xl border px-3.5 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-600 transition-all bg-white/90 ${
                       errors.base_unit ? 'border-rose-400 bg-rose-50/50' : 'border-slate-200/90'
                     }`}
-                  />
-                  <datalist id="base-unit-options">
-                    {getUnitsForCategory(form.unit_category).map((u) => (
-                      <option key={u.value} value={u.value}>
-                        {u.label}
-                      </option>
-                    ))}
-                  </datalist>
-                </div>
+                />
                 {/* Quick-select pills */}
-                <div className="flex flex-wrap gap-1 mt-2">
+                <div onKeyDown={navigatePopup} className="flex flex-wrap gap-1 mt-2">
                   {getUnitsForCategory(form.unit_category).map((u) => (
                     <button
                       key={u.value}
                       type="button"
-                      onClick={() => {
-                        setForm((prev) => ({
-                          ...prev,
-                          base_unit: u.value,
-                          pricing_unit: prev.pricing_unit === prev.base_unit ? u.value : prev.pricing_unit,
-                        }))
-                        if (errors.base_unit)
-                          setErrors((prev) => {
-                            const err = { ...prev }
-                            delete err.base_unit
-                            return err
-                          })
-                      }}
+                      onClick={() => setBaseUnit(u.value)}
                       className={`px-2 py-0.5 text-xs rounded-lg border transition-all ${
                         form.base_unit === u.value
                           ? 'bg-blue-50 border-primary-500 text-primary-700 font-bold shadow-2xs'
@@ -588,13 +567,14 @@ export default function ProductFormPage() {
               </div>
 
               <div>
-                <label className="text-xs font-semibold text-slate-700 block mb-1.5">Pricing Unit *</label>
-                <div className="relative">
-                  <input
-                    type="text"
-                    list="pricing-unit-options"
-                    value={form.pricing_unit}
-                    onChange={(e) => setField('pricing_unit', e.target.value)}
+                <label htmlFor="pricing-unit" className="text-xs font-semibold text-slate-700 block mb-1.5">Pricing Unit *</label>
+                <SearchableSelect
+                    id="pricing-unit"
+                    label="Pricing Unit"
+                    selected={{ name: form.pricing_unit }}
+                    options={getUnitsForCategory(form.unit_category).map(unit => ({ id: unit.value, name: unit.label }))}
+                    onSelect={unit => setField('pricing_unit', unit.id)}
+                    onInputChange={(value) => setField('pricing_unit', value)}
                     placeholder={
                       form.unit_category === 'WEIGHT'
                         ? 'e.g. kg, g'
@@ -604,20 +584,12 @@ export default function ProductFormPage() {
                         ? 'e.g. m, cm, yd'
                         : 'e.g. pcs, pack, box'
                     }
-                    className={`block w-full rounded-xl border px-3.5 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-600 transition-all bg-white/90 ${
+                    inputClassName={`block w-full rounded-xl border px-3.5 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-600 transition-all bg-white/90 ${
                       errors.pricing_unit ? 'border-rose-400 bg-rose-50/50' : 'border-slate-200/90'
                     }`}
-                  />
-                  <datalist id="pricing-unit-options">
-                    {getUnitsForCategory(form.unit_category).map((u) => (
-                      <option key={u.value} value={u.value}>
-                        {u.label}
-                      </option>
-                    ))}
-                  </datalist>
-                </div>
+                />
                 {/* Quick-select pills */}
-                <div className="flex flex-wrap gap-1 mt-2">
+                <div onKeyDown={navigatePopup} className="flex flex-wrap gap-1 mt-2">
                   {getUnitsForCategory(form.unit_category).map((u) => (
                     <button
                       key={u.value}

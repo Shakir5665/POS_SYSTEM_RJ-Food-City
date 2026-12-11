@@ -1,4 +1,5 @@
-import { useEffect, useRef, useId } from 'react'
+import { navigatePopup, popupControls } from '../utils/arrowNavigation'
+import { useEffect, useLayoutEffect, useRef, useId } from 'react'
 
 export function Modal({ isOpen, onClose, title, children, size = 'md' }) {
   const titleId = useId()
@@ -10,38 +11,21 @@ export function Modal({ isOpen, onClose, title, children, size = 'md' }) {
     onCloseRef.current = onClose
   }, [onClose])
 
-  const wasOpenRef = useRef(false)
-
-  // Manage focus ONLY on opening and closing transitions
-  useEffect(() => {
-    if (!isOpen) {
-      if (wasOpenRef.current) {
-        wasOpenRef.current = false
-        if (previousActiveElementRef.current && typeof previousActiveElementRef.current.focus === 'function') {
-          previousActiveElementRef.current.focus()
-        }
-      }
-      return
+  useLayoutEffect(() => {
+    if (!isOpen) return
+    const modal = modalRef.current
+    const previous = document.activeElement
+    if (!modal.contains(previous)) {
+      previousActiveElementRef.current = previous
+      const controls = popupControls(modal)
+      const first = controls.find(el => !el.hasAttribute('data-dialog-dismiss')) ?? controls[0] ?? modal
+      first.focus()
     }
-
-    if (!wasOpenRef.current) {
-      wasOpenRef.current = true
-      previousActiveElementRef.current = document.activeElement
-
-      const timer = setTimeout(() => {
-        const modal = modalRef.current
-        if (!modal) return
-        if (!modal.contains(document.activeElement)) {
-          const autoFocusEl =
-            modal.querySelector('[autofocus]') ||
-            modal.querySelector(
-              'input, select, textarea, button:not([title="Close"]):not([aria-label="Close"])'
-            )
-          autoFocusEl?.focus()
-        }
-      }, 50)
-
-      return () => clearTimeout(timer)
+    return () => {
+      if (modal.contains(document.activeElement) || document.activeElement === document.body) {
+        previousActiveElementRef.current?.focus()
+      }
+      previousActiveElementRef.current = null
     }
   }, [isOpen])
 
@@ -50,6 +34,8 @@ export function Modal({ isOpen, onClose, title, children, size = 'md' }) {
     if (!isOpen) return
 
     function handleKeyDown(e) {
+      const modal = modalRef.current
+      if (!modal || e.defaultPrevented || !modal.contains(e.target)) return
       if (e.key === 'Escape') {
         e.preventDefault()
         onCloseRef.current?.()
@@ -57,13 +43,7 @@ export function Modal({ isOpen, onClose, title, children, size = 'md' }) {
       }
 
       if (e.key === 'Tab') {
-        const modal = modalRef.current
-        if (!modal) return
-        const focusable = Array.from(modal.querySelectorAll(
-          'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
-        )).filter(
-          (element) => !element.matches(':disabled') && !element.closest('[hidden]')
-        )
+        const focusable = popupControls(modal)
         if (focusable.length === 0) return
 
         const first = focusable[0]
@@ -105,6 +85,8 @@ export function Modal({ isOpen, onClose, title, children, size = 'md' }) {
         {/* Floating Glass Dialog */}
         <div
           ref={modalRef}
+          tabIndex={-1}
+          onKeyDown={navigatePopup}
           role="dialog" aria-modal="true" aria-labelledby={titleId}
           className={`dialog-panel relative min-w-0 bg-white/95 backdrop-blur-xl rounded-2xl border border-white/90 shadow-glass-xl w-full ${sizes[size]} ${isFullSize ? 'flex max-h-[92vh] flex-col' : ''} z-10 transition-all duration-200 overflow-hidden`}
         >
@@ -113,6 +95,7 @@ export function Modal({ isOpen, onClose, title, children, size = 'md' }) {
             <button
               onClick={onClose}
               className="p-1.5 rounded-xl hover:bg-slate-100 text-slate-400 hover:text-slate-600 transition"
+              data-dialog-dismiss
               aria-label="Close"
               disabled={!onClose}
             >
