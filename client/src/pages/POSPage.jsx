@@ -71,14 +71,82 @@ function checkoutBasketSignature(payload) {
 }
 
 // ─── Payment Modal (Cash, Credit & Partial Payments) ──────────────────────────
+const paymentAmountCard = 'rounded-2xl border border-white/90 bg-gradient-to-br from-white/90 via-primary-50/85 to-indigo-100/70 p-4 shadow-[0_14px_32px_-22px_rgba(37,99,235,0.5),inset_0_1px_0_rgba(255,255,255,0.95)] ring-1 ring-primary-100/70 backdrop-blur-md'
+const paymentAmountLabel = 'text-3xs font-bold uppercase tracking-[0.16em] text-primary-700'
+
+function groupCashAmount(raw) {
+  const [whole, fraction] = raw.split('.')
+  const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',')
+  return fraction === undefined ? grouped : `${grouped}.${fraction}`
+}
+
+function PaymentAmountField({ id, label, value, onChange, onEnter, placeholder, error, inputRef, autoFocus, compact = false }) {
+  const localRef = useRef(null)
+  const fieldRef = inputRef || localRef
+  const caretRef = useRef(null)
+
+  useLayoutEffect(() => {
+    if (caretRef.current === null) return
+    fieldRef.current?.setSelectionRange(caretRef.current, caretRef.current)
+    caretRef.current = null
+  })
+
+  function editCashAmount(event) {
+    const { value, selectionStart } = event.target
+    const raw = value.replaceAll(',', '')
+    if (!/^-?\d*(?:\.\d*)?$/.test(raw)) return
+    const formatted = groupCashAmount(raw)
+    let remaining = value.slice(0, selectionStart).replaceAll(',', '').length
+    let caret = 0
+    while (remaining && caret < formatted.length) {
+      if (formatted[caret++] !== ',') remaining--
+    }
+    caretRef.current = caret
+    onChange(raw)
+  }
+
+  return (
+    <div className={`${paymentAmountCard} ${compact ? '!px-2.5 !py-1.5' : '!px-3 !py-2'}`}>
+      <label htmlFor={id} className={`mb-1 block ${paymentAmountLabel}`}>
+        {label}
+      </label>
+      <Input
+        ref={fieldRef}
+        id={id}
+        data-testid={id}
+        className={`!py-1 font-extrabold tracking-tight ${compact ? '!text-lg' : '!text-xl'} ${error ? '' : '!text-primary-950'}`}
+        type="text"
+        inputMode="decimal"
+        autoFocus={autoFocus}
+        value={groupCashAmount(value)}
+        onChange={editCashAmount}
+        onKeyDown={(e) => {
+          const field = e.currentTarget
+          const pos = field.selectionStart
+          if (pos === field.selectionEnd && !e.ctrlKey && !e.metaKey && !e.altKey) {
+            if (e.key === 'Delete' && field.value[pos] === ',') field.setSelectionRange(pos + 1, pos + 1)
+            if (e.key === 'Backspace' && field.value[pos - 1] === ',') field.setSelectionRange(pos - 1, pos - 1)
+          }
+          if (e.key === 'Enter' && onEnter) {
+            e.preventDefault()
+            onEnter()
+          }
+        }}
+        placeholder={placeholder}
+        error={error}
+      />
+    </div>
+  )
+}
+
 function PaymentModal({ isOpen, onClose, total, customer, onConfirm, onOpenQuickCustomer, isLoading, paymentError, isRetrying }) {
   const { currency_symbol: currencySymbol = 'LKR' } = useSettings()
   const [paymentMethod, setPaymentMethod] = useState('CASH')
-  const [amountPaid, setAmountPaid] = useState('')
-  const [deposit, setDeposit] = useState('0')
+  const [cashDraft, setCashDraft] = useState('')
+  const amountPaid = Number.isFinite(Number(cashDraft)) ? cashDraft : ''
+  const [deposit, setDeposit] = useState('')
   const [errors, setErrors] = useState({})
   const amountPaidInputRef = useRef(null)
-
   useEffect(() => {
     if (isOpen) {
       const timer = setTimeout(() => {
@@ -153,9 +221,9 @@ function PaymentModal({ isOpen, onClose, total, customer, onConfirm, onOpenQuick
     <Modal isOpen={isOpen} onClose={isLoading ? undefined : onClose} title="Complete Payment" size="md">
       <div className="space-y-4">
         {/* Total Due & Customer Badge */}
-        <div className="relative flex max-sm:flex-wrap items-center justify-between gap-3 overflow-hidden rounded-2xl border border-white/90 bg-gradient-to-br from-white/90 via-primary-50/85 to-indigo-100/70 p-4 shadow-[0_14px_32px_-22px_rgba(37,99,235,0.5),inset_0_1px_0_rgba(255,255,255,0.95)] ring-1 ring-primary-100/70 backdrop-blur-md">
+        <div className={`relative flex max-sm:flex-wrap items-center justify-between gap-3 overflow-hidden ${paymentAmountCard}`}>
           <div>
-            <p className="text-3xs font-bold uppercase tracking-[0.16em] text-primary-700">Amount Due</p>
+            <p className={paymentAmountLabel}>Amount Due</p>
             <p className="mt-1 text-3xl font-extrabold tracking-tight text-primary-950">{formatCurrency(total)}</p>
           </div>
           <div className="text-right">
@@ -208,30 +276,22 @@ function PaymentModal({ isOpen, onClose, total, customer, onConfirm, onOpenQuick
         {/* CASH / PARTIAL PAYMENT TAB */}
         {paymentMethod === 'CASH' && (
           <div className="space-y-3">
-            <Input
-              ref={amountPaidInputRef}
+            <PaymentAmountField
               id="amount-paid-input"
-              data-testid="amount-paid-input"
-              label={`Cash Received (${currencySymbol})`}
-              type="number"
-              step="any"
+              inputRef={amountPaidInputRef}
               autoFocus
-              value={amountPaid}
-              onChange={(e) => { setAmountPaid(e.target.value); setErrors({}) }}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault()
-                  handleConfirm()
-                }
-              }}
-              placeholder={Number(total || 0).toFixed(2)}
+              label={`Cash Received (${currencySymbol})`}
+              value={cashDraft}
+              onChange={(raw) => { setCashDraft(raw); setErrors({}) }}
+              onEnter={handleConfirm}
+              placeholder={groupCashAmount(String(Number(total || 0)))}
               error={errors.amountPaid}
             />
 
             <div className="flex gap-2">
               <button
                 type="button"
-                onClick={() => { setAmountPaid(String(total)); setErrors({}) }}
+                onClick={() => { setCashDraft(String(Number(total))); setErrors({}) }}
               className="rounded-xl border border-white/90 bg-gradient-to-r from-primary-50/90 to-indigo-50/90 px-3 py-1.5 text-xs font-bold text-primary-700 shadow-[0_5px_14px_-10px_rgba(37,99,235,0.65),inset_0_1px_0_rgba(255,255,255,0.95)] transition hover:border-primary-200 hover:from-primary-100 hover:to-indigo-100"
               >
                 Exact Amount ({formatCurrency(total)})
@@ -292,13 +352,12 @@ function PaymentModal({ isOpen, onClose, total, customer, onConfirm, onOpenQuick
                   <p className="text-xs text-slate-500">{customer.phone || customer.email || 'No phone recorded'}</p>
                 </div>
 
-                <Input
+                <PaymentAmountField
+                  id="credit-deposit-input"
+                  compact
                   label={`Amount paid today (${currencySymbol})`}
-                  type="number"
-                  step="any"
                   value={deposit}
-                  onChange={(e) => { setDeposit(e.target.value); setErrors({}) }}
-                  placeholder="0.00"
+                  onChange={(raw) => { setDeposit(raw); setErrors({}) }}
                   error={errors.deposit}
                 />
 
@@ -307,9 +366,6 @@ function PaymentModal({ isOpen, onClose, total, customer, onConfirm, onOpenQuick
                     <span>Customer still owes:</span>
                     <span>{formatCurrency(creditBalanceDue)}</span>
                   </div>
-                  <p className="text-3xs text-danger-600 mt-1 font-medium">
-                    This amount will be added to {customer.name}&apos;s account.
-                  </p>
                 </div>
               </div>
             )}
