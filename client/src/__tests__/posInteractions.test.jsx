@@ -267,6 +267,8 @@ describe('POSPage & CartItem interactions', () => {
     })
     const cartRows = [...document.querySelectorAll('[data-cart-item]')]
     expect(cartRows.map((row) => row.id)).toEqual(['cart-item-prod-1', 'cart-item-prod-2'])
+    expect(cartRows[0]).toHaveClass('bg-gradient-to-br')
+    expect(cartRows[1]).not.toHaveClass('bg-gradient-to-br')
   })
 
   it('keeps a barcode scan out of a focused cart quantity input', async () => {

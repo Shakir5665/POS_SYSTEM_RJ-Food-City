@@ -849,6 +849,7 @@ export const CartItem = memo(function CartItem({
   onFocusItem,
   onExitCart,
   isSelected,
+  isLastAdded,
   focusSignal = 0,
 }) {
   const qtyInputRef = useRef(null)
@@ -1172,7 +1173,7 @@ export const CartItem = memo(function CartItem({
     }
   }
 
-  const isHighlighted = Boolean(isEditingQuantity || isEditingOurPrice || isFocusedWithin || isSelected)
+  const isHighlighted = Boolean(isLastAdded || isEditingQuantity || isEditingOurPrice || isFocusedWithin || isSelected)
 
   return (
     <div
@@ -3588,6 +3589,7 @@ export default function POSPage() {
                   index={idx}
                   maxStock={getAvailableStockForItem(item, cartStockIndex, productIdIndexRef.current.get(item.product_id))}
                   isSelected={activeZone === 'CART' && selectedCartIndex === idx}
+                  isLastAdded={item.product_id === lastAddedId}
                   focusSignal={quantityFocusRequest.productId === item.product_id ? quantityFocusRequest.revision : 0}
                   onUpdate={handleCartQuantityUpdate}
                   onIncrement={handleCartIncrement}
