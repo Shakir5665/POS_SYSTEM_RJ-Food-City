@@ -21,6 +21,8 @@ export function usePOSKeyboard({
   onUpdateCartQuantity,
   onRemoveCartItem,
   onToggleCartUnit,
+  onSetCartWholesale,
+  onToggleCartDiscount,
   onOpenPayment,
   onOpenClearConfirm,
   onOpenCustomerModal,
@@ -82,6 +84,17 @@ export function usePOSKeyboard({
         if (cartItems.length > 0) {
           onOpenPayment?.()
         }
+        return
+      }
+
+      if ((e.key === 'F3' || e.key === 'F4') && activeZone === 'CART') {
+        if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return
+        const item = cartItems[safeCartIndex]
+        if (!item) return
+        e.preventDefault()
+        if (e.repeat) return
+        if (e.key === 'F3') onSetCartWholesale?.(item.product_id, !item.is_wholesale)
+        else onToggleCartDiscount?.(item)
         return
       }
 
@@ -259,6 +272,8 @@ export function usePOSKeyboard({
     onUpdateCartQuantity,
     onRemoveCartItem,
     onToggleCartUnit,
+    onSetCartWholesale,
+    onToggleCartDiscount,
     onOpenPayment,
     onOpenClearConfirm,
     onOpenCustomerModal,

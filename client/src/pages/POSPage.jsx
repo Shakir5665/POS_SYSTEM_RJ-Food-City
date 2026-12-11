@@ -3,7 +3,7 @@ import { useProductSearch } from '../hooks/useProductSearch'
 import { PosCatalog } from '../utils/posCatalog'
 import { compareProductMatches, scoreProductMatch } from '../utils/productSearch'
 import { staffMessage } from '../utils/staffMessage'
-import { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, memo } from 'react'
+import { useState, useEffect, useEffectEvent, useLayoutEffect, useRef, useCallback, useMemo, memo } from 'react'
 import { useNavigate } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import { useCart } from '../hooks/useCart'
@@ -773,6 +773,12 @@ function scrollCartItemToTop(input) {
   container.scrollTo({ top: Math.max(0, rowTop - 8), behavior: 'smooth' })
 }
 
+function predefinedDiscountPerUnit(item) {
+  const usualPrice = Number(item.usual_price ?? item.price)
+  const catalogOurPrice = Number(item.catalog_our_price ?? item.our_price ?? item.price)
+  return Math.max(0, usualPrice - catalogOurPrice)
+}
+
 export const CartItem = memo(function CartItem({
   item,
   index = 0,
@@ -824,24 +830,9 @@ export const CartItem = memo(function CartItem({
 
   useEffect(() => () => window.clearTimeout(quantityCommitTimerRef.current), [])
 
-  useEffect(() => {
-    const input = qtyInputRef.current
-    if (!input) return undefined
-    const handleScannerFrame = (event) => {
-      if (!event.detail?.accepted) return
-      window.clearTimeout(quantityCommitTimerRef.current)
-      quantityCommitTimerRef.current = null
-      setQuantityDraft(String(item.quantity ?? ''))
-    }
-    input.addEventListener('pos:scanner-frame', handleScannerFrame)
-    return () => input.removeEventListener('pos:scanner-frame', handleScannerFrame)
-  }, [item.quantity])
-
-  const usualPrice = Number(item.usual_price != null ? item.usual_price : item.price)
-  const catalogOurPrice = Number(item.catalog_our_price != null ? item.catalog_our_price : (item.our_price != null ? item.our_price : item.price))
-  const hasPredefinedDiscount = usualPrice > catalogOurPrice
+  const predefinedDiff = predefinedDiscountPerUnit(item)
+  const hasPredefinedDiscount = predefinedDiff > 0
   const isPredefinedApplied = item.apply_predefined_discount !== false
-  const predefinedDiff = Math.max(0, usualPrice - catalogOurPrice)
 
   let pricingQty = currentVal
   if (item.unit_category === 'WEIGHT' || item.unit_category === 'VOLUME' || item.unit_category === 'LENGTH') {
@@ -983,13 +974,37 @@ export const CartItem = memo(function CartItem({
     }, 80)
   }
 
-  function commitQuantityInput() {
+  function commitQuantityInput(value = quantityDraft) {
     if (quantityCommitTimerRef.current !== null) {
       window.clearTimeout(quantityCommitTimerRef.current)
       quantityCommitTimerRef.current = null
-      handleQuantityChange(quantityDraft)
+      handleQuantityChange(value)
     }
   }
+
+  const handleScannerFrame = useEffectEvent((event) => {
+    if (event.type === 'pos:commit-quantity' || event.detail?.preserveDraft) {
+      // The scanner held its own input. Finish any preceding cashier edit
+      // before adding so its timer cannot overwrite the new quantity.
+      commitQuantityInput(event.currentTarget.value)
+      return
+    }
+    if (!event.detail?.accepted) return
+    window.clearTimeout(quantityCommitTimerRef.current)
+    quantityCommitTimerRef.current = null
+    setQuantityDraft(String(item.quantity ?? ''))
+  })
+
+  useEffect(() => {
+    const input = qtyInputRef.current
+    if (!input) return undefined
+    input.addEventListener('pos:scanner-frame', handleScannerFrame)
+    input.addEventListener('pos:commit-quantity', handleScannerFrame)
+    return () => {
+      input.removeEventListener('pos:scanner-frame', handleScannerFrame)
+      input.removeEventListener('pos:commit-quantity', handleScannerFrame)
+    }
+  }, [])
 
   function handleQuantityBlur() {
     setIsEditingQuantity(false)
@@ -1179,6 +1194,7 @@ export const CartItem = memo(function CartItem({
                       <input
                         type="checkbox"
                         data-testid={`predefined-discount-toggle-${item.product_id}`}
+                        aria-keyshortcuts="F4"
                         checked={!item.is_wholesale && isPredefinedApplied}
                         disabled={Boolean(item.is_wholesale)}
                         onChange={(e) => onToggleDiscount?.(item.product_id, e.target.checked)}
@@ -1204,7 +1220,7 @@ export const CartItem = memo(function CartItem({
                         </svg>
                       )}
                     </span>
-                    <span>Discount</span>
+                    <span>Discount (F4)</span>
                   </label>
                   {!item.is_wholesale && (
                     <span className={`font-extrabold ml-0.5 ${isHighlighted ? 'text-[11px] text-[#BBF7D0]' : 'text-[10px] text-[#15803D]'}`}>
@@ -1226,6 +1242,7 @@ export const CartItem = memo(function CartItem({
                   <input
                     type="checkbox"
                     data-testid={`wholesale-toggle-${item.product_id}`}
+                    aria-keyshortcuts="F3"
                     checked={Boolean(item.is_wholesale)}
                     onChange={(e) => onToggleWholesale?.(item.product_id, e.target.checked)}
                     onKeyDown={(e) => {
@@ -1250,7 +1267,7 @@ export const CartItem = memo(function CartItem({
                     </svg>
                   )}
                 </span>
-                <span>Wholesale</span>
+                <span>Wholesale (F3)</span>
               </label>
               {item.is_wholesale && (
                 <span className={`font-bold text-[10px] border px-1.5 py-0 rounded-full ${
@@ -2168,26 +2185,38 @@ export default function POSPage() {
         try {
           const outcome = await scan.result
           if (scanQueueRef.current[0] === scan) scanQueueRef.current.shift()
-          if (outcome.cancelled) continue
+          if (outcome.cancelled || scan.session !== scanSessionRef.current) continue
           if (outcome.error) throw outcome.error
-          let product = outcome.product
-          if (product) product = catalog.byId.get(product.id) || product
-          if (product && !catalog.canAddFromCache(product.id)) {
-            product = await catalog.refreshProduct(product.id)
-          } else if (product && !catalog.isStockFresh(product.id)) {
-            catalog.revalidateInBackground(product.id)
+          // The catalog can change while an earlier queue entry is resolving.
+          // Recheck the scanned code itself before committing in queue order.
+          let product = scan.productId ? catalog.byId.get(scan.productId) : catalog.barcode.get(scan.code)
+          if (outcome.product && (!product || !catalog.canAddFromCache(product.id))) {
+            product = scan.productId
+              ? await catalog.refreshProduct(scan.productId)
+              : await catalog.resolveBarcode(scan.code)
+          } else if (!outcome.product && product && !catalog.canAddFromCache(product.id)) {
+            product = null
           }
           if (scan.session !== scanSessionRef.current) continue
           if (!product) {
             scanFailureVersionRef.current++
-            toast.error('No item uses this barcode. Search by item name.')
+            toast.error(scan.suffix === false
+              ? 'Couldn’t confirm the full barcode. Scan again with Enter or Tab.'
+              : 'No item uses this barcode. Search by item name.')
+            continue
+          }
+          product = scan.productId ? catalog.byId.get(scan.productId) : catalog.barcode.get(scan.code)
+          if (!product || !catalog.canAddFromCache(product.id)) {
+            toast.error('Product changed during lookup. Scan again.')
+            scanFailureVersionRef.current++
             continue
           }
           const added = handleAddProductRef.current?.(product, {
             focusQuantity: scan.focusQuantity,
             skipFreshCheck: true,
           })
-          if (added) {
+          if (!added) scanFailureVersionRef.current++
+          if (added && !scan.physical) {
             setSearchQuery('')
             setShowProductDropdown(false)
             setDropdownSelectedIndex(0)
@@ -2200,9 +2229,15 @@ export default function POSPage() {
         } catch (error) {
           if (scan.session !== scanSessionRef.current) continue
           scanFailureVersionRef.current++
-          toast.error(error.response?.status === 404
-            ? 'No item uses this barcode. Search by item name.'
-            : 'Couldn’t check this barcode. Check the connection and scan again.')
+          if (catalog.isCancelledOrSupersededError(error) || ['TARGET_INVALIDATED', 'CATALOG_GENERATION_CHANGED'].includes(error.code)) {
+            toast.error('Product lookup was interrupted. Scan again.')
+          } else if (error.timedOut || ['ECONNABORTED', 'ETIMEDOUT'].includes(error.code)) {
+            toast.error('Barcode lookup timed out. Scan again.')
+          } else if (error.code === 'ERR_NETWORK') {
+            toast.error('Couldn’t check this barcode. Check the connection and scan again.')
+          } else {
+            toast.error('Product lookup failed. Scan the item again.')
+          }
         }
       }
     })().finally(() => {
@@ -2228,7 +2263,8 @@ export default function POSPage() {
         if (!catalog.isStockFresh(local.id)) catalog.revalidateInBackground(local.id)
         const focusQuantity = lookup?.focusQuantity || false
         const added = handleAddProductRef.current?.(local, { focusQuantity, skipFreshCheck: true })
-        if (added) {
+        if (!added) scanFailureVersionRef.current++
+        if (added && !lookup?.physical) {
           setSearchQuery('')
           setShowProductDropdown(false)
           setDropdownSelectedIndex(0)
@@ -2242,7 +2278,7 @@ export default function POSPage() {
       }
     }
 
-    const scan = { code, productId: lookup?.productId, focusQuantity: lookup?.focusQuantity || false, session: frameSession, started: false }
+    const scan = { code, focusQuantity: false, ...lookup, session: frameSession, started: false }
     scan.result = new Promise(resolve => { scan.resolve = resolve })
     scanQueueRef.current.push(scan)
     scanPrefetchRef.current?.()
@@ -2272,9 +2308,14 @@ export default function POSPage() {
       scannerFrameIdleResolverRef.current = null
     }
   }, [])
-  const isKnownBarcodeFrameEnd = useCallback((code) => catalog.barcode.has(code) && !catalog.barcodePrefixes.has(code), [catalog])
   const isKnownBarcode = useCallback((code) => catalog.barcode.has(code), [catalog])
   const isKnownBarcodePrefix = useCallback((code) => catalog.barcodePrefixes.has(code), [catalog])
+  const isManualSearchCode = useCallback((code) => catalog.sku.has(code.toLowerCase()), [catalog])
+  const handleIncompleteScan = useCallback(() => {
+    if (scannerModalRef.current || scannerPausedRef.current) return
+    scanFailureVersionRef.current++
+    toast.error('Incomplete barcode. Scan the item again with Enter or Tab.')
+  }, [])
 
   useBarcodeScanner(enqueueBarcodeScan, {
     enabled: true,
@@ -2283,7 +2324,8 @@ export default function POSPage() {
     sessionKey: scanSessionRef.current,
     onInputStart: primeSuccessBell,
     onFramePending: handleScannerFramePending,
-    isKnownFrameEnd: isKnownBarcodeFrameEnd,
+    onIncomplete: handleIncompleteScan,
+    isManualSearchCode,
     isKnownBarcode,
     isKnownBarcodePrefix,
   })
@@ -2429,6 +2471,12 @@ export default function POSPage() {
     onIncrementCartItem: handleCartIncrement,
     onUpdateCartQuantity: handleCartQuantityUpdate,
     onRemoveCartItem: handleCartRemove,
+    onSetCartWholesale: toggleWholesale,
+    onToggleCartDiscount: (item) => {
+      if (!item.is_wholesale && predefinedDiscountPerUnit(item) > 0) {
+        togglePredefinedDiscount(item.product_id, item.apply_predefined_discount === false)
+      }
+    },
     onToggleCartUnit: (productId) => {
       const item = itemsRef.current.find((i) => i.product_id === productId)
       if (!item) return
@@ -2450,7 +2498,7 @@ export default function POSPage() {
         input.focus()
       }
     },
-    isModalOpen: isAnyModalOpen,
+    isModalOpen: isAnyModalOpen || showLogoutModal || isSubmitting,
     searchRef,
     productGridRef: productGridViewportRef,
   })
@@ -2623,6 +2671,7 @@ export default function POSPage() {
 
     const categoryId = selectedCategory === 'ALL' ? null : selectedCategory
     const expectedKey = `search:${categoryId || 'all'}:${q.toLowerCase()}`
+    const session = scanSessionRef.current
     const submitTask = (async () => {
       try {
         const found = await catalog.search(q, {
@@ -2630,6 +2679,7 @@ export default function POSPage() {
           priority: 'manual',
         })
         if (
+          scanSessionRef.current !== session ||
           (searchRef.current?.value.trim() || '') !== q ||
           catalog.latestManualSearchKey !== expectedKey ||
           scannerModalRef.current ||
@@ -2645,10 +2695,10 @@ export default function POSPage() {
           return
         }
         // Only fall back to global barcode lookup when search genuinely completed with 0 results.
-        enqueueBarcodeScan(q)
+        enqueueBarcodeScan(q, session)
       } catch (error) {
         if (
-          catalog.isCancelledOrSupersededError(error) ||
+          catalog.isCancelledOrSupersededError(error) || scanSessionRef.current !== session ||
           (searchRef.current?.value.trim() || '') !== q ||
           catalog.latestManualSearchKey !== expectedKey ||
           scannerModalRef.current ||
@@ -2657,7 +2707,7 @@ export default function POSPage() {
           return
         }
         // Non-cancellation error for still-active query: allow barcode endpoint fallback.
-        enqueueBarcodeScan(q)
+        enqueueBarcodeScan(q, session)
       }
     })()
 
@@ -2705,6 +2755,9 @@ export default function POSPage() {
       }
 
       scannerPausedRef.current = true
+      if (document.activeElement?.matches('input[data-field="qty"]')) {
+        document.activeElement.dispatchEvent(new Event('pos:commit-quantity'))
+      }
       const initialCart = getCartSnapshot()
       if (initialCart.items.length === 0) return
 
@@ -3420,7 +3473,7 @@ export default function POSPage() {
             <button
               onClick={openClearConfirm}
               className="text-xs font-bold text-danger-500 hover:text-danger-700 hover:bg-danger-50 px-2.5 py-1 rounded-lg transition"
-              title="Clear cart (F4)"
+              title="Clear cart (F4 outside the cart rows)"
             >
               Clear
             </button>

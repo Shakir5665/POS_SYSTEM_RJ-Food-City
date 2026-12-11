@@ -456,8 +456,14 @@ export class PosCatalog {
     }
     // A checkout bulk lookup also verifies IDs omitted by the active-products endpoint.
     const bulk = key.startsWith('bulk:')
+    const barcodeCode = key.startsWith('barcode:') ? key.slice(8) : null
     const cached = !bulk && this.queries.get(key)
-    if (cached && cached.expires > Date.now() && cached.ids.every(id => this.fresh(id))) {
+    const barcodeMapping = barcodeCode && this.barcode.get(barcodeCode)
+    // Positive barcode hits use the exact index. A cached miss predating a
+    // newly verified mapping must never mask that mapping.
+    const usableQuery = !barcodeCode || (cached?.ids.length === 0 &&
+      (!barcodeMapping || this.meta.get(barcodeMapping.id)?.metadataSequence <= cached.sequence))
+    if (usableQuery && cached && cached.expires > Date.now() && cached.ids.every(id => this.fresh(id))) {
       return Promise.resolve(cached.ids.map(id => this.byId.get(id)).filter(Boolean))
     }
 
@@ -484,6 +490,15 @@ export class PosCatalog {
       if (request.kind === 'manual-search' && this.latestManualSearchKey !== key) {
         throw createLookupError('Search superseded by a newer query.', 'SEARCH_SUPERSEDED', { superseded: true })
       }
+      // A newer catalog read may have reassigned the code to a different ID.
+      // Per-product merge ordering alone cannot protect that index entry.
+      if (barcodeCode && !request.invalidated && ticket.generation === this.generation) {
+        const owner = this.barcode.get(barcodeCode)
+        if (owner && this.meta.get(owner.id).metadataSequence > ticket.sequence) {
+          if (this.canAddFromCache(owner.id)) return [owner]
+          throw createLookupError('Barcode changed during lookup.', 'TARGET_INVALIDATED')
+        }
+      }
       const { ok, rejectedIds } = this._merge(rows, ticket)
       if (!ok) {
         throw createLookupError('Catalog changed during lookup; repeat the lookup.', 'CATALOG_GENERATION_CHANGED')
@@ -496,6 +511,21 @@ export class PosCatalog {
       const rejectedSet = rejectedIds.length ? new Set(rejectedIds) : null
       const acceptedRows = rejectedSet ? rows.filter(row => row && !rejectedSet.has(row.id)) : rows
 
+      if (barcodeCode) {
+        const mapped = this.barcode.get(barcodeCode)
+        const meta = mapped && this.meta.get(mapped.id)
+        if (rows.length) {
+          if (mapped && this.canAddFromCache(mapped.id)) return [mapped]
+          throw createLookupError('Barcode changed during lookup.', 'TARGET_INVALIDATED')
+        }
+        // The exact endpoint confirmed absence. It cannot tell us whether the
+        // product was deleted or simply assigned another barcode.
+        if (meta) {
+          meta.metadataInvalidated = true
+          meta.invalidatedSequence = ticket.sequence
+          this._recordInvalidatedSequence(mapped.id, ticket.sequence)
+        }
+      }
       if (bulk) {
         const returnedIds = new Set(rows.map(row => row.id))
         let removed = false
@@ -518,6 +548,7 @@ export class PosCatalog {
         this.queries.delete(key)
         this.queries.set(key, {
           ids: acceptedRows.filter(row => this.byId.has(row.id)).map(row => row.id),
+          sequence: ticket.sequence,
           expires: Date.now() + 5000,
         })
         while (this.queries.size > QUERY_LIMIT) this.queries.delete(this.queries.keys().next().value)
@@ -658,21 +689,23 @@ export class PosCatalog {
       if (!this.isStockFresh(local.id)) this.revalidateInBackground(local.id)
       return Promise.resolve(local)
     }
-    const fetcher = typeof productsService.posExact === 'function'
+    // pos-exact accepts up to 200 characters. The existing barcode route
+    // provides the same exact lookup for longer product codes.
+    const fetcher = trimmed.length <= 200 && typeof productsService.posExact === 'function'
       ? (signal) => productsService.posExact(trimmed, signal, { field: 'barcode' })
       : (signal) => productsService.byBarcode(trimmed, signal)
 
     return this.request(`barcode:${trimmed}`, signal => fetcher(signal).then(res => {
       const row = res.data?.data
-      return row && row.is_active !== false && String(row.barcode || '').trim() === trimmed ? [row] : []
-    }).catch(error => { if (error.response?.status === 404) return []; throw error }), { kind: 'targeted-lookup' }).then(rows => {
-      if (!rows.length && local && this.barcode.get(trimmed) === local) {
-        this.remove(local.id)
-        this.searchRevision++
-        this.publish([...this.byId.values()])
+      if (!row?.id || row.is_active === false || String(row.barcode || '').trim() !== trimmed) {
+        throw createLookupError('Invalid exact barcode response.', 'INVALID_BARCODE_RESPONSE')
       }
-      return rows[0] || null
-    })
+      return [row]
+    }).catch(error => {
+      const detail = error.response?.data?.error
+      if (error.response?.status === 404 && detail?.code === 'NOT_FOUND' && detail.message === 'Product not found') return []
+      throw error
+    }), { kind: 'targeted-lookup' }).then(rows => rows[0] || null)
   }
 
   async syncDelta(signal) {
