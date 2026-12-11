@@ -104,6 +104,10 @@ export class PosCatalog {
     return true
   }
 
+  isLookupInvalidated(error) {
+    return error?.code === 'TARGET_INVALIDATED' || error?.code === 'CATALOG_GENERATION_CHANGED'
+  }
+
   isCancelledOrSupersededError(error) {
     if (!error) return false
     return Boolean(

@@ -852,20 +852,18 @@ export const CartItem = memo(function CartItem({
   onUnitChange,
   onFocusItem,
   onExitCart,
-  isSelected,
-  isLastAdded,
+  isHighlighted,
   focusSignal = 0,
 }) {
   const qtyInputRef = useRef(null)
   const quantityCommitTimerRef = useRef(null)
+  const pendingQuantityValueRef = useRef('')
   const [quantityDraft, setQuantityDraft] = useState(() => String(item.quantity ?? ''))
   const [previousQuantityProp, setPreviousQuantityProp] = useState(item.quantity)
   const ourPriceInputRef = useRef(null)
   const pendingDotCursorRef = useRef(false)
   const [stockError, setStockError] = useState('')
-  const [isEditingQuantity, setIsEditingQuantity] = useState(false)
   const [isEditingOurPrice, setIsEditingOurPrice] = useState(false)
-  const [isFocusedWithin, setIsFocusedWithin] = useState(false)
   const [ourPriceDraft, setOurPriceDraft] = useState(() =>
     String(item.our_price != null ? item.our_price : item.price ?? '')
   )
@@ -1028,6 +1026,7 @@ export const CartItem = memo(function CartItem({
     const value = rawValue === '.' ? '0.' : rawValue
     if (rawValue === '.') pendingDotCursorRef.current = true
     setQuantityDraft(value)
+    pendingQuantityValueRef.current = value
     window.clearTimeout(quantityCommitTimerRef.current)
     quantityCommitTimerRef.current = window.setTimeout(() => {
       quantityCommitTimerRef.current = null
@@ -1035,11 +1034,11 @@ export const CartItem = memo(function CartItem({
     }, 80)
   }
 
-  function commitQuantityInput(value = quantityDraft) {
+  function commitQuantityInput() {
     if (quantityCommitTimerRef.current !== null) {
       window.clearTimeout(quantityCommitTimerRef.current)
       quantityCommitTimerRef.current = null
-      handleQuantityChange(value)
+      handleQuantityChange(pendingQuantityValueRef.current)
     }
   }
 
@@ -1047,7 +1046,7 @@ export const CartItem = memo(function CartItem({
     if (event.type === 'pos:commit-quantity' || event.detail?.preserveDraft) {
       // The scanner held its own input. Finish any preceding cashier edit
       // before adding so its timer cannot overwrite the new quantity.
-      commitQuantityInput(event.currentTarget.value)
+      commitQuantityInput()
       return
     }
     if (!event.detail?.accepted) return
@@ -1068,7 +1067,6 @@ export const CartItem = memo(function CartItem({
   }, [])
 
   function handleQuantityBlur() {
-    setIsEditingQuantity(false)
     if (quantityDraft === '' || isNaN(parseFloat(quantityDraft))) {
       window.clearTimeout(quantityCommitTimerRef.current)
       quantityCommitTimerRef.current = null
@@ -1177,21 +1175,11 @@ export const CartItem = memo(function CartItem({
     }
   }
 
-  const isHighlighted = Boolean(isLastAdded || isEditingQuantity || isEditingOurPrice || isFocusedWithin || isSelected)
-
   return (
     <div
       id={`cart-item-${item.product_id}`}
       data-cart-item
-      onFocusCapture={() => {
-        setIsFocusedWithin(true)
-        onFocusItem?.(index)
-      }}
-      onBlurCapture={(e) => {
-        if (!e.currentTarget.contains(e.relatedTarget)) {
-          setIsFocusedWithin(false)
-        }
-      }}
+      onFocusCapture={() => onFocusItem?.(index)}
       className={`relative rounded-xl p-2 transition-colors ${
         isHighlighted
           ? 'border-2 border-[#5EEAD4] bg-gradient-to-br from-[#118f7a] via-[#106b5d] to-[#08554a] shadow-[0_0_12px_rgba(94,234,212,0.22)]'
@@ -1384,7 +1372,6 @@ export const CartItem = memo(function CartItem({
               value={quantityDraft}
               onChange={handleQuantityInput}
               onKeyDown={handleQtyKeyDown}
-              onFocus={() => setIsEditingQuantity(true)}
               onBlur={handleQuantityBlur}
               placeholder="0"
               aria-label={`Quantity for ${item.name}`}
@@ -2247,11 +2234,11 @@ export default function POSPage() {
           const outcome = await scan.result
           if (scanQueueRef.current[0] === scan) scanQueueRef.current.shift()
           if (outcome.cancelled || scan.session !== scanSessionRef.current) continue
-          if (outcome.error) throw outcome.error
+          if (outcome.error && !catalog.isLookupInvalidated(outcome.error)) throw outcome.error
           // The catalog can change while an earlier queue entry is resolving.
           // Recheck the scanned code itself before committing in queue order.
           let product = scan.productId ? catalog.byId.get(scan.productId) : catalog.barcode.get(scan.code)
-          if (outcome.product && (!product || !catalog.canAddFromCache(product.id))) {
+          if ((outcome.product || outcome.error) && (!product || !catalog.canAddFromCache(product.id))) {
             product = scan.productId
               ? await catalog.refreshProduct(scan.productId)
               : await catalog.resolveBarcode(scan.code)
@@ -2290,7 +2277,7 @@ export default function POSPage() {
         } catch (error) {
           if (scan.session !== scanSessionRef.current) continue
           scanFailureVersionRef.current++
-          if (catalog.isCancelledOrSupersededError(error) || ['TARGET_INVALIDATED', 'CATALOG_GENERATION_CHANGED'].includes(error.code)) {
+          if (catalog.isCancelledOrSupersededError(error) || catalog.isLookupInvalidated(error)) {
             toast.error('Product lookup was interrupted. Scan again.')
           } else if (error.timedOut || ['ECONNABORTED', 'ETIMEDOUT'].includes(error.code)) {
             toast.error('Barcode lookup timed out. Scan again.')
@@ -2377,19 +2364,14 @@ export default function POSPage() {
     scanFailureVersionRef.current++
     toast.error('Incomplete barcode. Scan the item again with Enter or Tab.')
   }, [])
-
-  useBarcodeScanner(enqueueBarcodeScan, {
-    enabled: true,
-    minLength: showPaymentModal ? 8 : 4,
-    editableQuantityIdleDelay: 220,
-    sessionKey: scanSessionRef.current,
-    onInputStart: primeSuccessBell,
-    onFramePending: handleScannerFramePending,
-    onIncomplete: handleIncompleteScan,
-    isManualSearchCode,
-    isKnownBarcode,
-    isKnownBarcodePrefix,
-  })
+  const handleAwaitingSuffix = useCallback((code) => {
+    if (scannerModalRef.current || scannerPausedRef.current || checkoutPreparingRef.current || showLogoutModal) return
+    const id = toast(`Check barcode ${code}. Press Enter to add it or Esc to cancel.`, {
+      id: 'pos-confirm-barcode',
+      duration: Infinity,
+    })
+    return () => toast.dismiss(id)
+  }, [showLogoutModal])
 
   const itemsRef = useRef(items)
   itemsRef.current = items
@@ -2562,6 +2544,20 @@ export default function POSPage() {
     isModalOpen: isAnyModalOpen || showLogoutModal || isSubmitting,
     searchRef,
     productGridRef: productGridViewportRef,
+  })
+
+  useBarcodeScanner(enqueueBarcodeScan, {
+    minLength: showPaymentModal ? 8 : 4,
+    suffixFreeLength: Number(import.meta.env.VITE_POS_SUFFIX_FREE_BARCODE_LENGTH) || 0,
+    cartShortcutsActive: activeZone === 'CART' && !isAnyModalOpen && !showLogoutModal && !isSubmitting,
+    sessionKey: scanSessionRef.current,
+    onInputStart: primeSuccessBell,
+    onFramePending: handleScannerFramePending,
+    onIncomplete: handleIncompleteScan,
+    onAwaitingSuffix: handleAwaitingSuffix,
+    isManualSearchCode,
+    isKnownBarcode,
+    isKnownBarcodePrefix,
   })
 
   useLayoutEffect(() => {
@@ -3582,8 +3578,9 @@ export default function POSPage() {
                   item={item}
                   index={idx}
                   maxStock={getAvailableStockForItem(item, cartStockIndex, productIdIndexRef.current.get(item.product_id))}
-                  isSelected={activeZone === 'CART' && selectedCartIndex === idx}
-                  isLastAdded={item.product_id === lastAddedId}
+                  isHighlighted={activeZone === 'CART' && selectedCartIndex >= 0
+                    ? selectedCartIndex === idx
+                    : item.product_id === lastAddedId}
                   focusSignal={quantityFocusRequest.productId === item.product_id ? quantityFocusRequest.revision : 0}
                   onUpdate={handleCartQuantityUpdate}
                   onIncrement={handleCartIncrement}
