@@ -275,26 +275,14 @@ const ProductSalesPie = memo(function ProductSalesPie({
 }) {
   const [hoveredSliceIndex, setHoveredSliceIndex] = useState(null);
 
-  const top10ByQty = useMemo(
-    () =>
-      [...productSales]
-        .sort(
-          (a, b) =>
-            Number(b.quantity ?? b.quantity_sold ?? 0) -
-            Number(a.quantity ?? a.quantity_sold ?? 0),
-        )
-        .slice(0, 10),
-    [productSales],
-  );
-
   const totalRevenue = useMemo(
-    () => top10ByQty.reduce((sum, item) => sum + Number(item.value || 0), 0),
-    [top10ByQty],
+    () => productSales.reduce((sum, item) => sum + Number(item.value || 0), 0),
+    [productSales],
   );
 
   const slices = useMemo(
     () =>
-      top10ByQty.map((item, idx) => {
+      productSales.map((item, idx) => {
         const val = Number(item.value || 0);
         const pct =
           totalRevenue > 0 ? Math.round((val / totalRevenue) * 100) : 0;
@@ -306,7 +294,7 @@ const ProductSalesPie = memo(function ProductSalesPie({
           color: PIE_COLORS[idx % PIE_COLORS.length],
         };
       }),
-    [top10ByQty, totalRevenue],
+    [productSales, totalRevenue],
   );
 
   const chartGeometry = useMemo(() => {
@@ -348,18 +336,12 @@ const ProductSalesPie = memo(function ProductSalesPie({
       };
     }
 
-    const totalQty = slices.reduce(
-      (sum, s) => sum + Math.max(0, s.quantity),
-      0,
-    );
-    const basisTotal = totalQty > 0 ? totalQty : totalRevenue;
-    const rawAngles = slices.map((s) => {
-      const basisVal = totalQty > 0 ? s.quantity : s.value;
-      return Math.max(
+    const rawAngles = slices.map((s) =>
+      Math.max(
         10,
-        basisTotal > 0 ? (basisVal / basisTotal) * 360 : 360 / slices.length,
-      );
-    });
+        totalRevenue > 0 ? (s.value / totalRevenue) * 360 : 360 / slices.length,
+      ),
+    );
     const rawSum = rawAngles.reduce((a, b) => a + b, 0);
     const angles = rawAngles.map((a) => (a / rawSum) * 360);
 
@@ -489,7 +471,7 @@ const ProductSalesPie = memo(function ProductSalesPie({
               Sales by Product
             </h2>
             <p className="text-xs font-medium text-slate-500 mt-0.5 truncate">
-              Top 10 products by quantity sold
+              Top 10 products by revenue
             </p>
           </div>
         </div>
@@ -1597,7 +1579,7 @@ export default function DashboardPage() {
                 </div>
                 <div>
                   <h2 className="text-base font-extrabold tracking-tight text-slate-900 leading-tight">
-                    Top 5 Products
+                    Top 5 Products by Revenue
                   </h2>
                   <p className="text-xs font-medium text-slate-500 mt-0.5">
                     Last 7 Days

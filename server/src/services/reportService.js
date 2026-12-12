@@ -807,7 +807,7 @@ async function getDashboardSummary({ end_date } = {}) {
 async function getDashboardCharts({ start_date, end_date } = {}) {
   const [dailySales, productSales] = await Promise.all([
     getSalesByDay({ start_date, end_date }),
-    getTopProducts({ start_date, end_date, limit: 10, by: 'quantity' }),
+    getTopProducts({ start_date, end_date, limit: 10, by: 'revenue' }),
   ])
   return { daily_sales: dailySales, product_sales: productSales }
 }
