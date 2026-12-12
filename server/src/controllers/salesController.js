@@ -70,8 +70,8 @@ async function listSales(req, res, next) {
 
 async function getSale(req, res, next) {
   try {
-    const sale = await salesService.getSaleById(req.params.id)
-    res.json({ success: true, data: normalizeSale(sale) })
+    const sale = await salesService.getSaleDetails(req.params.id)
+    res.json({ success: true, data: sale })
   } catch (err) {
     next(err)
   }

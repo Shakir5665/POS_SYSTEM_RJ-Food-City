@@ -839,6 +839,15 @@ function predefinedDiscountPerUnit(item) {
   return Math.max(0, usualPrice - catalogOurPrice)
 }
 
+const countDraftPattern = /^\d*$/
+const fractionalDraftPattern = /^\d*(?:\.\d{0,3})?$/
+const priceDraftPattern = /^\d*(?:\.\d{0,2})?$/
+
+function allowsCartInsertion(input, text, pattern) {
+  const candidate = input.value.slice(0, input.selectionStart) + text + input.value.slice(input.selectionEnd)
+  return pattern.test(candidate)
+}
+
 export const CartItem = memo(function CartItem({
   item,
   index = 0,
@@ -862,6 +871,7 @@ export const CartItem = memo(function CartItem({
   const [previousQuantityProp, setPreviousQuantityProp] = useState(item.quantity)
   const ourPriceInputRef = useRef(null)
   const pendingDotCursorRef = useRef(false)
+  const quantityPattern = item.unit_category === 'COUNT' ? countDraftPattern : fractionalDraftPattern
   const [stockError, setStockError] = useState('')
   const [isEditingOurPrice, setIsEditingOurPrice] = useState(false)
   const [ourPriceDraft, setOurPriceDraft] = useState(() =>
@@ -871,6 +881,37 @@ export const CartItem = memo(function CartItem({
     item.our_price != null ? item.our_price : item.price
   )
   const currentPriceProp = item.our_price != null ? item.our_price : item.price
+
+  // Scanner staging consumes native input before React. Guard insertions
+  // without intercepting the printable keys used to recognize scanner frames.
+  useLayoutEffect(() => {
+    const qty = qtyInputRef.current
+    const inputs = [qty, ourPriceInputRef.current]
+    function guardInsertion(event) {
+      const input = event.currentTarget
+      const pattern = input === qty ? quantityPattern : priceDraftPattern
+      if (event.type === 'drop') {
+        // The browser determines the drop position. Also validate the result on change.
+        if (!pattern.test(event.dataTransfer.getData('text/plain'))) event.preventDefault()
+        return
+      }
+      const text = event.type === 'paste' ? event.clipboardData.getData('text/plain') : event.data
+      if (text != null && !allowsCartInsertion(input, text, pattern)) event.preventDefault()
+    }
+    for (const input of inputs) {
+      input.addEventListener('beforeinput', guardInsertion)
+      input.addEventListener('paste', guardInsertion)
+      input.addEventListener('drop', guardInsertion)
+    }
+    return () => {
+      for (const input of inputs) {
+        input.removeEventListener('beforeinput', guardInsertion)
+        input.removeEventListener('paste', guardInsertion)
+        input.removeEventListener('drop', guardInsertion)
+      }
+    }
+  }, [quantityPattern])
+
   if (prevPriceProp !== currentPriceProp) {
     setPrevPriceProp(currentPriceProp)
     if (!isEditingOurPrice) {
@@ -949,54 +990,10 @@ export const CartItem = memo(function CartItem({
   }
 
   function handleQuantityChange(val) {
-    setQuantityDraft(val)
+    if (!quantityPattern.test(val)) return
     if (val === '') {
       setStockError('')
       onUpdate(item.product_id, '')
-      return
-    }
-
-    if (val.includes('-')) {
-      val = val.replace(/-/g, '')
-      if (val === '') {
-        setQuantityDraft('')
-        setStockError('')
-        onUpdate(item.product_id, '')
-        return
-      }
-    }
-
-    if (item.unit_category === 'COUNT') {
-      if (val.includes('.')) {
-        val = val.split('.')[0]
-        if (val === '') {
-          setStockError('')
-          onUpdate(item.product_id, '')
-          return
-        }
-      }
-      val = val.replace(/[^\d]/g, '')
-      if (val === '') {
-        setQuantityDraft('')
-        setStockError('')
-        onUpdate(item.product_id, '')
-        return
-      }
-    } else {
-      val = val.replace(/[^\d.]/g, '')
-      const parts = val.split('.')
-      if (parts.length > 2) {
-        val = parts[0] + '.' + parts.slice(1).join('')
-      }
-      if (parts.length === 2 && parts[1].length > 3) {
-        val = parts[0] + '.' + parts[1].slice(0, 3)
-      }
-    }
-
-    if (val === '.') {
-      pendingDotCursorRef.current = true
-      setQuantityDraft('0.')
-      onUpdate(item.product_id, '0.')
       return
     }
 
@@ -1023,6 +1020,7 @@ export const CartItem = memo(function CartItem({
 
   function handleQuantityInput(event) {
     const rawValue = event.target.value
+    if (!quantityPattern.test(rawValue)) return
     const value = rawValue === '.' ? '0.' : rawValue
     if (rawValue === '.') pendingDotCursorRef.current = true
     setQuantityDraft(value)
@@ -1078,40 +1076,27 @@ export const CartItem = memo(function CartItem({
   }
 
   function commitOurPrice(raw) {
-    let val = String(raw ?? '').trim()
+    const val = String(raw ?? '')
+    if (!priceDraftPattern.test(val)) return
     if (val === '' || val === '.') {
       const fallback = item.catalog_our_price != null ? item.catalog_our_price : (item.our_price != null ? item.our_price : item.price)
       setOurPriceDraft(String(fallback ?? ''))
       onOurPriceChange?.(item.product_id, fallback)
       return
     }
-    val = val.replace(/[^\d.]/g, '')
-    const parts = val.split('.')
-    if (parts.length > 2) val = parts[0] + '.' + parts.slice(1).join('')
-    if (parts.length === 2 && parts[1].length > 2) val = parts[0] + '.' + parts[1].slice(0, 2)
-    const num = parseFloat(val)
-    if (isNaN(num) || num < 0) {
-      const fallback = item.catalog_our_price != null ? item.catalog_our_price : (item.our_price != null ? item.our_price : item.price)
-      setOurPriceDraft(String(fallback ?? ''))
-      onOurPriceChange?.(item.product_id, fallback)
-      return
-    }
+    const num = Number(val)
+    if (!Number.isFinite(num)) return
     const normalized = Number(num.toFixed(2))
     setOurPriceDraft(String(normalized))
     onOurPriceChange?.(item.product_id, normalized)
   }
 
-  function handleOurPriceChange(raw) {
-    let val = String(raw ?? '')
-    if (val.includes('-')) val = val.replace(/-/g, '')
-    val = val.replace(/[^\d.]/g, '')
-    const parts = val.split('.')
-    if (parts.length > 2) val = parts[0] + '.' + parts.slice(1).join('')
-    if (parts.length === 2 && parts[1].length > 2) val = parts[0] + '.' + parts[1].slice(0, 2)
+  function handleOurPriceChange(val) {
+    if (!priceDraftPattern.test(val)) return
     setOurPriceDraft(val)
     if (val === '' || val === '.') return
     const num = parseFloat(val)
-    if (!isNaN(num) && num >= 0) {
+    if (Number.isFinite(num)) {
       onOurPriceChange?.(item.product_id, Number(num.toFixed(2)))
     }
   }

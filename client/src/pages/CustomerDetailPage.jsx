@@ -1,5 +1,5 @@
 import { staffMessage } from '../utils/staffMessage'
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import { DashboardLayout } from '../layouts/DashboardLayout'
@@ -7,6 +7,7 @@ import { RefreshPageButton } from '../components/RefreshPageButton'
 import { Button } from '../components/Button'
 import { Badge } from '../components/Badge'
 import { Table } from '../components/Table'
+import { SaleDetailsModal } from '../components/SaleDetailsModal'
 import { Modal } from '../components/Modal'
 import { Input } from '../components/Input'
 import { Pagination } from '../components/Pagination'
@@ -163,6 +164,7 @@ function DebtRepaymentModal({ isOpen, onClose, customer, onSuccess }) {
 
 export default function CustomerDetailPage() {
   const { id } = useParams()
+  const saleDetailsRef = useRef(null)
   const navigate = useNavigate()
   const { user } = useAuth()
   const canManageCustomers = ['ADMIN', 'MANAGER', 'SUPERADMIN'].includes(user?.role)
@@ -268,11 +270,27 @@ export default function CustomerDetailPage() {
     }
   }
 
+  function openSaleDetails(sale) {
+    if (sale.customer_id === id) saleDetailsRef.current?.open(sale.id)
+  }
+
   const salesColumns = [
     {
-      key: 'invoice_number',
-      label: 'Invoice #',
-      render: (v) => <span className="font-mono font-bold text-slate-900">{v || '—'}</span>,
+      key: 'transaction_id',
+      label: 'TXN Number',
+      render: (value, sale) => value ? (
+        <button
+          type="button"
+          className="font-mono text-xs font-semibold text-primary-600 hover:text-primary-800 hover:underline"
+          title="Click to view full sale details"
+          onClick={(event) => {
+            event.stopPropagation()
+            openSaleDetails(sale)
+          }}
+        >
+          {value}
+        </button>
+      ) : '—',
     },
     {
       key: 'created_at',
@@ -434,6 +452,7 @@ export default function CustomerDetailPage() {
             <Table
               columns={salesColumns}
               data={sales}
+              onRowClick={openSaleDetails}
               emptyMessage="No sales recorded for this customer."
             />
             {salesMeta.total_pages > 1 && (
@@ -468,6 +487,7 @@ export default function CustomerDetailPage() {
         )}
       </div>
 
+      <SaleDetailsModal key={id} ref={saleDetailsRef} />
       <DebtRepaymentModal
         isOpen={isRepaymentOpen}
         onClose={() => setIsRepaymentOpen(false)}

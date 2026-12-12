@@ -518,6 +518,59 @@ async function withUniqueTransactionId(createSaleWithId) {
   }
 }
 
+// Assemble the HTTP detail response in one database round trip. Keep decimal
+// fields as strings and nested timestamps in UTC, as in Prisma's JSON response.
+async function getSaleDetails(id) {
+  const [sale] = await prisma.$queryRaw`
+    SELECT s.*,
+      jsonb_build_object('id', u.id, 'username', u.username, 'full_name', u.full_name) AS "user",
+      CASE WHEN c.id IS NOT NULL THEN
+        jsonb_build_object('id', c.id, 'name', c.name, 'phone', c.phone)
+      END AS customer,
+      COALESCE((
+        SELECT jsonb_agg(to_jsonb(i) || jsonb_build_object(
+          'product_name', COALESCE(NULLIF(i.product_name, ''), p.name, ''),
+          'product_sku', COALESCE(NULLIF(i.product_sku, ''), p.sku, ''),
+          'quantity', trim_scale(i.quantity)::text,
+          'base_quantity', trim_scale(i.base_quantity)::text,
+          'unit_price', trim_scale(i.unit_price)::text,
+          'unit_cost_snapshot', trim_scale(i.unit_cost_snapshot)::text,
+          'cost_price_snapshot', trim_scale(i.cost_price_snapshot)::text,
+          'usual_price_snapshot', trim_scale(i.usual_price_snapshot)::text,
+          'our_price_snapshot', trim_scale(i.our_price_snapshot)::text,
+          'predefined_discount_amount', trim_scale(i.predefined_discount_amount)::text,
+          'wholesale_price_snapshot', trim_scale(i.wholesale_price_snapshot)::text,
+          'line_cost', trim_scale(i.line_cost)::text,
+          'discount', trim_scale(i.discount)::text,
+          'total', trim_scale(i.total)::text,
+          'created_at', to_char(i.created_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
+          'updated_at', to_char(i.updated_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
+          'product', jsonb_build_object('id', p.id, 'name', p.name, 'sku', p.sku,
+            'unit_category', p.unit_category, 'base_unit', p.base_unit, 'pricing_unit', p.pricing_unit)
+        ))
+        FROM "SaleItem" i
+        JOIN "Product" p ON p.id = i.product_id
+        WHERE i.sale_id = s.id
+      ), '[]'::jsonb) AS items,
+      (
+        SELECT to_jsonb(pay) || jsonb_build_object(
+          'amount_paid', trim_scale(pay.amount_paid)::text,
+          'change_given', trim_scale(pay.change_given)::text,
+          'created_at', to_char(pay.created_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
+          'updated_at', to_char(pay.updated_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
+          'voided_at', to_char(pay.voided_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
+        )
+        FROM "Payment" pay WHERE pay.sale_id = s.id LIMIT 1
+      ) AS payment
+    FROM "Sale" s
+    JOIN "User" u ON u.id = s.user_id
+    LEFT JOIN "Customer" c ON c.id = s.customer_id
+    WHERE s.id = ${id}
+  `
+  if (!sale) throw new NotFoundError('Sale not found')
+  return sale
+}
+
 async function getSaleById(id) {
   const sale = await prisma.sale.findUnique({
     where: { id },
@@ -1525,6 +1578,7 @@ async function cancelSale(saleId, { reason }, userId) {
 
 module.exports = {
   createSale,
+  getSaleDetails,
   getSaleById,
   listSales,
   processRefund,
