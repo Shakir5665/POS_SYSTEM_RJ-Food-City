@@ -1,5 +1,7 @@
 const { Prisma } = require('@prisma/client')
 const prisma = require('../utils/prismaClient')
+const { toMoney, roundMoney } = require('../utils/money')
+const { UOM_CONFIG } = require('../utils/uom')
 
 const BUSINESS_TIME_ZONE_OFFSET_MINUTES = 330
 const BUSINESS_TIME_ZONE_OFFSET_MS = BUSINESS_TIME_ZONE_OFFSET_MINUTES * 60 * 1000
@@ -588,133 +590,193 @@ async function getProfitReport({ start_date, end_date, is_legacy_import } = {}) 
 
 async function getFinancialStatement({ start_date, end_date, is_legacy_import } = {}) {
   const range = dateRange(start_date, end_date)
+  const period = Prisma.sql`BETWEEN ${range.gte} AND ${range.lte}`
+  const legacy = is_legacy_import === undefined ? undefined : [true, 'true'].includes(is_legacy_import)
+  const legacyFilter = (column) => legacy === undefined ? Prisma.empty : Prisma.sql`AND ${column} = ${legacy}`
+  const validSale = Prisma.sql`NOT s.is_cancelled AND s.payment_status <> 'REFUNDED'`
+  // The historical importers set COMPLETED even when they copy a positive due amount.
+  const openSale = Prisma.sql`s.balance_due > 0 AND
+    (s.payment_status IN ('PENDING', 'PARTIALLY_PAID') OR s.is_legacy_import)`
 
-  const salesWhere = {
-    payment_status: { not: 'REFUNDED' },
-    OR: [
-      { sale_date: range },
-      { sale_date: null, created_at: range },
-    ],
-  }
-  if (is_legacy_import !== undefined) {
-    salesWhere.is_legacy_import = is_legacy_import === 'true' || is_legacy_import === true
-  }
+  // Sale edits update base_quantity but can leave the extended line_cost unchanged.
+  // Use the stored unit cost and the checkout unit conversions in that case.
+  const factors = JSON.stringify(Object.assign({}, ...Object.values(UOM_CONFIG).map(config => config.factors)))
+  const unitFactor = column => Prisma.sql`COALESCE((${factors}::jsonb ->> ${column})::numeric, 1)`
 
-  const legacyFilter = is_legacy_import !== undefined
-    ? Prisma.sql`AND s.is_legacy_import = ${is_legacy_import === 'true' || is_legacy_import === true}`
-    : Prisma.empty
-
-  const expenseWhere = { expense_date: range }
-  if (is_legacy_import !== undefined) {
-    expenseWhere.is_legacy_import = is_legacy_import === 'true' || is_legacy_import === true
-  }
-  const expenseLegacyFilter = is_legacy_import !== undefined
-    ? Prisma.sql`AND e.is_legacy_import = ${is_legacy_import === 'true' || is_legacy_import === true}`
-    : Prisma.empty
-
-  const customerDebtWhere = { balance_due: { gt: 0 } }
-
-  const supplierDebtWhere = { status: { not: 'CANCELLED' }, balance_due: { gt: 0 } }
-
-  const salesReturnsWhere = {
-    return_date: range,
-    refund_status: 'COMPLETED',
-  }
-  if (is_legacy_import !== undefined) {
-    salesReturnsWhere.is_legacy_import = is_legacy_import === 'true' || is_legacy_import === true
-  }
-
-  const purchaseReturnsWhere = {
-    return_date: range,
-  }
-  if (is_legacy_import !== undefined) {
-    purchaseReturnsWhere.is_legacy_import = is_legacy_import === 'true' || is_legacy_import === true
-  }
-
-  const [salesAgg, itemsAgg, expensesAgg, customerDebtAgg, supplierDebtAgg, expensesByCategory, salesReturnsAgg, purchaseReturnsAgg] = await Promise.all([
-    prisma.sale.aggregate({
-      where: salesWhere,
-      _sum: { total_amount: true, amount_paid: true, balance_due: true },
-      _count: { id: true },
-    }),
+  const [[statement], [debts], [repayments], categories, purchaseReturns] = await prisma.$transaction([
     prisma.$queryRaw`
-      SELECT
-        COALESCE(SUM(COALESCE(NULLIF(si.line_cost, 0), si.quantity * COALESCE(p.cost_price, 0))), 0)::float as cogs
-      FROM "SaleItem" si
-      JOIN "Product" p ON p.id = si.product_id
-      JOIN "Sale" s ON s.id = si.sale_id
-      WHERE COALESCE(s.sale_date, s.created_at) >= ${range.gte}
-        AND COALESCE(s.sale_date, s.created_at) <= ${range.lte}
-        AND s.payment_status != 'REFUNDED'
-        ${legacyFilter}
+      WITH billed AS (
+        SELECT s.id, s.total_amount, s.tax_amount, s.is_legacy_import,
+               CASE WHEN ${openSale} THEN s.balance_due ELSE 0 END AS outstanding
+        FROM "Sale" s
+        WHERE ${validSale} AND (s.sale_date ${period} OR (s.sale_date IS NULL AND s.created_at ${period}))
+          ${legacyFilter(Prisma.sql`s.is_legacy_import`)}
+      ), returns AS (
+        SELECT r.id, r.refund_amount, r.refund_method, r.is_legacy_import,
+               ${validSale} AS adjust_sale
+        FROM "SalesReturn" r JOIN "Sale" s ON s.id = r.sale_id
+        WHERE r.return_date ${period} AND NOT r.is_cancelled AND r.refund_status = 'COMPLETED'
+          ${legacyFilter(Prisma.sql`r.is_legacy_import`)}
+      ), payment_sales AS (
+        SELECT id FROM billed
+        UNION
+        SELECT p.sale_id FROM "Payment" p WHERE p.created_at ${period} OR p.voided_at ${period}
+      ), payment_rows AS (
+        SELECT p.sale_id, p.method, p.reference, p.amount_paid, p.change_given,
+               p.created_at, p.updated_at, p.is_void, p.voided_at, s.is_legacy_import, s.total_amount,
+               COUNT(*) OVER (PARTITION BY p.sale_id) AS payment_count
+        FROM payment_sales ids JOIN "Payment" p ON p.sale_id = ids.id
+        JOIN "Sale" s ON s.id = ids.id
+        WHERE TRUE ${legacyFilter(Prisma.sql`s.is_legacy_import`)}
+      ), payments AS (
+        SELECT p.*,
+          CASE WHEN NOT p.is_legacy_import AND p.payment_count = 1
+                 AND p.change_given BETWEEN 0 AND p.amount_paid
+                 AND p.amount_paid - p.change_given <= p.total_amount
+                 AND (p.method IN ('CASH','CREDIT') OR
+                      (p.reference IS NOT NULL AND p.amount_paid - p.change_given = p.total_amount))
+                 AND ((NOT p.is_void AND p.voided_at IS NULL AND p.updated_at = p.created_at)
+                      OR (p.is_void AND p.voided_at >= p.created_at
+                          -- A void overwrites updated_at. Sale edits rewrite or replace the items.
+                          AND NOT EXISTS (SELECT 1 FROM "SaleItem" si WHERE si.sale_id = p.sale_id
+                                          AND (si.updated_at <> si.created_at OR si.created_at > p.created_at))))
+               THEN p.amount_paid - p.change_given END AS retained
+        FROM payment_rows p
+      ), billing AS (
+        -- Only a single checkout row can match. An ambiguous invoice stays in billed sales.
+        SELECT SUM(b.total_amount) AS billed, SUM(b.tax_amount) AS tax, SUM(b.outstanding) AS outstanding,
+               SUM(CASE WHEN p.is_void THEN 0 ELSE p.retained END)
+                 FILTER (WHERE p.retained IS NOT NULL) AS checkout,
+               COUNT(*) FILTER (WHERE p.retained IS NULL)::int AS missing_checkout,
+               SUM(b.total_amount - p.retained) AS original_credit,
+               COALESCE(BOOL_AND(p.retained IS NOT NULL AND NOT p.is_void), TRUE) AS credit_known,
+               COALESCE(BOOL_OR(b.is_legacy_import), FALSE) AS has_imports
+        FROM billed b LEFT JOIN payments p ON p.sale_id = b.id AND p.payment_count = 1
+      ), checkout_events AS (
+        -- Gross receipts retain the original event even if a later void/cancellation occurs.
+        SELECT SUM(retained) FILTER (WHERE created_at ${period}) AS receipts,
+               SUM(retained) FILTER (WHERE is_void AND voided_at ${period}) AS reversals,
+               BOOL_OR(retained IS NULL AND created_at ${period}) AS uncertain_receipts,
+               BOOL_OR(retained IS NULL AND voided_at ${period}) AS uncertain_voids
+        FROM payments
+      ), cost_movements AS (
+        SELECT si.id AS item_id, b.is_legacy_import, 1::numeric AS share
+        FROM billed b LEFT JOIN "SaleItem" si ON si.sale_id = b.id
+        UNION ALL
+        SELECT ri.sale_item_id, r.is_legacy_import,
+               CASE WHEN ri.id IS NULL THEN NULL
+                    WHEN NOT ri.restock OR ri.disposition <> 'RESTOCKED' THEN 0
+                    WHEN r.is_legacy_import THEN NULL
+                    WHEN si.updated_at = si.created_at THEN -ri.quantity / NULLIF(si.quantity, 0)
+                    ELSE -ri.base_quantity / NULLIF(si.base_quantity, 0) END
+        FROM returns r LEFT JOIN "SalesReturnItem" ri ON ri.sales_return_id = r.id
+        LEFT JOIN "SaleItem" si ON si.id = ri.sale_item_id
+        WHERE r.adjust_sale
+      ), costs AS (
+        SELECT m.share, CASE
+          WHEN si.id IS NULL THEN NULL
+          WHEN NOT m.is_legacy_import AND si.updated_at <> si.created_at
+            THEN CASE WHEN si.unit_cost_snapshot <> 0 OR si.cost_price_snapshot IS NOT NULL
+                      THEN ROUND(si.unit_cost_snapshot * si.base_quantity * ${unitFactor(Prisma.sql`si.base_unit`)}
+                                 / ${unitFactor(Prisma.sql`si.pricing_unit`)}, 2) END
+          WHEN si.line_cost <> 0 THEN si.line_cost
+          WHEN m.is_legacy_import AND si.unit_cost_snapshot <> 0
+            THEN ROUND(si.unit_cost_snapshot * si.quantity * ${unitFactor(Prisma.sql`si.unit`)}
+                       / ${unitFactor(Prisma.sql`si.pricing_unit`)}, 2)
+          WHEN NOT m.is_legacy_import AND si.cost_price_snapshot IS NOT NULL THEN si.line_cost
+        END AS line_cost FROM cost_movements m LEFT JOIN "SaleItem" si ON si.id = m.item_id
+      )
+      SELECT billing.*, checkout_events.*,
+             (SELECT ROUND(SUM(share * line_cost), 2) FROM costs) AS cogs,
+             EXISTS(SELECT 1 FROM costs WHERE share IS NULL OR (share <> 0 AND line_cost IS NULL)) AS missing_cost,
+             (SELECT SUM(refund_amount) FROM returns WHERE adjust_sale) AS sales_returns,
+             EXISTS(SELECT 1 FROM returns WHERE is_legacy_import AND adjust_sale) AS imported_returns,
+             (SELECT SUM(refund_amount) FROM returns WHERE NOT is_legacy_import AND refund_method <> 'CREDIT') AS recorded_refunds
+      FROM billing CROSS JOIN checkout_events
     `,
-    prisma.expense.aggregate({
-      where: expenseWhere,
-      _sum: { amount: true },
-    }),
-    prisma.sale.aggregate({
-      where: customerDebtWhere,
-      _sum: { balance_due: true },
-    }),
-    prisma.purchase.aggregate({
-      where: supplierDebtWhere,
-      _sum: { balance_due: true },
-    }),
     prisma.$queryRaw`
-      SELECT c.name as category, SUM(e.amount)::float as total
-      FROM "Expense" e
-      JOIN "ExpenseCategory" c ON c.id = e.category_id
-      WHERE e.expense_date >= ${range.gte} AND e.expense_date <= ${range.lte}
-        ${expenseLegacyFilter}
-      GROUP BY c.name
-      ORDER BY total DESC
+      SELECT (SELECT SUM(s.balance_due) FROM "Sale" s WHERE ${validSale} AND ${openSale}) AS receivables,
+             (SELECT SUM(balance_due) FROM "Purchase" WHERE status <> 'CANCELLED' AND balance_due > 0
+              AND (payment_status IN ('PENDING','PARTIALLY_PAID') OR (is_legacy_import AND payment_status = 'COMPLETED'))) AS payables
     `,
-    prisma.salesReturn.aggregate({
-      where: salesReturnsWhere,
-      _sum: { refund_amount: true },
-      _count: { id: true },
-    }),
+    // CustomerPayment is an operational receipt. Allocations can span invoices and import types.
+    prisma.$queryRaw`
+      SELECT SUM(amount) FILTER (WHERE created_at ${period}) AS receipts,
+             SUM(amount) FILTER (WHERE is_void AND voided_at ${period}) AS reversals
+      FROM "CustomerPayment"
+      WHERE (created_at ${period} OR voided_at ${period}) AND amount > 0
+        AND payment_method IN ('CASH','CARD','MOBILE_MONEY')
+        AND ((NOT is_void AND voided_at IS NULL) OR (is_void AND voided_at >= created_at))
+        AND ${legacy !== true}
+    `,
+    prisma.$queryRaw`
+      SELECT c.name AS category, SUM(e.amount) AS amount, SUM(SUM(e.amount)) OVER () AS total
+      FROM "Expense" e JOIN "ExpenseCategory" c ON c.id = e.category_id
+      WHERE e.expense_date ${period} AND NOT e.is_cancelled ${legacyFilter(Prisma.sql`e.is_legacy_import`)}
+      GROUP BY c.name ORDER BY amount DESC
+    `,
     prisma.purchaseReturn.aggregate({
-      where: purchaseReturnsWhere,
+      where: { return_date: range, is_legacy_import: legacy },
       _sum: { total_amount: true },
-      _count: { id: true },
     }),
-  ])
+  ], { isolationLevel: 'RepeatableRead' })
 
-  const gross_sales = parseFloat(salesAgg._sum.total_amount || 0)
-  const sales_returns = parseFloat(salesReturnsAgg._sum.refund_amount || 0)
-  const net_sales = parseFloat((gross_sales - sales_returns).toFixed(2))
-  const purchase_returns = parseFloat(purchaseReturnsAgg._sum.total_amount || 0)
-  const cash_collected = parseFloat(salesAgg._sum.amount_paid || 0)
-  const credit_sales = parseFloat(salesAgg._sum.balance_due || 0)
-  const cogs = parseFloat(itemsAgg[0]?.cogs || 0)
-  const gross_profit = parseFloat((gross_sales - cogs).toFixed(2))
-  const net_gross_profit = parseFloat((net_sales - cogs).toFixed(2))
-  const operating_expenses = parseFloat(expensesAgg._sum.amount || 0)
-  const net_profit = parseFloat((gross_profit - operating_expenses).toFixed(2))
-  const net_profit_margin = gross_sales > 0 ? parseFloat(((net_profit / gross_sales) * 100).toFixed(2)) : 0
-  const gross_profit_margin = gross_sales > 0 ? parseFloat(((gross_profit / gross_sales) * 100).toFixed(2)) : 0
+  const gross_sales = toMoney(statement.billed)
+  const sales_returns = toMoney(statement.sales_returns)
+  const net_sales = gross_sales.minus(sales_returns)
+  const revenue = net_sales.minus(toMoney(statement.tax))
+  const cogs = toMoney(statement.cogs)
+  const grossProfit = revenue.minus(cogs)
+  const expenses = toMoney(categories[0]?.total)
+  const operatingProfit = grossProfit.minus(expenses)
+  const margin = profit => !statement.missing_cost && revenue.gt(0)
+    ? roundMoney(profit.mul(100).div(revenue)).toNumber() : null
+  const grossProfitAmount = statement.missing_cost ? null : grossProfit.toNumber()
+  const operatingProfitAmount = statement.missing_cost ? null : operatingProfit.toNumber()
+  const receivables = toMoney(debts.receivables)
+  const payables = toMoney(debts.payables)
+  const incompleteReceipts = statement.missing_checkout > 0 || Boolean(statement.uncertain_receipts)
+  const incompleteCollections = incompleteReceipts || Boolean(statement.uncertain_voids)
+  const receipts = toMoney(statement.receipts).plus(toMoney(repayments.receipts))
+  const voids = toMoney(statement.reversals).plus(toMoney(repayments.reversals))
+  const knownAmount = (amount, incomplete) => amount == null && incomplete ? null : toMoney(amount).toNumber()
+  const periodCheckout = knownAmount(statement.checkout, statement.missing_checkout > 0)
+  const periodOutstanding = toMoney(statement.outstanding).toNumber()
 
   return {
-    gross_sales,
-    sales_returns,
-    net_sales,
-    purchase_returns,
-    cash_collected,
-    credit_sales,
-    cogs,
-    gross_profit,
-    gross_profit_margin,
-    net_gross_profit,
-    operating_expenses,
-    net_profit,
-    net_profit_margin,
-    total_customer_receivables: parseFloat(customerDebtAgg._sum.balance_due || 0),
-    total_supplier_payables: parseFloat(supplierDebtAgg._sum.balance_due || 0),
-    expenses_by_category: expensesByCategory.map((c) => ({
-      category: c.category,
-      amount: parseFloat(c.total || 0),
-    })),
+    gross_sales: gross_sales.toNumber(),
+    sales_returns: sales_returns.toNumber(),
+    net_sales: net_sales.toNumber(), // Existing tax-inclusive net billing field
+    net_sales_revenue: revenue.toNumber(),
+    sales_tax: toMoney(statement.tax).toNumber(),
+    purchase_returns: toMoney(purchaseReturns._sum.total_amount).toNumber(),
+    period_sale_checkout_payments: periodCheckout,
+    period_sale_outstanding: periodOutstanding,
+    cash_collected: periodCheckout, // Compatibility alias covering all checkout tender methods
+    credit_sales: periodOutstanding,
+    original_credit_extended: statement.credit_known ? toMoney(statement.original_credit).toNumber() : null,
+    missing_checkout_sales: statement.missing_checkout,
+    checkout_collections: knownAmount(statement.receipts, incompleteReceipts),
+    incomplete_collections: incompleteCollections,
+    debt_repayments: toMoney(repayments.receipts).toNumber(),
+    collections_before_refunds: incompleteCollections ? null : receipts.minus(voids).toNumber(),
+    payment_reversals: statement.uncertain_voids ? null : voids.toNumber(),
+    recorded_refunds: toMoney(statement.recorded_refunds).toNumber(),
+    cogs: statement.missing_cost ? null : cogs.toNumber(),
+    incomplete_cost: statement.missing_cost,
+    imported_amounts: statement.has_imports || statement.imported_returns,
+    gross_profit: grossProfitAmount,
+    gross_profit_margin: margin(grossProfit),
+    net_gross_profit: grossProfitAmount,
+    operating_expenses: expenses.toNumber(),
+    operating_profit: operatingProfitAmount,
+    operating_profit_margin: margin(operatingProfit),
+    net_profit: operatingProfitAmount, // Compatibility aliases for this endpoint
+    net_profit_margin: margin(operatingProfit),
+    total_customer_receivables: receivables.toNumber(),
+    total_supplier_payables: payables.toNumber(),
+    net_trade_receivables: receivables.minus(payables).toNumber(),
+    expenses_by_category: categories.map(c => ({ category: c.category, amount: c.amount.toNumber() })),
   }
 }
 

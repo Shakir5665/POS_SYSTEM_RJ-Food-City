@@ -83,6 +83,23 @@ function KpiCard({ label, value, tooltip, subtitle, highlight = false, danger = 
   )
 }
 
+function StatementAmount({ value }) {
+  return value == null
+    ? <span className="text-gray-500">Unavailable</span>
+    : <span title={formatCurrency(value)}>{formatCompactCurrency(value)}</span>
+}
+
+function StatementRow({ label, value, color = 'text-gray-900', total = false }) {
+  return (
+    <div className={`flex justify-between items-center gap-3 ${total ? 'py-1' : 'py-2 border-b'}`}>
+      <span className={total ? 'text-sm font-medium text-gray-700' : 'text-sm text-gray-600'}>{label}</span>
+      <span className={`font-mono font-bold ${total ? 'text-base' : 'text-sm'} ${color}`}>
+        <StatementAmount value={value} />
+      </span>
+    </div>
+  )
+}
+
 export default function ReportsPage() {
   const { currency_symbol: currencySymbol = 'LKR' } = useSettings()
   const fmt = (v) => formatCurrency(v, currencySymbol)
@@ -874,94 +891,86 @@ export default function ReportsPage() {
                 <div className="space-y-6">
                   {/* P&L Metric Cards */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                    <div className="bg-white border border-gray-100 rounded-xl p-5 shadow-sm" title={formatCurrency(financialData.gross_sales)}>
-                      <p className="text-sm text-gray-500">Gross Sales Revenue</p>
+                    <div className="bg-white border border-gray-100 rounded-xl p-5 shadow-sm">
+                      <p className="text-sm text-gray-500">{financialData.imported_amounts ? 'Net Sales (billing basis)' : 'Net Sales Revenue'}</p>
                       <p className="text-2xl font-bold text-gray-900 mt-1">
-                        {formatCompactCurrency(financialData.gross_sales)}
+                        <StatementAmount value={financialData.net_sales_revenue} />
                       </p>
-                      <p className="text-xs text-gray-400 mt-1">Total billing volume</p>
+                      <p className="text-xs text-gray-400 mt-1">After returns and recorded sales tax</p>
                     </div>
 
-                    <div className="bg-white border border-gray-100 rounded-xl p-5 shadow-sm" title={formatCurrency(financialData.cogs)}>
+                    <div className="bg-white border border-gray-100 rounded-xl p-5 shadow-sm">
                       <p className="text-sm text-gray-500">Cost of Goods Sold (COGS)</p>
                       <p className="text-2xl font-bold text-gray-700 mt-1">
-                        {formatCompactCurrency(financialData.cogs)}
+                        <StatementAmount value={financialData.cogs} />
                       </p>
-                      <p className="text-xs text-gray-400 mt-1">Product acquisition cost</p>
+                      <p className="text-xs text-gray-400 mt-1">After recoverable restocks</p>
                     </div>
 
-                    <div className="bg-white border border-gray-100 rounded-xl p-5 shadow-sm" title={formatCurrency(financialData.gross_profit)}>
-                      <p className="text-sm text-gray-500">Gross Profit (Margin)</p>
+                    <div className="bg-white border border-gray-100 rounded-xl p-5 shadow-sm">
+                      <p className="text-sm text-gray-500">Gross Profit{financialData.imported_amounts && ' (billing basis)'}</p>
                       <p className="text-2xl font-bold text-primary-600 mt-1">
-                        {formatCompactCurrency(financialData.gross_profit)}
+                        <StatementAmount value={financialData.gross_profit} />
                       </p>
                       <p className="text-xs text-primary-500 mt-1">
-                        Margin: {financialData.gross_profit_margin}%
+                        {financialData.gross_profit_margin == null ? 'Margin unavailable' : `Margin ${financialData.gross_profit_margin}%`}
                       </p>
                     </div>
 
                     <div
-                      className={`border rounded-xl p-5 shadow-sm ${financialData.net_profit >= 0 ? 'bg-success-50/50 border-success-100' : 'bg-danger-50/50 border-danger-100'}`}
-                      title={formatCurrency(financialData.net_profit)}
+                      className={`border rounded-xl p-5 shadow-sm ${financialData.operating_profit == null ? 'bg-white border-gray-100' : financialData.operating_profit >= 0 ? 'bg-success-50/50 border-success-100' : 'bg-danger-50/50 border-danger-100'}`}
                     >
-                      <p className="text-sm text-gray-600 font-medium">Net Profit (Operating)</p>
-                      <p className={`text-2xl font-bold mt-1 ${financialData.net_profit >= 0 ? 'text-success-700' : 'text-danger-700'}`}>
-                        {formatCompactCurrency(financialData.net_profit)}
+                      <p className="text-sm text-gray-600 font-medium">Operating Profit{financialData.imported_amounts && ' (billing basis)'}</p>
+                      <p className={`text-2xl font-bold mt-1 ${financialData.operating_profit >= 0 ? 'text-success-700' : 'text-danger-700'}`}>
+                        <StatementAmount value={financialData.operating_profit} />
                       </p>
                       <p className="text-xs text-gray-500 mt-1">
-                        After OpEx: {financialData.net_profit_margin}%
+                        {financialData.operating_profit_margin == null ? 'Margin unavailable' : `Margin ${financialData.operating_profit_margin}%`}
                       </p>
                     </div>
                   </div>
 
-                  {/* Cash Flow & Position */}
+                  {(financialData.incomplete_cost || financialData.imported_amounts) && (
+                    <p className="text-xs text-gray-500">
+                      {financialData.incomplete_cost && 'Some items lack a usable cost or restock record. Profit is unavailable for this period. '}
+                      {financialData.imported_amounts && 'Imported sales use invoice totals, which may include carried balances. Historical tax and cost detail can be incomplete.'}
+                    </p>
+                  )}
+
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div className="bg-white p-5 rounded-xl border border-gray-200 space-y-3">
-                      <p className="text-xs font-bold uppercase tracking-wider text-gray-500">Sales Realization in Period</p>
-                      <div className="flex justify-between items-center py-2 border-b">
-                        <span className="text-sm text-gray-600">Immediate Cash / Digital Payments</span>
-                        <span className="text-sm font-mono font-bold text-success-600" title={formatCurrency(financialData.cash_collected)}>
-                          {formatCompactCurrency(financialData.cash_collected)}
-                        </span>
-                      </div>
-                      <div className="flex justify-between items-center py-2 border-b">
-                        <span className="text-sm text-gray-600">Uncollected Credit Extended</span>
-                        <span className="text-sm font-mono font-bold text-warning-700" title={formatCurrency(financialData.credit_sales)}>
-                          {formatCompactCurrency(financialData.credit_sales)}
-                        </span>
-                      </div>
-                      <div className="flex justify-between items-center py-1">
-                        <span className="text-sm font-medium text-gray-700">Total Period Billed</span>
-                        <span className="text-base font-mono font-bold text-gray-900" title={formatCurrency(financialData.gross_sales)}>
-                          {formatCompactCurrency(financialData.gross_sales)}
-                        </span>
-                      </div>
+                      <p className="text-xs font-bold uppercase tracking-wider text-gray-500">Sales Breakdown</p>
+                      <StatementRow label="Total Period Billed (including tax)" value={financialData.gross_sales} total />
+                      <StatementRow label="Recorded Checkout Payments on Period Sales" value={financialData.period_sale_checkout_payments} color="text-success-600" />
+                      {financialData.original_credit_extended != null && (
+                        <StatementRow label="Credit Extended at Checkout" value={financialData.original_credit_extended} color="text-warning-700" />
+                      )}
+                      <StatementRow label="Still Outstanding on Period Sales" value={financialData.period_sale_outstanding} color="text-warning-700" />
+                      <StatementRow label="Sales Returns in Period" value={financialData.sales_returns} />
+                      {financialData.sales_tax !== 0 && <StatementRow label="Sales Tax in Period Billing" value={financialData.sales_tax} />}
+                      <p className="text-xs text-gray-500">Billing reflects later invoice edits, cancellations and full refunds.</p>
+                      {financialData.missing_checkout_sales > 0 && (
+                        <p className="text-xs text-gray-500">Checkout history is unavailable for {financialData.missing_checkout_sales} {financialData.missing_checkout_sales === 1 ? 'sale' : 'sales'}. Only supported payments are shown.</p>
+                      )}
                     </div>
 
                     <div className="bg-white p-5 rounded-xl border border-gray-200 space-y-3">
-                      <p className="text-xs font-bold uppercase tracking-wider text-gray-500">Global Working Debt Balance</p>
-                      <div className="flex justify-between items-center py-2 border-b">
-                        <span className="text-sm text-gray-600">Customer Receivables (Money owed to you)</span>
-                        <span className="text-sm font-mono font-bold text-primary-700" title={formatCurrency(financialData.total_customer_receivables)}>
-                          {formatCompactCurrency(financialData.total_customer_receivables)}
-                        </span>
-                      </div>
-                      <div className="flex justify-between items-center py-2 border-b">
-                        <span className="text-sm text-gray-600">Supplier Payables (Money you owe vendors)</span>
-                        <span className="text-sm font-mono font-bold text-danger-600" title={formatCurrency(financialData.total_supplier_payables)}>
-                          {formatCompactCurrency(financialData.total_supplier_payables)}
-                        </span>
-                      </div>
-                      <div className="flex justify-between items-center py-1">
-                        <span className="text-sm font-medium text-gray-700">Net Working Capital Stance</span>
-                        <span
-                          className={`text-base font-mono font-bold ${financialData.total_customer_receivables >= financialData.total_supplier_payables ? 'text-success-600' : 'text-danger-600'}`}
-                          title={formatCurrency(financialData.total_customer_receivables - financialData.total_supplier_payables)}
-                        >
-                          {formatCompactCurrency(financialData.total_customer_receivables - financialData.total_supplier_payables)}
-                        </span>
-                      </div>
+                      <p className="text-xs font-bold uppercase tracking-wider text-gray-500">Customer Collections in Period</p>
+                      <StatementRow label="Recorded Checkout Collections" value={financialData.checkout_collections} color="text-success-600" />
+                      <StatementRow label="Recorded Customer Debt Repayments" value={financialData.debt_repayments} color="text-success-600" />
+                      <StatementRow label="Recorded Payment Voids" value={financialData.payment_reversals} color="text-danger-600" />
+                      <StatementRow label="Collections After Voids, Before Refunds" value={financialData.collections_before_refunds} total />
+                      <StatementRow label="Returns Recorded for Cash, Card or Mobile Refund" value={financialData.recorded_refunds} color="text-danger-600" />
+                      {financialData.incomplete_collections && <p className="text-xs text-gray-500">Missing or changed checkout records limit the collection totals.</p>}
+                      <p className="text-xs text-gray-500">Receipts and voids use their transaction dates. Live return records identify the refund method. A complete payout history is unavailable.</p>
                     </div>
+                  </div>
+
+                  <div className="bg-white p-5 rounded-xl border border-gray-200 space-y-3">
+                    <p className="text-xs font-bold uppercase tracking-wider text-gray-500">Current Debt Position — All Dates</p>
+                    <StatementRow label="Customer Receivables" value={financialData.total_customer_receivables} color="text-primary-700" />
+                    <StatementRow label="Supplier Payables" value={financialData.total_supplier_payables} color="text-danger-600" />
+                    <StatementRow label="Net Trade Receivables" value={financialData.net_trade_receivables} color={financialData.net_trade_receivables >= 0 ? 'text-success-600' : 'text-danger-600'} total />
                   </div>
 
                   {/* Expenses by Category Table */}
