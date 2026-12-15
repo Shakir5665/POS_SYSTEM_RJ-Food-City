@@ -261,6 +261,48 @@ describe('POSPage & CartItem interactions', () => {
     expect(cartRows[1]).not.toHaveClass('bg-gradient-to-br')
   })
 
+  it('targets the last scan with F3 and F4 regardless of focus or selected row', async () => {
+    renderPOSPage()
+    const milk = await screen.findByTestId('product-card-prod-1')
+    const search = screen.getByPlaceholderText(/Search by SKU, name, or scan barcode/i)
+    fireEvent.keyDown(search, { key: 'F4' })
+    for (const code of ['111111', '222222', '111111']) {
+      for (const key of code) fireEvent.keyDown(window, { key })
+      fireEvent.keyDown(window, { key: 'Enter' })
+    }
+    await waitFor(() => expect(screen.getByTestId('cart-qty-prod-1')).toHaveValue('2'))
+    const discount = screen.getByTestId('predefined-discount-toggle-prod-1')
+    const wholesale = screen.getByTestId('wholesale-toggle-prod-1')
+    const butterQty = screen.getByTestId('cart-qty-prod-2')
+    fireEvent.focus(search)
+    fireEvent.keyDown(search, { key: 'F4' })
+    expect(discount).not.toBeChecked()
+    fireEvent.keyDown(search, { key: 'F4', repeat: true })
+    expect(discount).not.toBeChecked()
+    fireEvent.focus(butterQty)
+    fireEvent.keyDown(butterQty, { key: 'F4' })
+    expect(discount).toBeChecked()
+    fireEvent.keyDown(butterQty, { key: 'F3' })
+    expect(wholesale).toBeChecked()
+    expect(screen.getByTestId('wholesale-toggle-prod-2')).not.toBeChecked()
+    fireEvent.keyDown(milk, { key: 'F3' })
+    expect(wholesale).not.toBeChecked()
+
+    fireEvent.click(screen.getByTitle('Clear cart'))
+    fireEvent.keyDown(window, { key: 'F3' })
+    expect(wholesale).not.toBeChecked()
+    fireEvent.click(screen.getByText('Keep bill'))
+
+    fireEvent.click(document.querySelector('#cart-item-prod-1 [title="Remove item"]'))
+    fireEvent.keyDown(search, { key: 'F3' })
+    expect(screen.getByTestId('wholesale-toggle-prod-2')).toBeChecked()
+    fireEvent.click(screen.getByTitle('Clear cart'))
+    fireEvent.click(screen.getByText('Clear bill'))
+    fireEvent.keyDown(search, { key: 'F4' })
+    expect(screen.queryByText('Clear this bill?')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('cart-qty-prod-2')).not.toBeInTheDocument()
+  })
+
   it('keeps a barcode scan out of a focused cart quantity input', async () => {
     renderPOSPage()
     await screen.findByTestId('product-card-prod-1')

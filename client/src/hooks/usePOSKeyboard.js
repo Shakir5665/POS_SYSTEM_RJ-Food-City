@@ -1,4 +1,4 @@
-import { useState, useEffect, useLayoutEffect, useRef } from 'react'
+import { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react'
 
 const getPosProductColumnCount = (width) => {
   if (typeof window === 'undefined' && width == null) return 2
@@ -16,6 +16,7 @@ const getPosProductColumnCount = (width) => {
 export function usePOSKeyboard({
   products = [],
   cartItems = [],
+  lastAddedId,
   onAddProduct,
   onIncrementCartItem,
   onUpdateCartQuantity,
@@ -24,14 +25,13 @@ export function usePOSKeyboard({
   onSetCartWholesale,
   onToggleCartDiscount,
   onOpenPayment,
-  onOpenClearConfirm,
-  onOpenCustomerModal,
+  onToggleCustomerSearch,
   isModalOpen = false,
   searchRef,
   productGridRef,
 }) {
   const [selectedProductIndex, setSelectedProductIndex] = useState(0)
-  const [selectedCartIndex, setSelectedCartIndex] = useState(-1)
+  const [selectedCartId, setSelectedCartId] = useState(null)
   const [activeZone, setActiveZone] = useState('SEARCH') // 'SEARCH' | 'PRODUCTS' | 'CART'
   const [productColumnCount, setProductColumnCount] = useState(getPosProductColumnCount)
 
@@ -59,9 +59,17 @@ export function usePOSKeyboard({
     ? 0
     : Math.min(selectedProductIndex, products.length - 1)
 
-  const safeCartIndex = cartItems.length === 0
-    ? -1
-    : Math.min(selectedCartIndex, cartItems.length - 1)
+  // Keep selection on the same product when another row is removed.
+  const selectedIndex = activeZone === 'CART'
+    ? cartItems.findIndex(row => row.product_id === selectedCartId)
+    : -1
+  const safeCartIndex = selectedIndex >= 0
+    ? selectedIndex
+    : cartItems.findIndex(row => row.product_id === lastAddedId)
+  const activeCartItem = cartItems[safeCartIndex]
+  const setSelectedCartIndex = useCallback((index) => {
+    setSelectedCartId(cartItems[index]?.product_id ?? null)
+  }, [cartItems])
 
   const handlerRef = useRef(null)
   useLayoutEffect(() => {
@@ -87,28 +95,20 @@ export function usePOSKeyboard({
         return
       }
 
-      if ((e.key === 'F3' || e.key === 'F4') && activeZone === 'CART') {
+      if (e.key === 'F3' || e.key === 'F4') {
         if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return
-        const item = cartItems[safeCartIndex]
-        if (!item) return
         e.preventDefault()
         if (e.repeat) return
+        const item = activeCartItem
+        if (!item) return
         if (e.key === 'F3') onSetCartWholesale?.(item.product_id, !item.is_wholesale)
         else onToggleCartDiscount?.(item)
         return
       }
 
-      if (e.key === 'F4') {
-        e.preventDefault()
-        if (cartItems.length > 0) {
-          onOpenClearConfirm?.()
-        }
-        return
-      }
-
       if (e.key === 'F5') {
         e.preventDefault()
-        onOpenCustomerModal?.()
+        if (!e.repeat) onToggleCustomerSearch?.()
         return
       }
 
@@ -198,7 +198,7 @@ export function usePOSKeyboard({
 
       // Cart navigation
       if (activeZone === 'CART' && cartItems.length > 0) {
-        const currentItem = cartItems[safeCartIndex >= 0 ? safeCartIndex : 0]
+        const currentItem = activeCartItem
 
         if (e.key === 'ArrowDown') {
           e.preventDefault()
@@ -262,6 +262,8 @@ export function usePOSKeyboard({
   }, [
     products,
     cartItems,
+    activeCartItem,
+    setSelectedCartIndex,
     safeProductIndex,
     safeCartIndex,
     activeZone,
@@ -275,8 +277,7 @@ export function usePOSKeyboard({
     onSetCartWholesale,
     onToggleCartDiscount,
     onOpenPayment,
-    onOpenClearConfirm,
-    onOpenCustomerModal,
+    onToggleCustomerSearch,
     searchRef,
   ])
 
@@ -289,7 +290,7 @@ export function usePOSKeyboard({
   return {
     selectedProductIndex: safeProductIndex,
     setSelectedProductIndex,
-    selectedCartIndex: safeCartIndex,
+    activeCartItem,
     setSelectedCartIndex,
     activeZone,
     setActiveZone,

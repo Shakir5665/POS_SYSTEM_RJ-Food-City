@@ -4,7 +4,7 @@ import { useProductSearch } from '../hooks/useProductSearch'
 import { PosCatalog } from '../utils/posCatalog'
 import { compareProductMatches, scoreProductMatch } from '../utils/productSearch'
 import { staffMessage } from '../utils/staffMessage'
-import { useState, useEffect, useEffectEvent, useLayoutEffect, useRef, useCallback, useMemo, memo } from 'react'
+import { useState, useEffect, useEffectEvent, useLayoutEffect, useImperativeHandle, useRef, useCallback, useMemo, memo } from 'react'
 import { useNavigate } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import { useCart } from '../hooks/useCart'
@@ -487,7 +487,7 @@ function QuickCustomerModal({ isOpen, onClose, onCustomerCreated }) {
 }
 
 // ─── Customer Search Modal ─────────────────────────────────────────────────────
-export const InlineCustomerSelector = memo(function InlineCustomerSelector({ customer, customersList = [], onSelect, onOpenQuickCustomer }) {
+export const InlineCustomerSelector = memo(function InlineCustomerSelector({ customer, customersList = [], onSelect, onOpenQuickCustomer, toggleRef, searchRef }) {
   const [isOpen, setIsOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [extraCustomers, setExtraCustomers] = useState([])
@@ -500,6 +500,20 @@ export const InlineCustomerSelector = memo(function InlineCustomerSelector({ cus
     if (!isOpen) setResolvedCustomerQuery(null)
     setIsOpen(true)
   }
+
+  useImperativeHandle(toggleRef, () => () => {
+    if (isOpen) {
+      setIsOpen(false)
+      searchRef.current?.focus()
+      searchRef.current?.select()
+    } else {
+      openSelector()
+    }
+  })
+
+  useLayoutEffect(() => {
+    if (isOpen) inputRef.current?.focus()
+  }, [isOpen])
 
   const localCustomers = useMemo(() => {
     if (isOpen && resolvedCustomerQuery === query.trim()) return extraCustomers
@@ -596,10 +610,7 @@ export const InlineCustomerSelector = memo(function InlineCustomerSelector({ cus
       {customer && !isOpen ? (
         <div className="flex items-center justify-between px-3 py-1.5 rounded-xl border border-primary-200/90 bg-primary-50/80 backdrop-blur-sm hover:bg-primary-50 transition shadow-2xs">
           <div
-            onClick={() => {
-              openSelector()
-              setTimeout(() => inputRef.current?.focus(), 50)
-            }}
+            onClick={openSelector}
             className="flex-1 min-w-0 cursor-pointer flex items-center gap-2"
           >
             <svg className="w-4 h-4 text-primary-600 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
@@ -1164,6 +1175,7 @@ export const CartItem = memo(function CartItem({
     <div
       id={`cart-item-${item.product_id}`}
       data-cart-item
+      tabIndex={-1}
       onFocusCapture={() => onFocusItem?.(index)}
       className={`relative rounded-xl p-2 transition-colors ${
         isHighlighted
@@ -1843,11 +1855,18 @@ export default function POSPage() {
   scannerModalRef.current = isAnyModalOpen || isSubmitting
 
   const searchRef = useRef(null)
+  const toggleCustomerSearchRef = useRef(null)
   const productGridViewportRef = useRef(null)
   const cartContainerRef = useRef(null)
   const cartEndRef = useRef(null)
-  const lastAddedProductIdRef = useRef(null)
-  const [lastAddedId, setLastAddedId] = useState(null)
+  const additionOrderRef = useRef(null)
+  if (additionOrderRef.current === null) {
+    additionOrderRef.current = new Set(items.map((item) => item.product_id))
+  }
+  const [lastAddedId, setLastAddedId] = useState(items.at(-1)?.product_id ?? null)
+  useLayoutEffect(() => {
+    if (items.length === 0) additionOrderRef.current.clear()
+  }, [items.length])
   const pendingCartScrollRef = useRef(null)
   const [quantityFocusRequest, setQuantityFocusRequest] = useState({ productId: null, revision: 0 })
   const productIdIndexRef = useRef(catalog.byId)
@@ -2388,8 +2407,11 @@ export default function POSPage() {
       return false
     }
     catalog.pinned.add(productId)
-    lastAddedProductIdRef.current = productId
+    // Rescanning an existing row moves it to the end of the addition order.
+    additionOrderRef.current.delete(productId)
+    additionOrderRef.current.add(productId)
     setLastAddedId(productId)
+    setActiveZoneRef.current?.('SEARCH')
     pendingCartScrollRef.current = productId
     setQuantityFocusRequest((current) => {
       if (!focusQuantity) return current.productId === null ? current : { ...current, productId: null }
@@ -2421,10 +2443,8 @@ export default function POSPage() {
   }, [updateQuantity])
 
   const handleCartRemove = useCallback((productId) => {
-    if (lastAddedProductIdRef.current === productId) {
-      lastAddedProductIdRef.current = [...itemsRef.current].reverse().find((item) => item.product_id !== productId)?.product_id || null
-    }
-    setLastAddedId((current) => (current === productId ? null : current))
+    additionOrderRef.current.delete(productId)
+    setLastAddedId([...additionOrderRef.current].at(-1) ?? null)
     removeItem(productId)
   }, [removeItem])
 
@@ -2487,7 +2507,7 @@ export default function POSPage() {
   const {
     selectedProductIndex,
     setSelectedProductIndex,
-    selectedCartIndex,
+    activeCartItem,
     setSelectedCartIndex,
     activeZone,
     setActiveZone,
@@ -2495,6 +2515,7 @@ export default function POSPage() {
   } = usePOSKeyboard({
     products,
     cartItems: items,
+    lastAddedId,
     onAddProduct: handleAddProduct,
     onIncrementCartItem: handleCartIncrement,
     onUpdateCartQuantity: handleCartQuantityUpdate,
@@ -2519,13 +2540,7 @@ export default function POSPage() {
       }
     },
     onOpenPayment: () => handleOpenPayment(),
-    onOpenClearConfirm: () => openClearConfirm(),
-    onOpenCustomerModal: () => {
-      const input = document.querySelector('[data-testid="customer-search-inline-input"]')
-      if (input) {
-        input.focus()
-      }
-    },
+    onToggleCustomerSearch: () => toggleCustomerSearchRef.current?.(),
     isModalOpen: isAnyModalOpen || showLogoutModal || isSubmitting,
     searchRef,
     productGridRef: productGridViewportRef,
@@ -3190,12 +3205,11 @@ export default function POSPage() {
 
               if (e.key === 'Enter') {
                 if (!e.currentTarget.value.trim()) {
-                  let lastProductId = lastAddedProductIdRef.current
+                  let lastProductId = lastAddedId
                   let lastItemIndex = items.findIndex((item) => item.product_id === lastProductId)
                   if (lastItemIndex < 0 && items.length > 0) {
                     lastItemIndex = items.length - 1
                     lastProductId = items[lastItemIndex].product_id
-                    lastAddedProductIdRef.current = lastProductId
                   }
                   if (lastItemIndex >= 0) {
                     e.preventDefault()
@@ -3505,7 +3519,7 @@ export default function POSPage() {
             <button
               onClick={openClearConfirm}
               className="text-xs font-bold text-danger-500 hover:text-danger-700 hover:bg-danger-50 px-2.5 py-1 rounded-lg transition"
-              title="Clear cart (F4 outside the cart rows)"
+              title="Clear cart"
             >
               Clear
             </button>
@@ -3515,6 +3529,8 @@ export default function POSPage() {
         {/* Inline customer selector with Quick Register button */}
         <div className="flex items-center gap-2 border-b border-slate-100 bg-slate-50/80 px-5 py-2.5">
           <InlineCustomerSelector
+            toggleRef={toggleCustomerSearchRef}
+            searchRef={searchRef}
             customer={customer}
             customersList={allCustomers}
             onSelect={handleCustomerChange}
@@ -3563,9 +3579,7 @@ export default function POSPage() {
                   item={item}
                   index={idx}
                   maxStock={getAvailableStockForItem(item, cartStockIndex, productIdIndexRef.current.get(item.product_id))}
-                  isHighlighted={activeZone === 'CART' && selectedCartIndex >= 0
-                    ? selectedCartIndex === idx
-                    : item.product_id === lastAddedId}
+                  isHighlighted={item === activeCartItem}
                   focusSignal={quantityFocusRequest.productId === item.product_id ? quantityFocusRequest.revision : 0}
                   onUpdate={handleCartQuantityUpdate}
                   onIncrement={handleCartIncrement}
