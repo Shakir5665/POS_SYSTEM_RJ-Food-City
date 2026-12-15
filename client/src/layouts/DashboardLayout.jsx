@@ -12,8 +12,12 @@ const iconColors = {
   pos: ['#4f46e5', '#e0e7ff'],
   dashboard: ['#2563eb', '#dbeafe'],
   sales: ['#059669', '#d1fae5'],
+  salesReturn: ['#d60072', '#fce7f3'],
   customers: ['#0891b2', '#cffafe'],
   products: ['#d97706', '#fef3c7'],
+  categories: ['#4f46e5', '#e0e7ff'],
+  variations: ['#0891b2', '#cffafe'],
+  brands: ['#9333ea', '#f3e8ff'],
   inventory: ['#9333ea', '#f3e8ff'],
   purchases: ['#0d9488', '#ccfbf1'],
   suppliers: ['#ea580c', '#ffedd5'],
@@ -86,19 +90,6 @@ function NavItem({ to, icon, label, end = false, onClick }) {
   )
 }
 
-function SubNavItem({ to, label, onClick }) {
-  return (
-    <NavLink to={to} onClick={onClick} className="sidebar-child">
-      {({ isActive }) => (
-        <>
-          {isActive && <DecorativeWave />}
-          <span>{label}</span>
-        </>
-      )}
-    </NavLink>
-  )
-}
-
 function ExpandableNavGroup({ icon, label, children, activePaths = [] }) {
   const submenuId = useId()
   const location = useLocation()
@@ -141,6 +132,29 @@ function ExpandableNavGroup({ icon, label, children, activePaths = [] }) {
 }
 
 const icons = {
+  salesReturn: (
+    <svg fill="none" viewBox="0 0 24 24" stroke="currentColor">
+      <path strokeLinecap="round" strokeLinejoin="round" d="M9 4l-6 6 6 6M3 10h10a8 8 0 018 8v2" />
+    </svg>
+  ),
+  categories: (
+    <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeLinejoin="round">
+      <path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z" />
+    </svg>
+  ),
+  variations: (
+    <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeLinecap="round">
+      <path d="M3 7h3m6 0h9M3 17h9m6 0h3" />
+      <circle cx="9" cy="7" r="3" />
+      <circle cx="15" cy="17" r="3" />
+    </svg>
+  ),
+  brands: (
+    <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeLinejoin="round">
+      <path d="M3 3h9l10 10-9 9L3 12Z" />
+      <circle cx="8" cy="8" r="1" />
+    </svg>
+  ),
   pos: (
     <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
       <path strokeLinecap="round" strokeLinejoin="round" d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z" />
@@ -295,8 +309,8 @@ export function DashboardLayout({ children }) {
               <>
                 <NavItem to="/dashboard" icon="dashboard" label="Dashboard" onClick={closeSidebar} />
                 <ExpandableNavGroup icon="sales" label="Sales" activePaths={['/app/sales', '/sales', '/app/sale-return']}>
-                  <SubNavItem to="/app/sales" label="Sales" onClick={closeSidebar} />
-                  <SubNavItem to="/app/sale-return" label="Sales Return" onClick={closeSidebar} />
+                  <NavItem to="/app/sales" icon="sales" label="Sales" onClick={closeSidebar} />
+                  <NavItem to="/app/sale-return" icon="salesReturn" label="Sales Return" onClick={closeSidebar} />
                 </ExpandableNavGroup>
                 <NavItem to="/customers" icon="customers" label="Customers" onClick={closeSidebar} />
               </>
@@ -311,10 +325,10 @@ export function DashboardLayout({ children }) {
                   label="Products"
                   activePaths={['/app/products', '/products', '/app/product-categories', '/app/variations', '/app/brands']}
                 >
-                  <SubNavItem to="/app/products" label="Products List" onClick={closeSidebar} />
-                  <SubNavItem to="/app/product-categories" label="Product Categories" onClick={closeSidebar} />
-                  <SubNavItem to="/app/variations" label="Variations" onClick={closeSidebar} />
-                  <SubNavItem to="/app/brands" label="Brands" onClick={closeSidebar} />
+                  <NavItem to="/app/products" icon="products" label="Products List" onClick={closeSidebar} />
+                  <NavItem to="/app/product-categories" icon="categories" label="Product Categories" onClick={closeSidebar} />
+                  <NavItem to="/app/variations" icon="variations" label="Variations" onClick={closeSidebar} />
+                  <NavItem to="/app/brands" icon="brands" label="Brands" onClick={closeSidebar} />
                 </ExpandableNavGroup>
                 <NavItem to="/inventory" icon="inventory" label="Inventory" onClick={closeSidebar} />
               </SidebarGroup>
