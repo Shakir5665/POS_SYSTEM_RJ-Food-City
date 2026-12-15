@@ -1,89 +1,106 @@
 import { navigateSelect } from '../utils/arrowNavigation'
-import { useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { NavLink, useNavigate, useLocation } from 'react-router-dom'
 import { useAuth } from '../hooks/useAuth'
 import { useSettings } from '../hooks/useSettings'
 import { LogoutModal } from '../components/LogoutModal'
 import toast from 'react-hot-toast'
+import './DashboardSidebar.css'
 
-function NavItem({ to, icon, label, end = false, badge = null, onClick = null, iconColor = 'text-blue-600 bg-blue-50 border-blue-200/60' }) {
+// The icon key also selects the navigation item's color pair.
+const iconColors = {
+  pos: ['#4f46e5', '#e0e7ff'],
+  dashboard: ['#2563eb', '#dbeafe'],
+  sales: ['#059669', '#d1fae5'],
+  customers: ['#0891b2', '#cffafe'],
+  products: ['#d97706', '#fef3c7'],
+  inventory: ['#9333ea', '#f3e8ff'],
+  purchases: ['#0d9488', '#ccfbf1'],
+  suppliers: ['#ea580c', '#ffedd5'],
+  finance: ['#16a34a', '#dcfce7'],
+  reports: ['#c026d3', '#fae8ff'],
+  settings: ['#6d28d9', '#ede9fe'],
+  users: ['#e11d48', '#ffe4e6'],
+  migration: ['#a21caf', '#fae8ff'],
+}
+
+function DecorativeWave() {
+  const id = useId()
   return (
-    <NavLink
-      to={to}
-      end={end}
-      onClick={onClick}
-      className={({ isActive }) =>
-        `group relative flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-bold tracking-wide transition-all duration-200 ${
-          isActive
-            ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-primary-glow font-bold'
-            : 'text-slate-700 hover:text-slate-950 hover:bg-white/90 hover:shadow-2xs active:scale-[0.99]'
-        }`
-      }
-    >
+    <svg className="sidebar-wave" viewBox="0 0 240 80" preserveAspectRatio="none" aria-hidden="true">
+      <defs>
+        <linearGradient id={id} x1="0" y1="1" x2="1" y2="0">
+          <stop stopColor="var(--wave-start)" stopOpacity="0" />
+          <stop offset=".52" stopColor="var(--wave-start)" />
+          <stop offset="1" stopColor="var(--wave-end)" />
+        </linearGradient>
+      </defs>
+      <g fill={`url(#${id})`}>
+        <path opacity=".19" d="M0 80C58 74 76 22 131 39S195 11 240 3V80Z" />
+        <path opacity=".29" d="M22 80C94 71 115 67 157 40S208 28 240 17V80Z" />
+      </g>
+    </svg>
+  )
+}
+
+function SidebarBrand({ logoUrl, storeName, storeNameColor }) {
+  return (
+    <div className="sidebar-brand">
+      <DecorativeWave />
+      <img src={logoUrl || '/logo.png'} alt="Store Logo" />
+      <div className="sidebar-identity">
+        <p style={{ color: storeNameColor || '#1e40af' }} title={storeName || 'Store'}>
+          {storeName || 'Store'}
+        </p>
+      </div>
+    </div>
+  )
+}
+
+function SidebarGroup({ title, children }) {
+  return (
+    <section className="sidebar-group sidebar-panel" aria-label={title}>
+      {children}
+    </section>
+  )
+}
+
+function NavContent({ icon, label, active }) {
+  const [ink, tint] = iconColors[icon]
+  return (
+    <>
+      {active && <DecorativeWave />}
+      <span className="sidebar-icon" aria-hidden="true" style={{ '--ink': ink, '--tint': tint }}>
+        {icons[icon]}
+      </span>
+      <span className="sidebar-label">{label}</span>
+    </>
+  )
+}
+
+function NavItem({ to, icon, label, end = false, onClick }) {
+  return (
+    <NavLink to={to} end={end} onClick={onClick} className="sidebar-item">
+      {({ isActive }) => <NavContent icon={icon} label={label} active={isActive} />}
+    </NavLink>
+  )
+}
+
+function SubNavItem({ to, label, onClick }) {
+  return (
+    <NavLink to={to} onClick={onClick} className="sidebar-child">
       {({ isActive }) => (
         <>
-          <div className="flex items-center gap-3 min-w-0">
-            <span
-              className={`w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0 transition-all duration-200 group-hover:scale-105 ${
-                isActive
-                  ? 'bg-white/20 text-white shadow-2xs'
-                  : `${iconColor} border shadow-2xs group-hover:brightness-105`
-              }`}
-            >
-              <span className="w-4 h-4">{icon}</span>
-            </span>
-            <span className="truncate">{label}</span>
-          </div>
-          {badge && (
-            <span
-              className={`ml-2 px-1.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider transition-colors ${
-                isActive
-                  ? 'bg-white/20 text-white'
-                  : 'bg-blue-50 text-blue-700 border border-blue-200/80 group-hover:bg-blue-100'
-              }`}
-            >
-              {badge}
-            </span>
-          )}
-          {isActive && (
-            <span className="absolute right-2 w-1.5 h-1.5 rounded-full bg-white shadow-xs" />
-          )}
+          {isActive && <DecorativeWave />}
+          <span>{label}</span>
         </>
       )}
     </NavLink>
   )
 }
 
-function SubNavItem({ to, label, onClick = null }) {
-  return (
-    <NavLink
-      to={to}
-      onClick={onClick}
-      className={({ isActive }) =>
-        `group relative flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-bold transition-all duration-150 ${
-          isActive
-            ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white font-bold shadow-2xs shadow-blue-500/25'
-            : 'text-slate-600 hover:text-slate-900 hover:bg-white/90 hover:shadow-2xs'
-        }`
-      }
-    >
-      {({ isActive }) => (
-        <>
-          <span
-            className={`w-1.5 h-1.5 rounded-full transition-all duration-200 flex-shrink-0 ${
-              isActive
-                ? 'bg-white scale-125'
-                : 'bg-slate-300 group-hover:bg-blue-600 group-hover:scale-125'
-            }`}
-          />
-          <span className="truncate">{label}</span>
-        </>
-      )}
-    </NavLink>
-  )
-}
-
-function ExpandableNavGroup({ icon, label, children, activePaths = [], iconColor = 'text-blue-600 bg-blue-50 border-blue-200/60' }) {
+function ExpandableNavGroup({ icon, label, children, activePaths = [] }) {
+  const submenuId = useId()
   const location = useLocation()
   const isAnyChildActive = activePaths.some(
     (p) => location.pathname === p || location.pathname.startsWith(`${p}/`)
@@ -100,51 +117,25 @@ function ExpandableNavGroup({ icon, label, children, activePaths = [], iconColor
   const isOpen = userToggled !== null ? userToggled : isAnyChildActive
 
   return (
-    <div className="space-y-1">
+    <div>
       <button
         type="button"
         onClick={() => setUserToggled(!isOpen)}
-        className={`w-full group flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-bold transition-all duration-200 select-none ${
-          isAnyChildActive
-            ? 'text-blue-700 bg-blue-50/90 font-bold border border-blue-200/70 shadow-2xs'
-            : 'text-slate-700 hover:text-slate-950 hover:bg-white/90 hover:shadow-2xs'
-        }`}
+        aria-expanded={isOpen}
+        aria-controls={submenuId}
+        className="sidebar-item"
+        data-active={isAnyChildActive}
       >
-        <div className="flex items-center gap-3 min-w-0">
-          <span
-            className={`w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0 transition-all duration-200 group-hover:scale-105 ${
-              isAnyChildActive
-                ? 'bg-blue-600 text-white shadow-2xs'
-                : `${iconColor} border shadow-2xs group-hover:brightness-105`
-            }`}
-          >
-            <span className="w-4 h-4">{icon}</span>
-          </span>
-          <span className="truncate">{label}</span>
-        </div>
-        <div className="flex items-center gap-1.5">
-          {isAnyChildActive && (
-            <span className="w-1.5 h-1.5 rounded-full bg-blue-600 animate-pulse" />
-          )}
-          <svg
-            className={`w-3.5 h-3.5 text-slate-400 transition-transform duration-250 ease-out group-hover:text-slate-700 ${
-              isOpen ? 'rotate-90 text-blue-600' : ''
-            }`}
-            fill="none"
-            viewBox="0 0 24 24"
-            stroke="currentColor"
-            strokeWidth={2}
-          >
-            <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
-          </svg>
-        </div>
+        <NavContent icon={icon} label={label} active={isAnyChildActive} />
+        <svg className="sidebar-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden="true">
+          <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
+        </svg>
       </button>
-
-      {isOpen && (
-        <div className="pl-4 pr-1 py-1 space-y-1 border-l-2 border-indigo-100 ml-4.5 animate-in fade-in slide-in-from-top-1 duration-150">
-          {children}
+      <div className="sidebar-submenu" id={submenuId} inert={!isOpen}>
+        <div>
+          <div className="sidebar-children">{children}</div>
         </div>
-      )}
+      </div>
     </div>
   )
 }
@@ -218,11 +209,21 @@ const icons = {
   ),
 }
 
-const roleBadge = {
-  SUPERADMIN: 'bg-violet-50 text-violet-700 border border-violet-200/80',
-  ADMIN: 'bg-rose-50 text-rose-700 border border-rose-200/80',
-  MANAGER: 'bg-amber-50 text-amber-700 border border-amber-200/80',
-  CASHIER: 'bg-emerald-50 text-emerald-700 border border-emerald-200/80',
+function SidebarProfile({ user, onLogout }) {
+  return (
+    <div className="sidebar-profile">
+      <span className="sidebar-avatar" aria-hidden="true">{user?.full_name?.[0]?.toUpperCase()}</span>
+      <div className="sidebar-identity">
+        <p title={user?.full_name}>{user?.full_name}</p>
+        <span>{user?.role}</span>
+      </div>
+      <button type="button" onClick={onLogout} title="Sign out" aria-label="Sign out">
+        <svg width="20" height="20" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden="true">
+          <path strokeLinecap="round" strokeLinejoin="round" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
+        </svg>
+      </button>
+    </div>
+  )
 }
 
 export function DashboardLayout({ children }) {
@@ -230,9 +231,16 @@ export function DashboardLayout({ children }) {
   const { logo_url: logoUrl, store_name: storeName, store_name_color: storeNameColor } = useSettings()
   const navigate = useNavigate()
   const [sidebarOpen, setSidebarOpen] = useState(false)
+  const sidebarRef = useRef(null)
+  const menuButtonRef = useRef(null)
+  const closeSidebar = () => setSidebarOpen(false)
   const [showLogoutModal, setShowLogoutModal] = useState(false)
   const [logoutError, setLogoutError] = useState('')
   const [isLoggingOut, setIsLoggingOut] = useState(false)
+
+  useEffect(() => {
+    if (sidebarOpen) sidebarRef.current?.focus()
+  }, [sidebarOpen])
 
   async function handleConfirmLogout() {
     setLogoutError('')
@@ -259,202 +267,85 @@ export function DashboardLayout({ children }) {
       {sidebarOpen && (
         <div
           className="fixed inset-0 z-40 bg-slate-900/40 backdrop-blur-xs lg:hidden transition-opacity"
-          onClick={() => setSidebarOpen(false)}
+          onClick={closeSidebar}
         />
       )}
 
-      {/* Floating Glass Sidebar */}
       <aside
-        className={`app-sidebar fixed inset-y-0 left-0 z-50 w-64 bg-white/85 backdrop-blur-2xl border-r border-slate-200/80 shadow-glass-md flex flex-col transition-transform duration-200 lg:static lg:translate-x-0
+        id="dashboard-sidebar"
+        ref={sidebarRef}
+        tabIndex={-1}
+        aria-label="Store menu"
+        onKeyDown={(event) => {
+          if (sidebarOpen && event.key === 'Escape') {
+            closeSidebar()
+            menuButtonRef.current?.focus()
+          }
+        }}
+        className={`app-sidebar fixed inset-y-0 left-0 z-50 flex flex-col lg:relative lg:translate-x-0
           ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'}`}
       >
-        {/* Brand Header */}
-        <div className="flex mt-0.5 items-center px-1 py-1 border-b border-slate-100/90 bg-white/50 backdrop-blur-sm">
-          <img
-            src={logoUrl || '/logo.png'}
-            alt="Store Logo"
-            className="h-9 w-[70px] max-w-[70px] object-contain drop-shadow-xs flex-shrink-0"
-          />
-          <span className="h-5 w-px flex-shrink-0 bg-gradient-to-b from-transparent via-blue-200 to-transparent" />
-          <div className="min-w-0 flex-1">
-            <p className="mt-0.5 truncate text-[15px] font-bold tracking-[0.14em]" style={{ color: storeNameColor || '#1e40af' }} title={storeName || 'Store'}>
-              {storeName || 'Store'}
-            </p>
-            
-          </div>
-        </div>
+        <DecorativeWave />
+        <SidebarBrand logoUrl={logoUrl} storeName={storeName} storeNameColor={storeNameColor} />
 
-        {/* Navigation list */}
-        <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-1.5 scrollbar-hide">
-          {/* 1. OPERATIONS (POS & Daily Workflow) */}
-          <div className="pb-1 px-3">
-            <p className="text-[10px] font-extrabold text-slate-400 uppercase tracking-widest">Operations</p>
-          </div>
-          <NavItem
-            to="/pos"
-            icon={icons.pos}
-            label="Point of Sale"
-            iconColor="text-blue-600 bg-blue-50/90 border-blue-200/80"
-            end
-            onClick={() => setSidebarOpen(false)}
-          />
+        <nav className="sidebar-navigation" aria-label="Main navigation">
+          <SidebarGroup title="Operations">
+            <NavItem to="/pos" icon="pos" label="Point of Sale" end onClick={closeSidebar} />
+            {isManager && (
+              <>
+                <NavItem to="/dashboard" icon="dashboard" label="Dashboard" onClick={closeSidebar} />
+                <ExpandableNavGroup icon="sales" label="Sales" activePaths={['/app/sales', '/sales', '/app/sale-return']}>
+                  <SubNavItem to="/app/sales" label="Sales" onClick={closeSidebar} />
+                  <SubNavItem to="/app/sale-return" label="Sales Return" onClick={closeSidebar} />
+                </ExpandableNavGroup>
+                <NavItem to="/customers" icon="customers" label="Customers" onClick={closeSidebar} />
+              </>
+            )}
+          </SidebarGroup>
 
           {isManager && (
             <>
-              <NavItem
-                to="/dashboard"
-                icon={icons.dashboard}
-                label="Dashboard"
-                iconColor="text-indigo-600 bg-indigo-50/90 border-indigo-200/80"
-                onClick={() => setSidebarOpen(false)}
-              />
-
-              <ExpandableNavGroup
-                icon={icons.sales}
-                label="Sales"
-                iconColor="text-emerald-600 bg-emerald-50/90 border-emerald-200/80"
-                activePaths={['/app/sales', '/sales', '/app/sale-return']}
-              >
-                <SubNavItem to="/app/sales" label="Sales" onClick={() => setSidebarOpen(false)} />
-                <SubNavItem to="/app/sale-return" label="Sales Return" onClick={() => setSidebarOpen(false)} />
-              </ExpandableNavGroup>
-
-              <NavItem
-                to="/customers"
-                icon={icons.customers}
-                label="Customers"
-                iconColor="text-cyan-600 bg-cyan-50/90 border-cyan-200/80"
-                onClick={() => setSidebarOpen(false)}
-              />
-
-              {/* 2. CATALOG & INVENTORY */}
-              <div className="pt-4 pb-1 px-3">
-                <p className="text-[10px] font-extrabold text-slate-400 uppercase tracking-widest">Inventory & Catalog</p>
-              </div>
-
-              <ExpandableNavGroup
-                icon={icons.products}
-                label="Products"
-                iconColor="text-amber-600 bg-amber-50/90 border-amber-200/80"
-                activePaths={['/app/products', '/products', '/app/product-categories', '/app/variations', '/app/brands']}
-              >
-                <SubNavItem to="/app/products" label="Products List" onClick={() => setSidebarOpen(false)} />
-                <SubNavItem to="/app/product-categories" label="Product Categories" onClick={() => setSidebarOpen(false)} />
-                <SubNavItem to="/app/variations" label="Variations" onClick={() => setSidebarOpen(false)} />
-                <SubNavItem to="/app/brands" label="Brands" onClick={() => setSidebarOpen(false)} />
-              </ExpandableNavGroup>
-
-              <NavItem
-                to="/inventory"
-                icon={icons.inventory}
-                label="Inventory"
-                iconColor="text-violet-600 bg-violet-50/90 border-violet-200/80"
-                onClick={() => setSidebarOpen(false)}
-              />
-
-              {/* 3. PURCHASES & PROCUREMENT */}
-              <div className="pt-4 pb-1 px-3">
-                <p className="text-[10px] font-extrabold text-slate-400 uppercase tracking-widest">Procurement</p>
-              </div>
-              <NavItem
-                to="/purchases"
-                icon={icons.purchases}
-                label="Purchases"
-                iconColor="text-teal-600 bg-teal-50/90 border-teal-200/80"
-                onClick={() => setSidebarOpen(false)}
-              />
-              <NavItem
-                to="/suppliers"
-                icon={icons.suppliers}
-                label="Suppliers"
-                iconColor="text-orange-600 bg-orange-50/90 border-orange-200/80"
-                onClick={() => setSidebarOpen(false)}
-              />
-
-              {/* 4. FINANCE & ANALYTICS */}
-              <div className="pt-4 pb-1 px-3">
-                <p className="text-[10px] font-extrabold text-slate-400 uppercase tracking-widest">Finance & Analytics</p>
-              </div>
-              <NavItem
-                to="/finance"
-                icon={icons.finance}
-                label="Finance"
-                iconColor="text-emerald-600 bg-emerald-50/90 border-emerald-200/80"
-                onClick={() => setSidebarOpen(false)}
-              />
-              <NavItem
-                to="/reports"
-                icon={icons.reports}
-                label="Reports"
-                iconColor="text-purple-600 bg-purple-50/90 border-purple-200/80"
-                onClick={() => setSidebarOpen(false)}
-              />
+              <SidebarGroup title="Inventory & Catalog">
+                <ExpandableNavGroup
+                  icon="products"
+                  label="Products"
+                  activePaths={['/app/products', '/products', '/app/product-categories', '/app/variations', '/app/brands']}
+                >
+                  <SubNavItem to="/app/products" label="Products List" onClick={closeSidebar} />
+                  <SubNavItem to="/app/product-categories" label="Product Categories" onClick={closeSidebar} />
+                  <SubNavItem to="/app/variations" label="Variations" onClick={closeSidebar} />
+                  <SubNavItem to="/app/brands" label="Brands" onClick={closeSidebar} />
+                </ExpandableNavGroup>
+                <NavItem to="/inventory" icon="inventory" label="Inventory" onClick={closeSidebar} />
+              </SidebarGroup>
+              <SidebarGroup title="Procurement">
+                <NavItem to="/purchases" icon="purchases" label="Purchases" onClick={closeSidebar} />
+                <NavItem to="/suppliers" icon="suppliers" label="Suppliers" onClick={closeSidebar} />
+              </SidebarGroup>
+              <SidebarGroup title="Finance & Analytics">
+                <NavItem to="/finance" icon="finance" label="Finance" onClick={closeSidebar} />
+                <NavItem to="/reports" icon="reports" label="Reports" onClick={closeSidebar} />
+              </SidebarGroup>
             </>
           )}
 
-          {/* 5. SYSTEM & ADMINISTRATION */}
           {isAdmin && (
-            <>
-              <div className="pt-4 pb-1 px-3">
-                <p className="text-[10px] font-extrabold text-slate-400 uppercase tracking-widest">Administration</p>
-              </div>
-            </>
-          )}
-          {isAdmin && (
-            <>
-              {isSuperAdmin && <div className="pt-4 pb-1 px-3"><p className="text-[10px] font-extrabold text-slate-400 uppercase tracking-widest">System owner</p></div>}
-              {isSuperAdmin && <NavItem to="/system-admin" icon={icons.settings} label="System control" iconColor="text-indigo-600 bg-indigo-50/90 border-indigo-200/80" onClick={() => setSidebarOpen(false)} />}
-              <NavItem to="/users" icon={icons.users} label="Users & Access" iconColor="text-rose-600 bg-rose-50/90 border-rose-200/80" onClick={() => setSidebarOpen(false)} />
-              {isSuperAdmin && <>
-              <NavItem
-                to="/migration"
-                icon={icons.migration}
-                label="Legacy Migration"
-                iconColor="text-fuchsia-600 bg-fuchsia-50/90 border-fuchsia-200/80"
-                onClick={() => setSidebarOpen(false)}
-              />
-              </>}
-            </>
+            <SidebarGroup title="Administration">
+              {isSuperAdmin && (
+                <NavItem to="/system-admin" icon="settings" label="System control" onClick={closeSidebar} />
+              )}
+              <NavItem to="/users" icon="users" label="Users & Access" onClick={closeSidebar} />
+              {isSuperAdmin && <NavItem to="/migration" icon="migration" label="Legacy Migration" onClick={closeSidebar} />}
+            </SidebarGroup>
           )}
         </nav>
 
         {isAdmin && (
-          <div className="border-t border-slate-100/90 px-3 py-2">
-            <NavItem
-              to="/settings"
-              icon={icons.settings}
-              label="Settings"
-              iconColor="text-violet-900 bg-slate-100/90 border-violet-200/80"
-              onClick={() => setSidebarOpen(false)}
-            />
+          <div className="sidebar-panel sidebar-settings">
+            <NavItem to="/settings" icon="settings" label="Settings" onClick={closeSidebar} />
           </div>
         )}
-
-        {/* User profile card at bottom */}
-        <div className="border-t border-slate-100/90 p-3 bg-white/50 backdrop-blur-sm">
-          <div className="flex items-center gap-3 px-3 py-2.5 rounded-2xl bg-white/90 border border-slate-200/80 shadow-2xs">
-            <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-blue-600 to-indigo-600 text-white flex items-center justify-center text-xs font-extrabold flex-shrink-0 shadow-2xs">
-              {user?.full_name?.[0]?.toUpperCase()}
-            </div>
-            <div className="flex-1 min-w-0">
-              <p className="text-xs font-bold text-slate-900 truncate leading-tight">{user?.full_name}</p>
-              <div className="mt-0.5">
-                <span className={`text-[9px] px-1.5 py-0.2 rounded-full font-bold uppercase tracking-wider ${roleBadge[user?.role] || 'bg-slate-100 text-slate-700'}`}>
-                  {user?.role}
-                </span>
-              </div>
-            </div>
-            <button
-              onClick={() => { setLogoutError(''); setShowLogoutModal(true) }}
-              title="Sign out"
-              className="p-1.5 rounded-xl hover:bg-rose-50 text-slate-400 hover:text-rose-600 transition-colors"
-            >
-              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
-              </svg>
-            </button>
-          </div>
-        </div>
+        <SidebarProfile user={user} onLogout={() => { setLogoutError(''); setShowLogoutModal(true) }} />
       </aside>
 
       {/* Main content area */}
@@ -463,9 +354,12 @@ export function DashboardLayout({ children }) {
         <header className="app-topbar lg:hidden flex items-center justify-between px-4 py-3 bg-white/80 backdrop-blur-md border-b border-slate-200/80 z-20">
           <div className="flex min-w-0 items-center gap-3">
             <button
+              ref={menuButtonRef}
               onClick={() => setSidebarOpen(true)}
-              className="p-2 rounded-xl hover:bg-slate-100 text-slate-600 focus:outline-none"
+              className="p-2 rounded-xl hover:bg-slate-100 text-slate-600 focus-visible:ring-2 focus-visible:ring-blue-700"
               aria-label="Open menu"
+              aria-controls="dashboard-sidebar"
+              aria-expanded={sidebarOpen}
             >
               <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                 <path strokeLinecap="round" strokeLinejoin="round" d="M4 6h16M4 12h16M4 18h16" />

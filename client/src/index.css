@@ -113,20 +113,6 @@
     linear-gradient(135deg, #eff5ff 0%, #edf1ff 52%, #f1f0ff 100%);
 }
 
-.app-sidebar {
-  background: rgba(255, 255, 255, 0.78) !important;
-  border-color: rgba(255, 255, 255, 0.84) !important;
-  box-shadow: 12px 0 36px rgba(55, 84, 145, 0.08), inset -1px 0 rgba(255, 255, 255, 0.75) !important;
-  backdrop-filter: blur(20px) saturate(1.06);
-  -webkit-backdrop-filter: blur(20px) saturate(1.06);
-}
-
-.app-sidebar nav a,
-.app-sidebar nav button {
-  font-size: 13px;
-  line-height: 1rem;
-}
-
 .app-topbar {
   background: rgba(255, 255, 255, 0.76) !important;
   border-color: rgba(255, 255, 255, 0.8) !important;
