@@ -28,6 +28,7 @@ import { useBarcodeScanner } from '../hooks/useBarcodeScanner'
 import { useSuccessBell } from '../hooks/useSuccessBell'
 import { usePOSKeyboard } from '../hooks/usePOSKeyboard'
 import './POSHeader.css'
+import './POSCustomerSelector.css'
 
 function CostPrice({ value, className = 'text-slate-200' }) {
   if (value == null || value === '') return null
@@ -607,24 +608,23 @@ export const InlineCustomerSelector = memo(function InlineCustomerSelector({ cus
   }, [isOpen])
 
   return (
-    <div ref={containerRef} className="relative flex-1">
+    <div ref={containerRef} className="pos-customer relative min-w-0 flex-1">
       {customer && !isOpen ? (
-        <div className="flex items-center justify-between px-3 py-1.5 rounded-xl border border-primary-200/90 bg-primary-50/80 backdrop-blur-sm hover:bg-primary-50 transition shadow-2xs">
+        <div className="pos-customer__field">
           <div
             onClick={openSelector}
-            className="flex-1 min-w-0 cursor-pointer flex items-center gap-2"
+            className="pos-customer__selected"
           >
-            <svg className="w-4 h-4 text-primary-600 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+            <svg aria-hidden="true" className="pos-customer__icon" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
               <path strokeLinecap="round" strokeLinejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
             </svg>
-            <div className="truncate">
-              <span className="text-xs font-bold text-slate-900">{customer.name}</span>
+            <div className="min-w-0 flex-1">
+              <p className="pos-customer__name" title={customer.name}>{customer.name}</p>
               {(customer.phone || customer.email) && (
-                <span className="text-3xs text-slate-500 ml-1.5 font-medium">
-                  ({customer.phone || customer.email})
-                </span>
+                <p className="pos-customer__contact truncate">{customer.phone || customer.email}</p>
               )}
             </div>
+            <span className="pos-customer__chevron" aria-hidden="true" />
           </div>
           <button
             type="button"
@@ -632,7 +632,7 @@ export const InlineCustomerSelector = memo(function InlineCustomerSelector({ cus
               e.stopPropagation()
               onSelect(null)
             }}
-            className="p-1 text-slate-400 hover:text-danger-600 rounded-lg hover:bg-danger-50 transition"
+            className="pos-customer__clear"
             title="Remove customer (Walk-in)"
             aria-label="Remove customer"
           >
@@ -642,12 +642,14 @@ export const InlineCustomerSelector = memo(function InlineCustomerSelector({ cus
           </button>
         </div>
       ) : (
-        <div className="relative">
-          <div className="absolute inset-y-0 left-0 pl-2.5 flex items-center pointer-events-none text-slate-400">
-            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+        <div className="pos-customer__field" data-open={isOpen}>
+          <svg aria-hidden="true" className="pos-customer__icon" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+            {isOpen ? (
               <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-            </svg>
-          </div>
+            ) : (
+              <path strokeLinecap="round" strokeLinejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
+            )}
+          </svg>
           <input
             ref={inputRef}
             type="text"
@@ -707,22 +709,27 @@ export const InlineCustomerSelector = memo(function InlineCustomerSelector({ cus
                 return
               }
             }}
-            placeholder="Search customer by name or phone (F5)..."
-            className="w-full pl-8 pr-8 py-1.5 text-xs font-medium rounded-xl border border-slate-200/90 focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 bg-white/90 shadow-2xs transition-all"
+            aria-label="Search customer by name or phone (F5)"
+            title="Search customer by name or phone (F5)"
+            placeholder={isOpen ? 'Name or phone (F5)' : 'Walk-in Customer'}
+            className="pos-customer__input"
           />
-          {query && (
+          {query ? (
             <button
               type="button"
               onClick={() => {
                 setQuery('')
                 setSelectedIndex(0)
               }}
-              className="absolute inset-y-0 right-0 pr-2.5 flex items-center text-slate-400 hover:text-slate-600"
+              className="pos-customer__clear"
+              aria-label="Clear customer search"
             >
               <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                 <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
               </svg>
             </button>
+          ) : (
+            <span className="pos-customer__chevron" aria-hidden="true" />
           )}
         </div>
       )}
@@ -730,7 +737,7 @@ export const InlineCustomerSelector = memo(function InlineCustomerSelector({ cus
       {isOpen && (
         <div
           data-testid="customer-search-dropdown"
-          className="absolute left-0 right-0 top-full mt-2 z-50 bg-white/95 backdrop-blur-xl rounded-2xl shadow-glass-xl border border-white/90 divide-y divide-slate-100 max-h-72 overflow-y-auto"
+          className="pos-customer__panel"
         >
           {/* Walk-in option */}
           <div
@@ -743,24 +750,19 @@ export const InlineCustomerSelector = memo(function InlineCustomerSelector({ cus
               setIsOpen(false)
               setQuery('')
             }}
-            className={`px-3.5 py-2.5 cursor-pointer flex items-center justify-between transition select-none ${
-              safeSelectedIndex === 0
-                ? 'bg-primary-50/90 text-primary-950 font-bold border-l-4 border-primary-600 pl-[10px]'
-                : 'text-slate-700 hover:bg-slate-50/80'
-            }`}
+            className="pos-customer__row pos-customer__walk-in"
+            data-highlighted={safeSelectedIndex === 0}
           >
-            <div className="flex items-center gap-2.5">
-              <div className="w-7 h-7 rounded-full bg-slate-100 flex items-center justify-center text-slate-500">
-                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
-                </svg>
-              </div>
-              <div>
-                <span className="text-xs font-bold">Walk-in Customer (None)</span>
-                <p className="text-3xs text-slate-400 font-medium">Cash / Immediate payment only</p>
-              </div>
+            <span className="pos-customer__avatar" aria-hidden="true">
+              <svg width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
+              </svg>
+            </span>
+            <div className="min-w-0 flex-1">
+              <p className="pos-customer__name">Walk-in Customer (None)</p>
+              <p className="pos-customer__contact">Cash / Immediate payment only</p>
             </div>
-            <span className="text-3xs bg-slate-100 text-slate-600 px-2 py-0.5 rounded-full font-bold">Default</span>
+            <span className="pos-customer__default">Default</span>
           </div>
 
           {/* Customer results */}
@@ -796,35 +798,29 @@ export const InlineCustomerSelector = memo(function InlineCustomerSelector({ cus
                     setIsOpen(false)
                     setQuery('')
                   }}
-                  className={`px-3.5 py-2.5 cursor-pointer flex items-center justify-between transition select-none ${
-                    isSelected
-                      ? 'bg-primary-50/90 text-primary-950 font-bold border-l-4 border-primary-600 pl-[10px]'
-                      : isCurrentCustomer
-                      ? 'bg-primary-50/40 text-primary-900'
-                      : 'hover:bg-slate-50/80 text-slate-800'
-                  }`}
+                  className="pos-customer__row"
+                  data-highlighted={isSelected}
+                  data-current={isCurrentCustomer}
                 >
-                  <div className="flex items-center gap-2.5 min-w-0 flex-1 mr-2">
-                    <div className="w-7 h-7 rounded-full bg-primary-100 text-primary-700 flex items-center justify-center text-xs font-extrabold flex-shrink-0">
-                      {(c.name || 'C').charAt(0).toUpperCase()}
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <p className="font-bold text-xs text-slate-900 truncate">{c.name}</p>
-                      <p className="text-3xs text-slate-400 truncate mt-0.5 font-medium">
-                        {c.phone || c.email || 'No contact info'}
-                      </p>
-                    </div>
+                  <span className="pos-customer__avatar" aria-hidden="true">
+                    {(c.name || 'C').charAt(0).toUpperCase()}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="pos-customer__name" title={c.name}>{c.name}</p>
+                    <p className="pos-customer__contact">
+                      {c.phone && (
+                        <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round">
+                          <path d="M4 3h4l2 5-3 2a16 16 0 0 0 7 7l2-3 5 2v4a1 1 0 0 1-1 1A18 18 0 0 1 3 4a1 1 0 0 1 1-1Z" />
+                        </svg>
+                      )}
+                      {c.phone || c.email || 'No contact info'}
+                    </p>
                   </div>
-
-                  <div className="text-right flex-shrink-0">
-                    {Number(c.outstanding_debt || 0) > 0 ? (
-                      <span className="inline-block text-3xs px-2 py-0.5 rounded-full font-bold bg-danger-50 text-danger-700 border border-danger-200">
-                        Debt: {c.outstanding_debt}
-                      </span>
-                    ) : (
-                      <span className="text-3xs text-emerald-700 font-bold">Clean balance</span>
-                    )}
-                  </div>
+                  {Number(c.outstanding_debt || 0) > 0 ? (
+                    <span className="pos-customer__debt">Debt: {c.outstanding_debt}</span>
+                  ) : (
+                    <span className="text-[11px] font-semibold text-emerald-700">Clean balance</span>
+                  )}
                 </div>
               )
             })
@@ -3062,7 +3058,7 @@ export default function POSPage() {
               <h1 style={{ color: storeNameColor || '#dc2626' }} title={storeName || 'Store'}>
                 {storeName || 'Store'}
               </h1>
-              <p>Point of Sale System</p>
+              
             </div>
           </div>
           <div className="pos-header__actions">
