@@ -1240,7 +1240,7 @@ export const CartItem = memo(function CartItem({
                       <input
                         type="checkbox"
                         data-testid={`predefined-discount-toggle-${item.product_id}`}
-                        aria-keyshortcuts="F4"
+                        aria-keyshortcuts="F3"
                         checked={!item.is_wholesale && isPredefinedApplied}
                         disabled={Boolean(item.is_wholesale)}
                         onChange={(e) => onToggleDiscount?.(item.product_id, e.target.checked)}
@@ -1266,7 +1266,7 @@ export const CartItem = memo(function CartItem({
                         </svg>
                       )}
                     </span>
-                    <span>Discount (F4)</span>
+                    <span>Discount (F3)</span>
                   </label>
                   {!item.is_wholesale && (
                     <span className={`font-extrabold ml-0.5 ${isHighlighted ? 'text-[11px] text-[#BBF7D0]' : 'text-[10px] text-[#15803D]'}`}>
@@ -1288,7 +1288,7 @@ export const CartItem = memo(function CartItem({
                   <input
                     type="checkbox"
                     data-testid={`wholesale-toggle-${item.product_id}`}
-                    aria-keyshortcuts="F3"
+                    aria-keyshortcuts="F4"
                     checked={Boolean(item.is_wholesale)}
                     onChange={(e) => onToggleWholesale?.(item.product_id, e.target.checked)}
                     onKeyDown={(e) => {
@@ -1313,7 +1313,7 @@ export const CartItem = memo(function CartItem({
                     </svg>
                   )}
                 </span>
-                <span>Wholesale (F3)</span>
+                <span>Wholesale (F4)</span>
               </label>
               {item.is_wholesale && (
                 <span className={`font-bold text-[10px] border px-1.5 py-0 rounded-full ${

@@ -101,7 +101,7 @@ export function usePOSKeyboard({
         if (e.repeat) return
         const item = activeCartItem
         if (!item) return
-        if (e.key === 'F3') onSetCartWholesale?.(item.product_id, !item.is_wholesale)
+        if (e.key === 'F4') onSetCartWholesale?.(item.product_id, !item.is_wholesale)
         else onToggleCartDiscount?.(item)
         return
       }

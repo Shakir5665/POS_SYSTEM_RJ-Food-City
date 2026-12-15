@@ -108,8 +108,8 @@ Cashiers can ring up sales without even touching the mouse! Here are the shortcu
 | :--- | :--- |
 | **`F1`** | Jumps straight to the **Search Bar / Barcode input**. |
 | **`F2`** | Opens the **Payment / Checkout** window. |
-| **`F3`** | Toggle wholesale pricing for the last product added from anywhere on the POS page. |
-| **`F4`** | Toggle the last added product's predefined discount when eligible. Use the **Clear** button to clear the bill. |
+| **`F3`** | Toggle the highlighted product's predefined discount when eligible. |
+| **`F4`** | Toggle wholesale pricing for the highlighted product. Use the **Clear** button to clear the bill. |
 | **`F5`** | Opens the **Customer Selection** window. |
 | **`↓` (Arrow Down)** | Inside the quantity box, moves straight down to the **next item's quantity** and highlights the number so you can type immediately. |
 | **`↑` (Arrow Up)** | Moves up to the **previous item's quantity**. |
