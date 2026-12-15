@@ -27,6 +27,7 @@ import { useSettings } from '../hooks/useSettings'
 import { useBarcodeScanner } from '../hooks/useBarcodeScanner'
 import { useSuccessBell } from '../hooks/useSuccessBell'
 import { usePOSKeyboard } from '../hooks/usePOSKeyboard'
+import './POSHeader.css'
 
 function CostPrice({ value, className = 'text-slate-200' }) {
   if (value == null || value === '') return null
@@ -3043,32 +3044,35 @@ export default function POSPage() {
 
       {/* ── LEFT PANEL: Product Search ── */}
       <div className="pos-catalog flex flex-col flex-1 min-w-0 p-4 gap-3 relative z-10">
-        {/* Header */}
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex min-w-0 items-center gap-3">
+        <header className="pos-header">
+          <svg className="pos-header__waves" viewBox="0 0 1440 80" preserveAspectRatio="none" aria-hidden="true">
+            <path fill="#bfdbfe" opacity=".46" d="M0 68C204 113 336 12 535 44S783 92 957 38 1252 12 1440 55V80H0Z" />
+            <path fill="#c4b5fd" opacity=".25" d="M252 80C403 76 541 24 711 46S935 98 1121 52 1320 18 1440 35V80Z" />
+            <path fill="#fff" opacity=".58" d="M0 74C192 107 305 30 527 60S826 74 967 51 1230 98 1440 38V80H0Z" />
+          </svg>
+          <div className="pos-header__brand">
             <img
               src={logoUrl || '/logo.png'}
               alt="Store Logo"
-              width="36"
-              height="36"
+              width="48"
+              height="48"
               decoding="async"
-              className="h-9 w-auto object-contain hidden sm:block drop-shadow-xs"
             />
-            <div className="min-w-0">
-              <h1 className="max-w-[260px] truncate text-lg font-extrabold leading-tight tracking-tight" style={{ color: storeNameColor || '#1e40af' }} title={storeName || 'Store'}>
+            <div>
+              <h1 style={{ color: storeNameColor || '#dc2626' }} title={storeName || 'Store'}>
                 {storeName || 'Store'}
               </h1>
+              <p>Point of Sale System</p>
             </div>
-           
           </div>
-          <div className="flex max-w-full shrink-0 flex-wrap items-center gap-2 sm:gap-3">
+          <div className="pos-header__actions">
             <RefreshPageButton size="sm" />
             {['ADMIN', 'MANAGER', 'SUPERADMIN'].includes(user?.role) && (
               <button
                 onClick={() => navigate('/dashboard')}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-white/90 bg-white/80 backdrop-blur-md hover:border-primary-200 hover:bg-white text-slate-700 hover:text-primary-700 transition-all text-xs font-bold shadow-glass-sm hover:shadow-glass"
+                className="pos-header__dashboard"
               >
-                <svg className="w-4 h-4 text-slate-500 group-hover:text-primary-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                <svg aria-hidden="true" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                   <path strokeLinecap="round" strokeLinejoin="round" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" />
                 </svg>
                 <span>Dashboard</span>
@@ -3077,20 +3081,22 @@ export default function POSPage() {
 
             <button
               onClick={() => { setLogoutError(''); setShowLogoutModal(true) }}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-white/90 bg-white/80 backdrop-blur-md hover:border-danger-200 hover:bg-danger-50/60 text-slate-600 hover:text-danger-600 transition-all text-xs font-bold shadow-glass-sm hover:shadow-glass"
               title="Sign out of POS"
             >
-              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+              <svg aria-hidden="true" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                 <path strokeLinecap="round" strokeLinejoin="round" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
               </svg>
               <span>Sign Out</span>
             </button>
-             <div className="text-right">
-              <p className="text-sm font-bold uppercase tracking-wider text-primary-600 leading-tight">{user?.role === 'CASHIER' ? 'Cashier' : user?.role}</p>
-              
-            </div>
+            <span className="pos-header__role">
+              <svg aria-hidden="true" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                <circle cx="9" cy="7" r="4" />
+                <path d="M2 20v-1a6 6 0 0 1 6-6h2m7-3 5 2v3c0 3-2 5.5-5 7-3-1.5-5-4-5-7v-3z" />
+              </svg>
+              {user?.role === 'CASHIER' ? 'Cashier' : user?.role}
+            </span>
           </div>
-        </div>
+        </header>
 
         {pendingCheckout && (
           <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950">
