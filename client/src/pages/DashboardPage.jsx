@@ -54,8 +54,7 @@ function KpiCard({
   value,
   subtitle,
   icon,
-  iconBg,
-  valueColor = "text-slate-900",
+  accent,
   tooltip,
   to,
 }) {
@@ -68,7 +67,8 @@ function KpiCard({
 
   const cardContent = (
     <div
-      className={`dashboard-kpi ${valueColor} relative overflow-hidden rounded-2xl p-5 sm:p-6 transition-all duration-200 ${
+      style={{ color: accent }}
+      className={`dashboard-kpi relative overflow-hidden rounded-2xl p-5 sm:p-6 transition-all duration-200 ${
         to
           ? "hover:-translate-y-0.5 cursor-pointer group"
           : ""
@@ -77,7 +77,7 @@ function KpiCard({
     >
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0 flex-1">
-          <p className="text-xs font-semibold uppercase tracking-wider text-slate-500 group-hover:text-primary-600 transition-colors">
+          <p className="text-xs font-semibold uppercase tracking-wider text-slate-500 group-hover:text-inherit transition-colors">
             {title}
           </p>
           <p
@@ -94,14 +94,14 @@ function KpiCard({
         <div
           className={`w-12 h-12 rounded-xl flex items-center justify-center flex-shrink-0 shadow-2xs transition-transform duration-200 ${
             to ? "group-hover:scale-105" : ""
-          } ${iconBg}`}
+          } dashboard-kpi-icon`}
         >
           {icon}
         </div>
       </div>
 
       {to && (
-        <div className="mt-3 pt-3 border-t border-slate-100/80 flex items-center justify-between text-xs font-medium text-slate-400 group-hover:text-primary-600 transition-colors">
+        <div className="mt-3 pt-3 border-t border-slate-100/80 flex items-center justify-between text-xs font-medium text-slate-400 group-hover:text-inherit transition-colors">
           <span>View details</span>
           <svg
             className="w-3.5 h-3.5 transition-transform duration-200 group-hover:translate-x-0.5"
@@ -1065,8 +1065,7 @@ export default function DashboardPage() {
                 value={formatDashboardCurrency(todayRevenue)}
                 tooltip={formatCurrency(todayRevenue)}
                 subtitle="Daily gross sales performance"
-                valueColor="text-blue-700"
-                iconBg="bg-blue-50 text-blue-600 border border-blue-100"
+                accent="#1E40AF"
                 to={`/sales?startDate=${today}&endDate=${today}`}
                 icon={
                   <svg
@@ -1089,8 +1088,7 @@ export default function DashboardPage() {
                 value={formatDashboardCurrency(totalSalesAllTime)}
                 tooltip={formatCurrency(totalSalesAllTime)}
                 subtitle="All-time gross sales turnover"
-                valueColor="text-emerald-700"
-                iconBg="bg-emerald-50 text-emerald-600 border border-emerald-100"
+                accent="#15803D"
                 to="/sales"
                 icon={
                   <svg
@@ -1113,8 +1111,7 @@ export default function DashboardPage() {
                 value={formatDashboardCurrency(salesReturnsAllTime)}
                 tooltip={formatCurrency(salesReturnsAllTime)}
                 subtitle="Customer refunds & return credits"
-                valueColor="text-rose-700"
-                iconBg="bg-rose-50 text-rose-600 border border-rose-100"
+                accent="#BE185D"
                 to="/sale-return"
                 icon={
                   <svg
@@ -1137,8 +1134,7 @@ export default function DashboardPage() {
                 value={formatDashboardCurrency(customerReceivables)}
                 tooltip={formatCurrency(customerReceivables)}
                 subtitle="Outstanding credit due from customers"
-                valueColor="text-amber-700"
-                iconBg="bg-amber-50 text-amber-600 border border-amber-100"
+                accent="#A16207"
                 to="/customers"
                 icon={
                   <svg
@@ -1171,8 +1167,7 @@ export default function DashboardPage() {
                 value={formatDashboardCurrency(totalPurchasesAllTime)}
                 tooltip={formatCurrency(totalPurchasesAllTime)}
                 subtitle="All-time inventory procurement"
-                valueColor="text-teal-700"
-                iconBg="bg-teal-50 text-teal-700 border border-teal-100"
+                accent="#795548"
                 to="/purchases"
                 icon={
                   <svg
@@ -1195,8 +1190,7 @@ export default function DashboardPage() {
                 value={formatDashboardCurrency(purchaseReturnsAllTime)}
                 tooltip={formatCurrency(purchaseReturnsAllTime)}
                 subtitle="Goods returned to suppliers"
-                valueColor="text-fuchsia-700"
-                iconBg="bg-fuchsia-50 text-fuchsia-700 border border-fuchsia-100"
+                accent="#5B21B6"
                 to="/purchases?tab=returns"
                 icon={
                   <svg
@@ -1219,8 +1213,7 @@ export default function DashboardPage() {
                 value={formatDashboardCurrency(supplierPayables)}
                 tooltip={formatCurrency(supplierPayables)}
                 subtitle="Outstanding payables due to vendors"
-                valueColor="text-cyan-800"
-                iconBg="bg-cyan-50 text-cyan-700 border border-cyan-100"
+                accent="#475569"
                 to="/suppliers"
                 icon={
                   <svg
@@ -1244,8 +1237,7 @@ export default function DashboardPage() {
             title="Low Stock Alerts"
             value={loadingInventory ? "..." : lowStockCount}
             subtitle="Products at or below reorder threshold"
-            valueColor="text-orange-700"
-            iconBg="bg-orange-50 text-orange-600 border border-orange-100"
+            accent="#DC2626"
             to="/inventory?tab=low"
             icon={
               <svg
