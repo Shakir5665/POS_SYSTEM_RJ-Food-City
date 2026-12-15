@@ -10,6 +10,7 @@ import {
   Tooltip,
   ReferenceLine,
 } from "recharts";
+import { DashboardKpi } from "../components/DashboardKpi";
 import { DashboardLayout } from "../layouts/DashboardLayout";
 import { RefreshPageButton } from "../components/RefreshPageButton";
 import { reportsService } from "../services/reports";
@@ -33,107 +34,6 @@ const PIE_COLORS = [
   "#EF4444", // Coral Red
   "#14B8A6", // Teal
 ];
-
-function SkeletonCard() {
-  return (
-    <div className="bg-white/80 backdrop-blur-md rounded-2xl p-5 sm:p-6 border border-white/90 shadow-glass-sm animate-pulse">
-      <div className="flex items-center justify-between gap-4">
-        <div className="flex-1">
-          <div className="h-3.5 bg-slate-200/70 rounded-md w-1/2 mb-3" />
-          <div className="h-8 bg-slate-200/70 rounded-lg w-3/4 mb-2" />
-          <div className="h-3 bg-slate-200/50 rounded-md w-1/3" />
-        </div>
-        <div className="w-12 h-12 bg-slate-200/70 rounded-xl flex-shrink-0" />
-      </div>
-    </div>
-  );
-}
-
-function KpiCard({
-  title,
-  value,
-  subtitle,
-  icon,
-  accent,
-  tooltip,
-  to,
-}) {
-  const displayTooltip =
-    tooltip !== undefined
-      ? tooltip
-      : typeof value === "string" || typeof value === "number"
-        ? String(value)
-        : undefined;
-
-  const cardContent = (
-    <div
-      style={{ color: accent }}
-      className={`dashboard-kpi relative overflow-hidden rounded-2xl p-5 sm:p-6 transition-all duration-200 ${
-        to
-          ? "hover:-translate-y-0.5 cursor-pointer group"
-          : ""
-      }`}
-      title={displayTooltip}
-    >
-      <div className="flex items-start justify-between gap-4">
-        <div className="min-w-0 flex-1">
-          <p className="text-xs font-semibold uppercase tracking-wider text-slate-500 group-hover:text-inherit transition-colors">
-            {title}
-          </p>
-          <p
-            className="text-2xl sm:text-3xl font-bold tracking-tight mt-2 break-words"
-            title={displayTooltip}
-          >
-            {value}
-          </p>
-          {subtitle && (
-            <p className="text-xs text-slate-400 mt-1.5 truncate">{subtitle}</p>
-          )}
-        </div>
-
-        <div
-          className={`w-12 h-12 rounded-xl flex items-center justify-center flex-shrink-0 shadow-2xs transition-transform duration-200 ${
-            to ? "group-hover:scale-105" : ""
-          } dashboard-kpi-icon`}
-        >
-          {icon}
-        </div>
-      </div>
-
-      {to && (
-        <div className="mt-3 pt-3 border-t border-slate-100/80 flex items-center justify-between text-xs font-medium text-slate-400 group-hover:text-inherit transition-colors">
-          <span>View details</span>
-          <svg
-            className="w-3.5 h-3.5 transition-transform duration-200 group-hover:translate-x-0.5"
-            fill="none"
-            viewBox="0 0 24 24"
-            stroke="currentColor"
-            strokeWidth={2}
-          >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              d="M9 5l7 7-7 7"
-            />
-          </svg>
-        </div>
-      )}
-    </div>
-  );
-
-  if (to) {
-    return (
-      <Link
-        to={to}
-        className="block focus:outline-none focus:ring-2 focus:ring-primary-500 focus:ring-offset-2 rounded-2xl"
-      >
-        {cardContent}
-      </Link>
-    );
-  }
-
-  return cardContent;
-}
 
 function formatYAxisTick(value) {
   const num = Number(value || 0);
@@ -1054,208 +954,66 @@ export default function DashboardPage() {
           </div>
         )}
 
-        {/* KPI cards - Sales & Operations */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-          {loadingSummary ? (
-            Array.from({ length: 4 }).map((_, i) => <SkeletonCard key={i} />)
-          ) : (
-            <>
-              <KpiCard
-                title="Today's Revenue"
-                value={formatDashboardCurrency(todayRevenue)}
-                tooltip={formatCurrency(todayRevenue)}
-                subtitle="Daily gross sales performance"
-                accent="#1E40AF"
-                to={`/sales?startDate=${today}&endDate=${today}`}
-                icon={
-                  <svg
-                    className="w-6 h-6"
-                    fill="none"
-                    viewBox="0 0 24 24"
-                    stroke="currentColor"
-                    strokeWidth={2}
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
-                    />
-                  </svg>
-                }
-              />
-              <KpiCard
-                title="Total Sales"
-                value={formatDashboardCurrency(totalSalesAllTime)}
-                tooltip={formatCurrency(totalSalesAllTime)}
-                subtitle="All-time gross sales turnover"
-                accent="#15803D"
-                to="/sales"
-                icon={
-                  <svg
-                    className="w-6 h-6"
-                    fill="none"
-                    viewBox="0 0 24 24"
-                    stroke="currentColor"
-                    strokeWidth={2}
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6"
-                    />
-                  </svg>
-                }
-              />
-              <KpiCard
-                title="Sales Returns"
-                value={formatDashboardCurrency(salesReturnsAllTime)}
-                tooltip={formatCurrency(salesReturnsAllTime)}
-                subtitle="Customer refunds & return credits"
-                accent="#BE185D"
-                to="/sale-return"
-                icon={
-                  <svg
-                    className="w-6 h-6"
-                    fill="none"
-                    viewBox="0 0 24 24"
-                    stroke="currentColor"
-                    strokeWidth={2}
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      d="M3 10h10a8 8 0 018 8v2M3 10l6 6m-6-6l6-6"
-                    />
-                  </svg>
-                }
-              />
-              <KpiCard
-                title="Customer Receivables"
-                value={formatDashboardCurrency(customerReceivables)}
-                tooltip={formatCurrency(customerReceivables)}
-                subtitle="Outstanding credit due from customers"
-                accent="#A16207"
-                to="/customers"
-                icon={
-                  <svg
-                    className="w-6 h-6"
-                    fill="none"
-                    viewBox="0 0 24 24"
-                    stroke="currentColor"
-                    strokeWidth={2}
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"
-                    />
-                  </svg>
-                }
-              />
-            </>
-          )}
-        </div>
-
-        {/* KPI cards - Purchases & Inventory */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-          {loadingSummary ? (
-            Array.from({ length: 3 }).map((_, i) => <SkeletonCard key={i} />)
-          ) : (
-            <>
-              <KpiCard
-                title="Total Purchases"
-                value={formatDashboardCurrency(totalPurchasesAllTime)}
-                tooltip={formatCurrency(totalPurchasesAllTime)}
-                subtitle="All-time inventory procurement"
-                accent="#795548"
-                to="/purchases"
-                icon={
-                  <svg
-                    className="w-6 h-6"
-                    fill="none"
-                    viewBox="0 0 24 24"
-                    stroke="currentColor"
-                    strokeWidth={2}
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z"
-                    />
-                  </svg>
-                }
-              />
-              <KpiCard
-                title="Purchase Returns"
-                value={formatDashboardCurrency(purchaseReturnsAllTime)}
-                tooltip={formatCurrency(purchaseReturnsAllTime)}
-                subtitle="Goods returned to suppliers"
-                accent="#5B21B6"
-                to="/purchases?tab=returns"
-                icon={
-                  <svg
-                    className="w-6 h-6"
-                    fill="none"
-                    viewBox="0 0 24 24"
-                    stroke="currentColor"
-                    strokeWidth={2}
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
-                    />
-                  </svg>
-                }
-              />
-              <KpiCard
-                title="Supplier Payables"
-                value={formatDashboardCurrency(supplierPayables)}
-                tooltip={formatCurrency(supplierPayables)}
-                subtitle="Outstanding payables due to vendors"
-                accent="#475569"
-                to="/suppliers"
-                icon={
-                  <svg
-                    className="w-6 h-6"
-                    fill="none"
-                    viewBox="0 0 24 24"
-                    stroke="currentColor"
-                    strokeWidth={2}
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      d="M8 14v3m4-3v3m4-3v3M3 21h18M3 10h18M3 7l9-4 9 4M4 10h16v11H4V10z"
-                    />
-                  </svg>
-                }
-              />
-            </>
-          )}
-          <KpiCard
-            title="Low Stock Alerts"
-            value={loadingInventory ? "..." : lowStockCount}
-            subtitle="Products at or below reorder threshold"
-            accent="#DC2626"
-            to="/inventory?tab=low"
-            icon={
-              <svg
-                className="w-6 h-6"
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-                strokeWidth={2}
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"
-                />
-              </svg>
-            }
+        <section
+          aria-label="Key performance indicators"
+          aria-busy={loadingSummary || loadingInventory}
+          className="dashboard-kpis grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 auto-rows-fr gap-x-4 gap-y-5"
+        >
+          <DashboardKpi
+            metric="revenue"
+            loading={loadingSummary}
+            value={formatDashboardCurrency(todayRevenue)}
+            tooltip={formatCurrency(todayRevenue)}
+            to={`/sales?startDate=${today}&endDate=${today}`}
           />
-        </div>
+          <DashboardKpi
+            metric="sales"
+            loading={loadingSummary}
+            value={formatDashboardCurrency(totalSalesAllTime)}
+            tooltip={formatCurrency(totalSalesAllTime)}
+            to="/sales"
+          />
+          <DashboardKpi
+            metric="salesReturns"
+            loading={loadingSummary}
+            value={formatDashboardCurrency(salesReturnsAllTime)}
+            tooltip={formatCurrency(salesReturnsAllTime)}
+            to="/sale-return"
+          />
+          <DashboardKpi
+            metric="receivables"
+            loading={loadingSummary}
+            value={formatDashboardCurrency(customerReceivables)}
+            tooltip={formatCurrency(customerReceivables)}
+            to="/customers"
+          />
+          <DashboardKpi
+            metric="purchases"
+            loading={loadingSummary}
+            value={formatDashboardCurrency(totalPurchasesAllTime)}
+            tooltip={formatCurrency(totalPurchasesAllTime)}
+            to="/purchases"
+          />
+          <DashboardKpi
+            metric="purchaseReturns"
+            loading={loadingSummary}
+            value={formatDashboardCurrency(purchaseReturnsAllTime)}
+            tooltip={formatCurrency(purchaseReturnsAllTime)}
+            to="/purchases?tab=returns"
+          />
+          <DashboardKpi
+            metric="payables"
+            loading={loadingSummary}
+            value={formatDashboardCurrency(supplierPayables)}
+            tooltip={formatCurrency(supplierPayables)}
+            to="/suppliers"
+          />
+          <DashboardKpi
+            metric="stock"
+            value={loadingInventory ? "..." : lowStockCount}
+            to="/inventory?tab=low"
+          />
+        </section>
 
         {/* Charts row */}
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">

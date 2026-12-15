@@ -132,20 +132,6 @@
   border-color: rgba(255, 255, 255, 0.8) !important;
 }
 
-.dashboard-kpi {
-  /* Match the gradient border to the value text. */
-  --accent-soft: color-mix(in srgb, currentColor 45%, white);
-  border: 1px solid transparent;
-  background:
-    linear-gradient(white, white) padding-box,
-    linear-gradient(125deg, currentColor, var(--accent-soft) 42%, currentColor 90%) border-box;
-}
-
-.dashboard-kpi-icon {
-  background-color: color-mix(in srgb, currentColor 7%, white);
-  border: 1px solid color-mix(in srgb, currentColor 18%, white);
-}
-
 .app-shell .glass-panel {
   background: linear-gradient(140deg, rgba(255, 255, 255, 0.86), rgba(239, 245, 255, 0.76));
   border-color: rgba(255, 255, 255, 0.9);

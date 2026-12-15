@@ -1,0 +1,198 @@
+.dashboard-kpis {
+  border-radius: 22px;
+  background: linear-gradient(135deg, #f8fafc80, #f0f3ff50);
+}
+
+.dashboard-kpi {
+  container-type: inline-size;
+  position: relative;
+  overflow: hidden;
+  min-width: 0;
+  min-height: 218px;
+  padding: 24px clamp(14px, 1.3vw, 24px) 19px;
+  border: 2px solid transparent;
+  border-radius: 21px;
+}
+
+.dashboard-kpi--link {
+  --edge: color-mix(in srgb, var(--accent) 35%, white);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 26px;
+  color: var(--accent);
+  background:
+    linear-gradient(125deg, white 35%, color-mix(in srgb, var(--tint) 68%, white)) padding-box,
+    linear-gradient(135deg, var(--edge), var(--tint) 48%, var(--edge)) border-box;
+  box-shadow:
+    inset 0 1px 0 white,
+    0 6px 18px rgb(15 23 42 / 4%),
+    0 8px 24px color-mix(in srgb, var(--accent) 9%, transparent);
+  transition: transform 220ms ease-out, box-shadow 220ms ease-out;
+}
+
+.dashboard-kpi__body {
+  --tile: 60px;
+  --gap: 15px;
+  display: grid;
+  grid-template-columns: var(--tile) minmax(0, 1fr);
+  gap: calc(2 * var(--gap) + 1px);
+}
+
+.dashboard-kpi__icon {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: var(--tile);
+  height: var(--tile);
+  border-radius: 27%;
+  color: white;
+  background: linear-gradient(135deg, var(--start), var(--end) 92%);
+  box-shadow:
+    inset 0 1px 2px rgb(255 255 255 / 50%),
+    0 6px 14px -3px color-mix(in srgb, var(--end) 36%, transparent);
+}
+
+.dashboard-kpi__icon svg {
+  width: 53%;
+}
+
+.dashboard-kpi__icon::after {
+  content: "";
+  position: absolute;
+  inset: 1px calc(-1px - var(--gap)) 1px auto;
+  width: 1px;
+  background: color-mix(in srgb, var(--accent) 14%, #f1f5f9);
+}
+
+.dashboard-kpi__text {
+  container-type: inline-size;
+  overflow-wrap: anywhere;
+}
+
+.dashboard-kpi__text h2 {
+  font-size: clamp(13px, 6.5cqi, 14px);
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -0.2px;
+  text-transform: uppercase;
+  color: #0f172a;
+}
+
+/* Size the formatted amount against the space remaining beside the icon. */
+.dashboard-kpi__value {
+  margin-top: 6px;
+  font-size: clamp(20px, min(21cqi, 170cqi / var(--length)), 38px);
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: -1px;
+  font-variant-numeric: tabular-nums;
+}
+
+.dashboard-kpi__description {
+  margin-top: 9px;
+  font-size: clamp(13px, 6.5cqi, 14px);
+  line-height: 1.5;
+  color: #475569;
+  text-wrap: pretty;
+}
+
+.dashboard-kpi__details {
+  display: inline-flex;
+  align-items: center;
+  align-self: start;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.dashboard-kpi__details svg {
+  transition: transform 200ms ease-out;
+}
+
+.dashboard-kpi__waves {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 58%;
+  height: min(31%, 66px);
+  pointer-events: none;
+  opacity: .88;
+  transition: opacity 220ms ease-out;
+}
+
+.dashboard-kpi--link:focus-visible {
+  outline: 3px solid #1e40af;
+  outline-offset: 3px;
+}
+
+.dashboard-kpi--link:is(:hover, :focus-visible) {
+  transform: translateY(-2px);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--accent) 16%, transparent),
+    0 8px 20px rgb(15 23 42 / 5%),
+    0 10px 26px color-mix(in srgb, var(--accent) 15%, transparent);
+}
+
+.dashboard-kpi:is(:hover, :focus-visible) .dashboard-kpi__waves {
+  opacity: 1;
+}
+
+.dashboard-kpi:is(:hover, :focus-visible) .dashboard-kpi__details svg {
+  transform: translateX(4px);
+}
+
+/* Reserve a second heading line when the longest title wraps. */
+@container (max-width: 153px) {
+  .dashboard-kpi__text h2 {
+    display: flex;
+    align-items: flex-end;
+    min-height: 2.5em;
+  }
+}
+
+@container (max-width: 250px) {
+  .dashboard-kpi__body {
+    --tile: 50px;
+    --gap: 11px;
+  }
+}
+
+@container (max-width: 215px) {
+  .dashboard-kpi__body {
+    --tile: 42px;
+    --gap: 8px;
+  }
+}
+
+@media (min-width: 1280px) and (max-width: 1439px) {
+  .dashboard-kpi {
+    padding-top: 18px;
+  }
+}
+
+@media (max-width: 639px) {
+  .dashboard-kpi {
+    min-height: 200px;
+    padding: 20px 18px 16px;
+  }
+  .dashboard-kpi__body {
+    --tile: 50px;
+    --gap: 12px;
+  }
+  .dashboard-kpi__value {
+    font-size: clamp(20px, min(20cqi, 170cqi / var(--length)), 32px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dashboard-kpi--link,
+  .dashboard-kpi__waves,
+  .dashboard-kpi__details svg {
+    transition: none;
+  }
+  .dashboard-kpi--link:is(:hover, :focus-visible),
+  .dashboard-kpi:is(:hover, :focus-visible) .dashboard-kpi__details svg {
+    transform: none;
+  }
+}
