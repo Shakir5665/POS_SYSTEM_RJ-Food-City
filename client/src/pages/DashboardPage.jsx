@@ -68,23 +68,20 @@ function KpiCard({
 
   const cardContent = (
     <div
-      className={`relative overflow-hidden bg-white/85 backdrop-blur-md rounded-2xl p-5 sm:p-6 border border-white/90 shadow-glass-sm transition-all duration-200 ${
+      className={`dashboard-kpi ${valueColor} relative overflow-hidden rounded-2xl p-5 sm:p-6 transition-all duration-200 ${
         to
-          ? "hover:shadow-glass hover:border-indigo-100 hover:-translate-y-0.5 cursor-pointer group"
+          ? "hover:-translate-y-0.5 cursor-pointer group"
           : ""
       }`}
       title={displayTooltip}
     >
-      {/* Subtle ambient corner gradient */}
-      <div className="absolute top-0 right-0 -mr-6 -mt-6 w-24 h-24 rounded-full bg-gradient-to-br from-indigo-100/40 to-primary-100/0 pointer-events-none" />
-
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0 flex-1">
           <p className="text-xs font-semibold uppercase tracking-wider text-slate-500 group-hover:text-primary-600 transition-colors">
             {title}
           </p>
           <p
-            className={`text-2xl sm:text-3xl font-bold tracking-tight ${valueColor} mt-2 break-words`}
+            className="text-2xl sm:text-3xl font-bold tracking-tight mt-2 break-words"
             title={displayTooltip}
           >
             {value}

@@ -132,6 +132,27 @@
   border-color: rgba(255, 255, 255, 0.8) !important;
 }
 
+.dashboard-kpi {
+  /* The value and its illuminated edges share the same text color. */
+  --accent-soft: color-mix(in srgb, currentColor 18%, white);
+  --accent-bright: color-mix(in srgb, currentColor 78%, white);
+  border: 1.5px solid transparent;
+  background:
+    radial-gradient(ellipse 55% 90% at 100% 0%, color-mix(in srgb, currentColor 9%, white), transparent) padding-box,
+    linear-gradient(135deg, #fff, #f7faff) padding-box,
+    linear-gradient(125deg, var(--accent-bright), var(--accent-soft) 30%, var(--accent-soft) 58%, currentColor 90%, var(--accent-soft)) border-box;
+  box-shadow:
+    0 4px 12px rgba(30, 58, 100, 0.06),
+    0 0 14px color-mix(in srgb, currentColor 14%, transparent);
+}
+
+a:hover .dashboard-kpi,
+a:focus-visible .dashboard-kpi {
+  box-shadow:
+    0 6px 16px rgba(30, 58, 100, 0.09),
+    0 0 20px color-mix(in srgb, currentColor 25%, transparent);
+}
+
 .app-shell .glass-panel {
   background: linear-gradient(140deg, rgba(255, 255, 255, 0.86), rgba(239, 245, 255, 0.76));
   border-color: rgba(255, 255, 255, 0.9);
