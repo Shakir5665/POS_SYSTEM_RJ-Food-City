@@ -79,10 +79,12 @@
   color: #0f172a;
 }
 
-/* Size the formatted amount against the space remaining beside the icon. */
+/* Size all currency values like "LKR 125.5K". Only the stock count overrides this. */
 .dashboard-kpi__value {
+  --length: 10;
   margin-top: 4px;
   font-size: clamp(20px, min(21cqi, 170cqi / var(--length)), 38px);
+  white-space: normal;
   font-weight: 800;
   line-height: 1.1;
   letter-spacing: -1px;

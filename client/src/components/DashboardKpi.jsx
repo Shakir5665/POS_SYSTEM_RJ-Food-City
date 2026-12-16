@@ -103,7 +103,12 @@ export const DashboardKpi = memo(function DashboardKpi({ metric, value, tooltip,
         </span>
         <div className="dashboard-kpi__text">
           <h2>{title}</h2>
-          <p className="dashboard-kpi__value" style={{ "--length": String(value).length }}>{value}</p>
+          <p
+            className="dashboard-kpi__value"
+            style={metric === "stock" ? { "--length": String(value).length } : undefined}
+          >
+            {value}
+          </p>
           <p className="dashboard-kpi__description">{description}</p>
         </div>
       </div>

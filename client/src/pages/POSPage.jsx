@@ -2517,6 +2517,7 @@ export default function POSPage() {
     onIncrementCartItem: handleCartIncrement,
     onUpdateCartQuantity: handleCartQuantityUpdate,
     onRemoveCartItem: handleCartRemove,
+    onOpenClearConfirm: openClearConfirm,
     onSetCartWholesale: toggleWholesale,
     onToggleCartDiscount: (item) => {
       if (!item.is_wholesale && predefinedDiscountPerUnit(item) > 0) {
