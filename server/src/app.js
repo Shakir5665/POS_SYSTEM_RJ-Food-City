@@ -177,13 +177,11 @@ app.use((req, res) => {
 // Global error handler (must be last)
 app.use(errorHandler)
 
-// Start server only when run directly (not when imported in tests)
+// Keep startup database-free so a liveness check can start the API without waking Neon.
 if (require.main === module) {
   const PORT = process.env.PORT || 3001
   app.listen(PORT, () => {
     logger.info(`Server running on port ${PORT} in ${process.env.NODE_ENV || 'development'} mode`)
-    const { retryProductImageCleanup } = require('./services/productImageService')
-    retryProductImageCleanup()
   })
 }
 
