@@ -42,6 +42,7 @@ export default function SalesPage() {
   const [endDate, setEndDate] = useState(initialEnd)
 
   // Sales state
+  const [paymentMethod, setPaymentMethod] = useState('')
   const [sales, setSales] = useState([])
   const [meta, setMeta] = useState({ page: 1, total_pages: 1 })
   const [page, setPage] = useState(1)
@@ -105,15 +106,11 @@ export default function SalesPage() {
   }, [activeActionMenuId])
 
   useEffect(() => {
-    const paramStart = searchParams.get('startDate') || ''
-    const paramEnd = searchParams.get('endDate') || ''
-    if (paramStart !== startDate || paramEnd !== endDate) {
-      setStartDate(paramStart)
-      setEndDate(paramEnd)
-      setPage(1)
-      setReturnsPage(1)
-    }
-  }, [searchParams, startDate, endDate])
+    setStartDate(initialStart)
+    setEndDate(initialEnd)
+    setPage(1)
+    setReturnsPage(1)
+  }, [initialStart, initialEnd])
 
   // Fetch sales
   const [salesError, setSalesError] = useState('')
@@ -126,6 +123,7 @@ export default function SalesPage() {
       const res = await salesService.list({
         page,
         per_page: 20,
+        payment_method: paymentMethod || undefined,
         start_date: startDate || undefined,
         end_date: endDate || undefined,
         search: search.trim() || undefined,
@@ -139,7 +137,7 @@ export default function SalesPage() {
     } finally {
       if (!signal.aborted) setLoading(false)
     }
-  }, [startSalesRequest, page, startDate, endDate, search])
+  }, [startSalesRequest, page, startDate, endDate, search, paymentMethod])
 
   // Fetch returns
   const [returnsError, setReturnsError] = useState('')
@@ -682,8 +680,8 @@ export default function SalesPage() {
 
         {/* Filter Controls */}
         <GlassCard className="p-4">
-          <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-end justify-between">
-            <div className="flex-1 max-w-md">
+          <div className="flex flex-wrap gap-3 items-end justify-between">
+            <div className="flex-auto basis-72 max-w-md">
               <Input
                 label="Search"
                 placeholder={
@@ -700,16 +698,30 @@ export default function SalesPage() {
               />
             </div>
             <div className="flex flex-wrap items-end gap-3">
-
+              {activeTab === 'SALES' && (
+                <label className="flex flex-col gap-1.5 text-xs font-semibold text-slate-700 tracking-wide">
+                  Payment method
+                  <select
+                    className="rounded-xl border border-slate-200 bg-white/90 px-3 py-2 text-sm font-medium text-slate-900 focus:border-primary-600 focus:ring-2 focus:ring-primary-500/20"
+                    value={paymentMethod}
+                    onChange={changeFilter(setPaymentMethod)}
+                  >
+                    <option value="">All methods</option>
+                    <option value="CASH">{PAYMENT_METHOD_LABELS.CASH}</option>
+                    <option value="CREDIT">{PAYMENT_METHOD_LABELS.CREDIT}</option>
+                  </select>
+                </label>
+              )}
               <Input label="From" type="date" value={startDate} onChange={changeFilter(setStartDate)} />
               <Input label="To" type="date" value={endDate} onChange={changeFilter(setEndDate)} />
-              {(startDate || endDate || search) && (
+              {(startDate || endDate || search || (activeTab === 'SALES' && paymentMethod)) && (
                 <Button
                   variant="ghost"
                   onClick={() => {
                     setStartDate('')
                     setEndDate('')
                     setSearch('')
+                    if (activeTab === 'SALES') setPaymentMethod('')
                     setPage(1)
                     setReturnsPage(1)
                     setSearchParams({}, { replace: true })

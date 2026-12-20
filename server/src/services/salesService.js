@@ -596,7 +596,7 @@ async function getSaleById(id) {
   return sale
 }
 
-async function listSales({ page = 1, per_page = 20, start_date, end_date, user_id, customer_id, search, is_legacy_import } = {}) {
+async function listSales({ page = 1, per_page = 20, start_date, end_date, user_id, customer_id, search, is_legacy_import, payment_method } = {}) {
   const skip = (page - 1) * per_page
   const take = Math.min(per_page, 100)
 
@@ -623,6 +623,7 @@ async function listSales({ page = 1, per_page = 20, start_date, end_date, user_i
   }
   if (user_id) where.user_id = user_id
   if (customer_id) where.customer_id = customer_id
+  if (payment_method) where.payment_method = payment_method
 
   if (search && search.trim()) {
     const q = search.trim()

@@ -285,25 +285,31 @@ export default function CustomersPage() {
           </div>
         </div>
 
-        <div className="inline-flex rounded-xl border border-slate-200 bg-white/70 p-1 shadow-sm" role="tablist" aria-label="Customer status">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={!showArchived}
-            onClick={() => { setPage(1); setShowArchived(false) }}
-            className={`rounded-lg px-4 py-2 text-xs font-semibold transition ${!showArchived ? 'bg-primary-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-50'}`}
-          >
-            Active Customers
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={showArchived}
-            onClick={() => { setPage(1); setShowArchived(true) }}
-            className={`rounded-lg px-4 py-2 text-xs font-semibold transition ${showArchived ? 'bg-primary-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-50'}`}
-          >
-            Archived
-          </button>
+        <div className="inline-flex max-w-full rounded-xl border border-slate-200 bg-white/70 p-1 shadow-sm" role="tablist" aria-label="Customer status">
+          {[
+            { label: 'Active Customers', archived: false, count: meta.active_total },
+            { label: 'Archived', archived: true, count: meta.archived_total },
+          ].map(({ label, archived, count }) => {
+            const selected = showArchived === archived
+            return (
+              <button
+                key={label}
+                type="button"
+                role="tab"
+                aria-selected={selected}
+                onClick={() => { setPage(1); setShowArchived(archived) }}
+                className={`flex flex-wrap items-center justify-center gap-2 rounded-lg px-2 sm:px-4 py-2 text-xs font-semibold transition ${selected ? 'bg-primary-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-50'}`}
+              >
+                {label}
+                <span className={`rounded-full tabular-nums ${archived
+                  ? `px-2 py-0.5 ${selected ? 'bg-white/20' : 'bg-slate-100'}`
+                  : 'inline-flex h-6 min-w-6 items-center justify-center bg-green-600 px-1 font-bold text-white'
+                }`}>
+                  {customersError ? '—' : count?.toLocaleString() ?? '…'}
+                </span>
+              </button>
+            )
+          })}
         </div>
 
         {/* Search */}
@@ -328,7 +334,11 @@ export default function CustomersPage() {
               <option value="newest">Recently added</option>
             </select>
           </label>
-          <p className="text-xs font-medium text-slate-400">Total: {customers.length} on page</p>
+          {search && !loading && !customersError && (
+            <p role="status" className="text-xs font-medium text-slate-600">
+              {meta.total.toLocaleString()} {meta.total === 1 ? 'match' : 'matches'}
+            </p>
+          )}
         </div>
 
         {/* Table */}

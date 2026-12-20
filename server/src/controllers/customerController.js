@@ -10,7 +10,10 @@ async function listCustomers(req, res, next) {
     res.json({
       success: true,
       data: result.customers,
-      meta: { page: result.page, per_page: result.per_page, total: result.total, total_pages: result.total_pages },
+      meta: {
+        page: result.page, per_page: result.per_page, total: result.total, total_pages: result.total_pages,
+        active_total: result.active_total, archived_total: result.archived_total,
+      },
     })
   } catch (err) {
     next(err)

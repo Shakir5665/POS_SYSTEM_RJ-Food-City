@@ -33,12 +33,16 @@ async function listCustomers({ page = 1, per_page = 20, search, archived = false
       ORDER BY ${order} lower(c.name), c.id
       LIMIT ${take} OFFSET ${skip}
     `,
-    prisma.$queryRaw`SELECT COUNT(*)::int AS total FROM "Customer" c WHERE ${filter}`,
+    prisma.$queryRaw`
+      SELECT COUNT(*) FILTER (WHERE ${filter})::int AS total,
+             COUNT(*) FILTER (WHERE c.archived_at IS NULL)::int AS active_total,
+             COUNT(*) FILTER (WHERE c.archived_at IS NOT NULL)::int AS archived_total
+      FROM "Customer" c
+    `,
   ])
 
   const customers = rows.map(row => ({ ...row, outstanding_debt: Number(row.outstanding_debt) }))
-  const { total } = count
-  return { customers, total, page, per_page: take, total_pages: Math.ceil(total / take) }
+  return { customers, ...count, page, per_page: take, total_pages: Math.ceil(count.total / take) }
 }
 
 async function getCustomerById(id) {

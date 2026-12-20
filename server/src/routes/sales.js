@@ -1,5 +1,5 @@
 const express = require('express')
-const { body, param } = require('express-validator')
+const { body, param, query } = require('express-validator')
 const salesController = require('../controllers/salesController')
 const salesReturnController = require('../controllers/salesReturnController')
 const { authenticate, authorize } = require('../middleware/auth')
@@ -66,7 +66,11 @@ router.delete(
 )
 
 router.post('/', saleValidation, validate, salesController.createSale)
-router.get('/', salesController.listSales)
+router.get('/',
+  query('payment_method').optional().isString().isIn(['CASH', 'CREDIT', 'CARD', 'MOBILE_MONEY']).withMessage('Invalid payment method'),
+  validate,
+  salesController.listSales
+)
 router.get('/:id/eligibility', authorize(['ADMIN', 'MANAGER']), param('id').isString().trim().notEmpty().withMessage('Invalid sale ID'), validate, salesReturnController.getEligibility)
 router.get('/:id', param('id').isString().trim().notEmpty().withMessage('Invalid sale ID'), validate, salesController.getSale)
 router.get('/:id/receipt', param('id').isString().trim().notEmpty().withMessage('Invalid sale ID'), validate, salesController.getReceipt)

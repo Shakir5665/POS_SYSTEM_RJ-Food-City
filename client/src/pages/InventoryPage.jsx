@@ -15,6 +15,7 @@ import { PageHeader } from '../components/PageHeader'
 import { MetricCard } from '../components/MetricCard'
 import { GlassCard } from '../components/GlassCard'
 import { inventoryService } from '../services/inventory'
+import { productsService } from '../services/products'
 import { stockAdjustmentService } from '../services/stockAdjustment'
 import { formatCurrency } from '../utils/formatCurrency'
 import { formatQuantityWithUnit, getUnitCategory } from '../utils/uom'
@@ -44,6 +45,8 @@ export default function InventoryPage() {
   const [meta, setMeta] = useState({ page: 1, total_pages: 1, total: 0 })
   const [searchParams, setSearchParams] = useSearchParams()
   const tabFromUrl = searchParams.get('tab')
+  const productId = searchParams.get('productId')
+  const [productError, setProductError] = useState('')
   const [page, setPage] = useState(1)
   const [activeTab, setActiveTab] = useState(
     tabFromUrl && ['all', 'low', 'out'].includes(tabFromUrl) ? tabFromUrl : 'all'
@@ -175,7 +178,7 @@ export default function InventoryPage() {
     }
   }, [viewMode, fetchAdjustments])
 
-  function openAdjustModal(product) {
+  const openAdjustModal = useCallback((product) => {
     setAdjustTarget(product)
     setAdjustForm({
       type: 'RESTOCK',
@@ -184,6 +187,37 @@ export default function InventoryPage() {
       notes: '',
     })
     setAdjustErrors({})
+  }, [])
+
+  useEffect(() => {
+    if (!productId) return
+    const controller = new AbortController()
+    const { signal } = controller
+    productsService.get(productId, signal).then(({ data }) => {
+      if (signal.aborted) return
+      const product = data?.data
+      if (product?.id !== productId || product.is_active === false) {
+        setProductError('This product is no longer available.')
+        return
+      }
+      openAdjustModal(product)
+    }).catch(error => {
+      if (!signal.aborted) setProductError(staffMessage(error, 'Could not load this product. Please try again.'))
+    })
+    return () => {
+      controller.abort()
+      setAdjustTarget(null)
+      setProductError('')
+    }
+  }, [productId, openAdjustModal])
+
+  function closeAdjustModal() {
+    setAdjustTarget(null)
+    if (productId) {
+      const next = new URLSearchParams(searchParams)
+      next.delete('productId')
+      setSearchParams(next, { replace: true })
+    }
   }
 
   function validateAdjustForm() {
@@ -244,7 +278,7 @@ export default function InventoryPage() {
         toast.success(`Stock adjusted for ${adjustTarget.name}`)
       }
 
-      setAdjustTarget(null)
+      closeAdjustModal()
       fetchProducts()
       fetchStats()
     } catch (err) {
@@ -706,11 +740,14 @@ export default function InventoryPage() {
 
         {/* Modal: Single Product Quick Adjust / Restock Modal */}
         <Modal
-          isOpen={!!adjustTarget}
-          onClose={() => setAdjustTarget(null)}
+          isOpen={!!adjustTarget || !!productId}
+          onClose={closeAdjustModal}
           title="Adjust Stock"
           size="sm"
         >
+          {!adjustTarget && (productError
+            ? <p role="alert">{productError}</p>
+            : <p role="status">Loading product…</p>)}
           {adjustTarget && (
             <div className="space-y-4">
               <div className="bg-slate-50/80 rounded-xl border border-slate-200/80 px-4 py-3">
@@ -767,6 +804,7 @@ export default function InventoryPage() {
                   type="number"
                   step="any"
                   value={adjustForm.quantity}
+                  autoFocus={!!productId}
                   onChange={(e) => {
                     setAdjustForm((f) => ({ ...f, quantity: e.target.value }))
                     setAdjustErrors({})
@@ -791,7 +829,7 @@ export default function InventoryPage() {
                 <Button
                   variant="secondary"
                   className="flex-1"
-                  onClick={() => setAdjustTarget(null)}
+                  onClick={closeAdjustModal}
                   disabled={isAdjusting}
                 >
                   Cancel

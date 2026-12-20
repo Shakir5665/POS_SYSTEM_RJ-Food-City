@@ -3,6 +3,8 @@ import { render, screen, fireEvent, waitFor, within } from '@testing-library/rea
 import { MemoryRouter } from 'react-router-dom'
 import MigrationPage from '../pages/MigrationPage'
 import SalesPage from '../pages/SalesPage'
+import CustomersPage from '../pages/CustomersPage'
+import { customersService } from '../services/customers'
 import PurchasesPage from '../pages/PurchasesPage'
 import ReportsPage from '../pages/ReportsPage'
 import InventoryPage from '../pages/InventoryPage'
@@ -19,6 +21,10 @@ import { suppliersService } from '../services/suppliers'
 import { financeService } from '../services/finance'
 
 // Mock services
+vi.mock('../services/payments', () => ({
+  paymentsService: { unmatched: async () => ({ data: { data: [] } }) },
+}))
+vi.mock('../services/customers', () => ({ customersService: { list: vi.fn() } }))
 
 vi.mock('../services/finance', () => ({
   financeService: {
@@ -199,7 +205,40 @@ describe('Phase 5 Frontend Comprehensive Verification', () => {
     })
   })
 
+  it('keeps customer totals visible when a search has no matches', async () => {
+    const totals = { active_total: 42, archived_total: 3, page: 1 }
+    customersService.list
+      .mockResolvedValueOnce({ data: { data: [], meta: { ...totals, total: 42, total_pages: 3 } } })
+      .mockResolvedValueOnce({ data: { data: [], meta: { ...totals, total: 0, total_pages: 0 } } })
+    render(<MemoryRouter><CustomersPage /></MemoryRouter>)
+    expect(await screen.findByRole('tab', { name: 'Active Customers 42' })).toBeInTheDocument()
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'missing' } })
+    expect(await screen.findByText('0 matches')).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'Active Customers 42' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'Archived 3' })).toBeInTheDocument()
+  })
+
   describe('3. Sales Management & Sales Returns (SalesPage)', () => {
+    it('combines the payment method with dates and resets both filters', async () => {
+      salesService.list.mockResolvedValue({ data: { data: [], meta: { page: 1, total_pages: 1 } } })
+      render(<MemoryRouter><SalesPage /></MemoryRouter>)
+      const method = screen.getByRole('combobox', { name: 'Payment method' })
+      expect(Array.from(method.options, option => option.value)).toEqual(['', 'CASH', 'CREDIT'])
+      expect(method).toHaveValue('')
+      fireEvent.change(screen.getByLabelText('From'), { target: { value: '2026-12-01' } })
+      for (const value of ['CASH', 'CREDIT']) {
+        fireEvent.change(method, { target: { value } })
+        await waitFor(() => expect(salesService.list).toHaveBeenLastCalledWith(
+          expect.objectContaining({ page: 1, payment_method: value, start_date: '2026-12-01' }),
+          expect.anything()
+        ))
+      }
+      fireEvent.click(screen.getByRole('button', { name: 'Reset filters' }))
+      expect(method).toHaveValue('')
+      expect(salesService.list.mock.lastCall[0].payment_method).toBeUndefined()
+      expect(salesService.list.mock.lastCall[0].start_date).toBeUndefined()
+    })
+
     it('displays legacy badge and opens return modal with eligibility', async () => {
       salesService.list.mockResolvedValueOnce({
         data: {
