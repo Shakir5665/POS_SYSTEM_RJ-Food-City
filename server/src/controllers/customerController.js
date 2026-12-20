@@ -4,9 +4,9 @@ async function listCustomers(req, res, next) {
   try {
     const page = parseInt(req.query.page) || 1
     const per_page = parseInt(req.query.per_page) || 20
-    const { search } = req.query
+    const { search, sort } = req.query
     const archived = req.query.archived === 'true'
-    const result = await customerService.listCustomers({ page, per_page, search, archived })
+    const result = await customerService.listCustomers({ page, per_page, search, archived, sort })
     res.json({
       success: true,
       data: result.customers,

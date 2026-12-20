@@ -67,9 +67,10 @@ async function createProduct(data) {
   if (existingSku) throw new ConflictError('SKU already exists')
   if (existingBarcode) throw new ConflictError('Barcode already exists')
 
-  // Check category exists
-  const category = await prisma.category.findUnique({ where: { id: data.category_id } })
-  if (!category) throw new NotFoundError('Category not found')
+  if (data.category_id) {
+    const category = await prisma.category.findUnique({ where: { id: data.category_id } })
+    if (!category) throw new NotFoundError('Category not found')
+  }
 
   // Check brand exists if provided
   if (data.brand_id) {

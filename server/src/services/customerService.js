@@ -1,53 +1,44 @@
+const { Prisma } = require('@prisma/client')
 const prisma = require('../utils/prismaClient')
 const { NotFoundError, ConflictError, ValidationError } = require('../utils/errors')
 const { Decimal, toMoney } = require('../utils/money')
 
-async function listCustomers({ page = 1, per_page = 20, search, archived = false } = {}) {
-  const skip = (page - 1) * per_page
+async function listCustomers({ page = 1, per_page = 20, search, archived = false, sort = 'debt' } = {}) {
   const take = Math.min(per_page, 100)
+  const skip = (page - 1) * take
+  const pattern = `%${search || ''}%`
+  const status = archived ? Prisma.sql`c.archived_at IS NOT NULL` : Prisma.sql`c.archived_at IS NULL`
+  const filter = search
+    ? Prisma.sql`${status} AND (c.name ILIKE ${pattern} OR c.phone ILIKE ${pattern} OR c.email ILIKE ${pattern})`
+    : status
 
-  const where = { archived_at: archived ? { not: null } : null }
-  if (search) {
-    where.OR = [
-      { name: { contains: search, mode: 'insensitive' } },
-      { phone: { contains: search, mode: 'insensitive' } },
-      { email: { contains: search, mode: 'insensitive' } },
-    ]
-  }
+  // Rank the full filtered list before pagination. Use a stable order for ties.
+  const order = sort === 'newest' ? Prisma.sql`c.created_at DESC,`
+    : sort === 'name' ? Prisma.empty : Prisma.sql`outstanding_debt DESC,`
 
-  const [customers, total] = await Promise.all([
-    prisma.customer.findMany({
-      where,
-      skip,
-      take,
-      orderBy: { name: 'asc' },
-      include: { _count: { select: { sales: true, customer_payments: true, sales_returns: true } } },
-    }),
-    prisma.customer.count({ where }),
+  const [rows, [count]] = await Promise.all([
+    prisma.$queryRaw`
+      SELECT c.*,
+        COALESCE((
+          SELECT SUM(balance_due) FROM "Sale"
+          WHERE customer_id = c.id AND payment_status IN ('PENDING', 'PARTIALLY_PAID') AND balance_due > 0
+        ), 0) AS outstanding_debt,
+        json_build_object(
+          'sales', (SELECT COUNT(*) FROM "Sale" WHERE customer_id = c.id),
+          'customer_payments', (SELECT COUNT(*) FROM "CustomerPayment" WHERE customer_id = c.id),
+          'sales_returns', (SELECT COUNT(*) FROM "SalesReturn" WHERE customer_id = c.id)
+        ) AS "_count"
+      FROM "Customer" c
+      WHERE ${filter}
+      ORDER BY ${order} lower(c.name), c.id
+      LIMIT ${take} OFFSET ${skip}
+    `,
+    prisma.$queryRaw`SELECT COUNT(*)::int AS total FROM "Customer" c WHERE ${filter}`,
   ])
 
-  const customerIds = customers.map((c) => c.id)
-  const debtAggregates = await prisma.sale.groupBy({
-    by: ['customer_id'],
-    where: {
-      customer_id: { in: customerIds },
-      payment_status: { in: ['PENDING', 'PARTIALLY_PAID'] },
-      balance_due: { gt: 0 },
-    },
-    _sum: { balance_due: true },
-  })
-
-  const debtMap = new Map()
-  debtAggregates.forEach((agg) => {
-    debtMap.set(agg.customer_id, Number(agg._sum.balance_due || 0))
-  })
-
-  const enrichedCustomers = customers.map((c) => ({
-    ...c,
-    outstanding_debt: debtMap.get(c.id) || 0,
-  }))
-
-  return { customers: enrichedCustomers, total, page, per_page: take, total_pages: Math.ceil(total / take) }
+  const customers = rows.map(row => ({ ...row, outstanding_debt: Number(row.outstanding_debt) }))
+  const { total } = count
+  return { customers, total, page, per_page: take, total_pages: Math.ceil(total / take) }
 }
 
 async function getCustomerById(id) {

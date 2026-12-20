@@ -35,6 +35,7 @@ export default function CustomersPage() {
   const [searchInput, setSearch] = useState('')
   const search = useSearchTerm(searchInput)
   const [page, setPage] = useState(1)
+  const [sort, setSort] = useState('debt')
   const [showArchived, setShowArchived] = useState(false)
   const [loading, setLoading] = useState(true)
   const [actionLoading, setActionLoading] = useState('')
@@ -54,7 +55,7 @@ export default function CustomersPage() {
     setCustomersError('')
     setLoading(true)
     try {
-      const res = await customersService.list({ page, search: search || undefined, per_page: 20, archived: showArchived }, signal)
+      const res = await customersService.list({ page, sort, search: search || undefined, per_page: 20, archived: showArchived }, signal)
       if (signal.aborted) return
       setCustomers(res.data?.data ?? res.data ?? [])
       setMeta(res.data?.meta ?? { page: 1, total_pages: 1 })
@@ -64,7 +65,7 @@ export default function CustomersPage() {
     } finally {
       if (!signal.aborted) setLoading(false)
     }
-  }, [startCustomersRequest, page, search, showArchived])
+  }, [startCustomersRequest, page, sort, search, showArchived])
 
   useEffect(() => {
     fetchCustomers()
@@ -306,8 +307,8 @@ export default function CustomersPage() {
         </div>
 
         {/* Search */}
-        <div className="bg-white/80 backdrop-blur-md p-4 rounded-2xl border border-white/90 shadow-glass-sm flex items-center justify-between gap-4">
-          <div className="max-w-md w-full">
+        <div className="bg-white/80 backdrop-blur-md p-4 rounded-2xl border border-white/90 shadow-glass-sm flex flex-wrap items-center justify-between gap-4">
+          <div className="max-w-md flex-auto basis-64">
             <Input
               type="search"
               placeholder="Search by name, phone, or email…"
@@ -315,6 +316,18 @@ export default function CustomersPage() {
               onChange={(e) => setSearch(e.target.value)}
             />
           </div>
+          <label className="flex items-center gap-2 text-sm font-medium text-slate-600">
+            Sort by
+            <select
+              value={sort}
+              onChange={(e) => { setSort(e.target.value); setPage(1) }}
+              className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-slate-900 focus:ring-2 focus:ring-primary-500"
+            >
+              <option value="debt">Highest debt first</option>
+              <option value="name">Name (A–Z)</option>
+              <option value="newest">Recently added</option>
+            </select>
+          </label>
           <p className="text-xs font-medium text-slate-400">Total: {customers.length} on page</p>
         </div>
 

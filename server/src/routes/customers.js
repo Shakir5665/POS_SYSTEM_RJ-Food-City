@@ -28,6 +28,7 @@ router.get(
     query('page').optional().isInt({ min: 1 }),
     query('per_page').optional().isInt({ min: 1, max: 100 }),
     query('archived').optional().isBoolean(),
+    query('sort').optional().isIn(['debt', 'name', 'newest']),
   ],
   validate,
   customerController.listCustomers
