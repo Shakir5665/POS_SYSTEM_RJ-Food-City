@@ -2544,6 +2544,20 @@ export default function POSPage() {
     productGridRef: productGridViewportRef,
   })
 
+  // Keep keyboard-selected cart rows centered without scrolling on unrelated cart updates.
+  useLayoutEffect(() => {
+    if (activeZone !== 'CART' || !activeCartItem) return
+    const container = cartContainerRef.current
+    const row = document.getElementById(`cart-item-${activeCartItem.product_id}`)
+    if (!container || !row) return
+
+    const containerBounds = container.getBoundingClientRect()
+    const rowBounds = row.getBoundingClientRect()
+    const containerCenter = containerBounds.top + container.clientTop + container.clientHeight / 2
+    const rowCenter = rowBounds.top + rowBounds.height / 2
+    container.scrollTop += rowCenter - containerCenter
+  }, [activeZone, activeCartItem?.product_id])
+
   useBarcodeScanner(enqueueBarcodeScan, {
     minLength: showPaymentModal ? 8 : 4,
     suffixFreeLength: Number(import.meta.env.VITE_POS_SUFFIX_FREE_BARCODE_LENGTH) || 0,
