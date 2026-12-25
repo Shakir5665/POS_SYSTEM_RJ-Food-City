@@ -11,7 +11,7 @@ router.use(authenticate)
 const customerValidation = [
   body('name').notEmpty().trim().withMessage('Name is required'),
   body('phone').optional({ nullable: true }).trim(),
-  body('email').optional({ nullable: true }).isEmail().withMessage('Valid email required'),
+  body('email').trim().optional({ nullable: true, checkFalsy: true }).isEmail().withMessage('Valid email required'),
   body('address').optional({ nullable: true }).trim(),
 ]
 

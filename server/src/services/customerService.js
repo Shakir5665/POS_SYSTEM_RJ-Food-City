@@ -68,8 +68,9 @@ async function getCustomerById(id) {
 }
 
 async function createCustomer(data) {
-  if (data.email) {
-    const existing = await prisma.customer.findUnique({ where: { email: data.email } })
+  const email = data.email?.trim().toLowerCase() || null
+  if (email) {
+    const existing = await prisma.customer.findFirst({ where: { email: { equals: email, mode: 'insensitive' } } })
     if (existing) throw new ConflictError('Email already registered')
   }
 
@@ -77,19 +78,22 @@ async function createCustomer(data) {
     data: {
       name: data.name,
       phone: data.phone || null,
-      email: data.email || null,
+      email,
       address: data.address || null,
     },
   })
 }
 
 async function updateCustomer(id, data) {
+  const email = data.email === undefined ? undefined : data.email?.trim().toLowerCase() || null
   const existing = await prisma.customer.findUnique({ where: { id } })
   if (!existing) throw new NotFoundError('Customer not found')
   if (existing.archived_at) throw new ConflictError('Restore this customer before editing their details')
 
-  if (data.email && data.email !== existing.email) {
-    const conflict = await prisma.customer.findUnique({ where: { email: data.email } })
+  if (email && email !== existing.email?.toLowerCase()) {
+    const conflict = await prisma.customer.findFirst({
+      where: { email: { equals: email, mode: 'insensitive' }, id: { not: id } },
+    })
     if (conflict) throw new ConflictError('Email already registered')
   }
 
@@ -98,7 +102,7 @@ async function updateCustomer(id, data) {
     data: {
       ...(data.name !== undefined && { name: data.name }),
       ...(data.phone !== undefined && { phone: data.phone || null }),
-      ...(data.email !== undefined && { email: data.email || null }),
+      ...(email !== undefined && { email }),
       ...(data.address !== undefined && { address: data.address || null }),
     },
   })
