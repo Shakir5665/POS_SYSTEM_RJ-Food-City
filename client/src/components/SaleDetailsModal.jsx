@@ -137,7 +137,7 @@ export function SaleDetailsModal({ ref }) {
                     <thead className="bg-gradient-to-r from-slate-50/95 via-blue-50/75 to-indigo-50/65">
                       <tr>
                         <th className="px-3 py-2 text-left font-medium text-gray-600">Product</th>
-                        <th className="px-2 py-2 text-center font-medium text-gray-600">Qty</th>
+                        <th className="px-2 py-2 text-left font-medium text-gray-600 whitespace-nowrap">Qty</th>
                         <th className="px-2 py-2 text-right font-medium text-gray-600">සා.මිල</th>
                         
                         <th className="px-2 py-2 text-right font-medium text-gray-600">අපේ මිල</th>
@@ -159,7 +159,7 @@ export function SaleDetailsModal({ ref }) {
                                 </span>
                               )}
                             </td>
-                            <td className="px-2 py-2 text-center font-mono font-bold text-primary-800 ">{rItem.qty}{rItem.unitLabel}</td>
+                            <td className="px-2 py-2 text-left font-mono font-bold text-primary-800 whitespace-nowrap">{rItem.qty}{rItem.unitLabel}</td>
                             <td className="px-2 py-2 text-right font-mono text-slate-600">{rItem.unitMarketPrice}.00</td>
                             
                             <td className="px-2 py-2 text-right font-mono font-bold text-primary-800">{rItem.unitOurPrice}.00</td>
