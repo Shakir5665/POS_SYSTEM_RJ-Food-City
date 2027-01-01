@@ -113,6 +113,25 @@ app.get(['/health/ready', '/api/health/ready'], async (req, res) => {
   }
 })
 
+// START temporary API latency simulation (after health checks and CORS)
+if (process.env.API_DELAY_ENABLED === 'true') {
+  const local = ['development', 'local'].includes(process.env.NODE_ENV)
+  const isolatedStaging = process.env.NODE_ENV === 'isolated-staging'
+  const requestedMs = Number(process.env.API_DELAY_MS)
+
+  if ((local || isolatedStaging) && Number.isInteger(requestedMs) && requestedMs > 0) {
+    const delayMs = Math.min(requestedMs, 10000)
+    app.use('/api', (req, _res, next) => {
+      if (req.method === 'OPTIONS') return next()
+      if (local && !['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress)) {
+        return next()
+      }
+      setTimeout(next, delayMs)
+    })
+  }
+}
+// END temporary API latency simulation
+
 // API Routes (never cache authenticated/dynamic API payloads in shared or browser caches)
 app.use('/api', (req, res, next) => {
   res.setHeader('Cache-Control', 'no-store')
