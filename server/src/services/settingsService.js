@@ -11,6 +11,7 @@ const DEFAULT_SETTINGS = {
   store_address: '',
   store_phone: '',
   tax_rate: '0',
+  card_payment_fee_percent: '0',
   loyalty_points_rate: '10',
   currency_symbol: 'LKR',
   receipt_footer: 'Thank you for your business!',

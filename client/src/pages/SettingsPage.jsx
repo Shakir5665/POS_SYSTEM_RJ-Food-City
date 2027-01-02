@@ -23,6 +23,7 @@ const getFields = (symbol = 'LKR') => [
   { key: 'store_phone', label: 'Store Phone', type: 'text', placeholder: '0XX-XXX-XXXX' },
   { key: 'currency_symbol', label: 'Currency Symbol', type: 'text', placeholder: symbol || 'LKR' },
   { key: 'tax_rate', label: 'Tax Rate (%)', type: 'number', placeholder: '0', min: 0, max: 100, step: 'any' },
+  { key: 'card_payment_fee_percent', label: 'Card Payment Fee (%)', type: 'number', placeholder: '0', min: 0, max: 100, step: 'any' },
   {
     key: 'loyalty_points_rate',
     label: `Loyalty Points Rate (${symbol || 'LKR'} per 1 point)`,
@@ -177,6 +178,10 @@ export default function SettingsPage() {
     const taxRate = parseFloat(settings.tax_rate)
     if (isNaN(taxRate) || taxRate < 0 || taxRate > 100) {
       errs.tax_rate = 'Tax rate must be between 0 and 100'
+    }
+    const cardPaymentFeePercent = parseFloat(settings.card_payment_fee_percent ?? '0')
+    if (isNaN(cardPaymentFeePercent) || cardPaymentFeePercent < 0 || cardPaymentFeePercent > 100) {
+      errs.card_payment_fee_percent = 'Card payment fee must be between 0 and 100'
     }
     const loyaltyRate = parseFloat(settings.loyalty_points_rate)
     if (isNaN(loyaltyRate) || loyaltyRate < 1) {

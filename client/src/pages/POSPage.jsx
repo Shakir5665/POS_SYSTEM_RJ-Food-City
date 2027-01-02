@@ -143,8 +143,8 @@ function PaymentAmountField({ id, label, value, onChange, onEnter, placeholder, 
   )
 }
 
-function PaymentModal({ isOpen, onClose, total, customer, onConfirm, onOpenQuickCustomer, isLoading, paymentError, isRetrying }) {
-  const { currency_symbol: currencySymbol = 'LKR' } = useSettings()
+function PaymentModal({ isOpen, onClose, total, additionalCharge = 0, customer, onConfirm, onOpenQuickCustomer, isLoading, paymentError, isRetrying }) {
+  const { currency_symbol: currencySymbol = 'LKR', card_payment_fee_percent: cardPaymentFeePercent = 0 } = useSettings()
   const [paymentMethod, setPaymentMethod] = useState('CASH')
   const [cashDraft, setCashDraft] = useState('')
   const amountPaid = Number.isFinite(Number(cashDraft)) ? cashDraft : ''
@@ -169,6 +169,8 @@ function PaymentModal({ isOpen, onClose, total, customer, onConfirm, onOpenQuick
 
   const depositVal = parseFloat(deposit) || 0
   const creditBalanceDue = Math.max(0, fromPesewas(toPesewas(total) - toPesewas(depositVal)))
+  const cardFee = fromPesewas(Math.round(toPesewas(total) * (Number(cardPaymentFeePercent) || 0) / 100))
+  const cardTotal = fromPesewas(toPesewas(total) + toPesewas(cardFee))
 
   const handleConfirm = useCallback(() => {
     if (isLoading) return
@@ -207,8 +209,14 @@ function PaymentModal({ isOpen, onClose, total, customer, onConfirm, onOpenQuick
         payment_method: 'CREDIT',
         amount_paid: depositVal,
       })
+    } else if (paymentMethod === 'CARD') {
+      onConfirm({
+        payment_method: 'CARD',
+        amount_paid: cardTotal,
+        additional_charge: fromPesewas(toPesewas(additionalCharge) + toPesewas(cardFee)),
+      })
     }
-  }, [paymentMethod, customer, amountPaid, paidEnough, total, cashVal, onConfirm, depositVal, isLoading])
+  }, [paymentMethod, customer, amountPaid, paidEnough, total, cashVal, onConfirm, depositVal, isLoading, cardTotal, additionalCharge, cardFee])
 
   useEffect(() => {
     function onKeyDown(e) {
@@ -268,6 +276,17 @@ function PaymentModal({ isOpen, onClose, total, customer, onConfirm, onOpenQuick
             }`}
           >
             Customer Credit Sale
+          </button>
+          <button
+            type="button"
+            onClick={() => { setPaymentMethod('CARD'); setErrors({}) }}
+            className={`flex-1 rounded-lg px-2 py-2.5 text-sm font-bold transition ${
+              paymentMethod === 'CARD'
+                ? 'bg-white text-primary-700 shadow-[0_4px_12px_-8px_rgba(30,64,175,0.5),inset_0_1px_0_rgba(255,255,255,0.95)] ring-1 ring-primary-100/80'
+                : 'text-slate-500 hover:bg-white/50 hover:text-slate-800'
+            }`}
+          >
+            Card Payment
           </button>
         </div>
 
@@ -375,6 +394,20 @@ function PaymentModal({ isOpen, onClose, total, customer, onConfirm, onOpenQuick
                 </div>
               </div>
             )}
+          </div>
+        )}
+
+        {paymentMethod === 'CARD' && (
+          <div className="space-y-3 rounded-xl border border-blue-100 bg-blue-50/60 p-4">
+            <div className="flex justify-between text-sm text-slate-600">
+              <span>Bill amount</span><span>{formatCurrency(total)}</span>
+            </div>
+            <div className="flex justify-between text-sm text-slate-600">
+              <span>Card fee ({Number(cardPaymentFeePercent) || 0}%)</span><span>{formatCurrency(cardFee)}</span>
+            </div>
+            <div className="flex justify-between border-t border-blue-100 pt-2 font-bold text-slate-900">
+              <span>Card amount due</span><span>{formatCurrency(cardTotal)}</span>
+            </div>
           </div>
         )}
 
@@ -2960,7 +2993,7 @@ export default function POSPage() {
     }
   }
 
-  async function handlePaymentConfirm({ amount_paid, payment_method = 'CASH' }) {
+  async function handlePaymentConfirm({ amount_paid, payment_method = 'CASH', additional_charge: paymentAdditionalCharge }) {
     if (paymentPending.current) return
     paymentPending.current = true
     scannerPausedRef.current = true
@@ -2985,7 +3018,7 @@ export default function POSPage() {
         customer_id: checkoutCart.customer?.id || null,
         payment_method,
         amount_paid,
-        additional_charge: Number(checkoutCart.additional_charge) || 0,
+        additional_charge: paymentAdditionalCharge ?? (Number(checkoutCart.additional_charge) || 0),
       }
       const pending = await persistPendingCheckout(pendingCheckoutRef.current || {
         idempotency_key: createCheckoutIdempotencyKey(),
@@ -3709,6 +3742,7 @@ export default function POSPage() {
           isOpen
           onClose={handleClosePayment}
           total={total}
+          additionalCharge={Number(additional_charge) || 0}
           customer={customer}
           onConfirm={handlePaymentConfirm}
           paymentError={paymentError}

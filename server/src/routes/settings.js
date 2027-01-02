@@ -34,7 +34,12 @@ const productImageUpload = multer({
 router.use(authenticate)
 
 router.get('/', settingsController.getSettings)
-router.put('/', authorize(['ADMIN']), body('store_name_color').optional().matches(/^#[\da-f]{6}$/i).withMessage('Store name color must be a six-digit hex color'), validate, settingsController.updateSettings)
+router.put('/', authorize(['ADMIN']),
+  body('store_name_color').optional().matches(/^#[\da-f]{6}$/i).withMessage('Store name color must be a six-digit hex color'),
+  body('card_payment_fee_percent').optional().isFloat({ min: 0, max: 100 }).withMessage('Card payment fee must be between 0 and 100'),
+  validate,
+  settingsController.updateSettings,
+)
 router.post('/logo', authorize(['ADMIN']), upload.single('logo'), settingsController.uploadLogo)
 router.delete('/logo', authorize(['ADMIN']), settingsController.removeLogo)
 router.post('/unified-product-image', authorize(['ADMIN']), (req, res, next) => {
