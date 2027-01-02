@@ -354,6 +354,7 @@ function PaymentModal({ isOpen, onClose, total, additionalCharge = 0, customer, 
                 customer={customer}
                 customersList={customersList}
                 onSelect={onSelectCustomer}
+                compact
               />
             </div>
             {!customer ? (
@@ -520,7 +521,7 @@ function QuickCustomerModal({ isOpen, onClose, onCustomerCreated }) {
 }
 
 // ─── Customer Search Modal ─────────────────────────────────────────────────────
-export const InlineCustomerSelector = memo(function InlineCustomerSelector({ customer, customersList = [], onSelect, onOpenQuickCustomer, toggleRef, searchRef }) {
+export const InlineCustomerSelector = memo(function InlineCustomerSelector({ customer, customersList = [], onSelect, onOpenQuickCustomer, toggleRef, searchRef, compact = false }) {
   const [isOpen, setIsOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [extraCustomers, setExtraCustomers] = useState([])
@@ -639,7 +640,7 @@ export const InlineCustomerSelector = memo(function InlineCustomerSelector({ cus
   }, [isOpen])
 
   return (
-    <div ref={containerRef} className="pos-customer relative min-w-0 flex-1">
+    <div ref={containerRef} className={`pos-customer relative min-w-0 flex-1${compact ? ' pos-customer--compact' : ''}`}>
       {customer && !isOpen ? (
         <div className="pos-customer__field">
           <div

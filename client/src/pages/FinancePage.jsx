@@ -26,6 +26,7 @@ const TABS = [
   { key: 'equity', label: 'Owner Capital & Drawings' },
 ]
 const ALL_EXPENSE_CATEGORIES = { id: '', name: 'All Categories' }
+const formatFinanceCompact = (amount) => formatCompactCurrency(amount, undefined, 0)
 
 export default function FinancePage() {
   const auth = useContext(AuthContext)
@@ -536,7 +537,7 @@ export default function FinancePage() {
               <MetricCard
                 size="compact"
                 title="Net Profit"
-                value={formatCompactCurrency(summary.net_profit ?? summary.retained_earnings ?? 0)}
+                value={formatFinanceCompact(summary.net_profit ?? summary.retained_earnings ?? 0)}
                 tooltip={formatCurrency(summary.net_profit ?? summary.retained_earnings ?? 0)}
                 subtitle="Sales less product costs and expenses"
                 color={(summary.net_profit ?? summary.retained_earnings ?? 0) >= 0 ? 'green' : 'red'}
@@ -549,7 +550,7 @@ export default function FinancePage() {
               <MetricCard
                 size="compact"
                 title="Operating Expenses"
-                value={formatCompactCurrency(summary.total_expenses)}
+                value={formatFinanceCompact(summary.total_expenses)}
                 tooltip={formatCurrency(summary.total_expenses)}
                 subtitle="Rent, utilities & logistics"
                 color="red"
@@ -564,7 +565,7 @@ export default function FinancePage() {
               <MetricCard
                 size="compact"
                 title="Assets Valuation"
-                value={formatCompactCurrency(summary.total_asset_value)}
+                value={formatFinanceCompact(summary.total_asset_value)}
                 tooltip={formatCurrency(summary.total_asset_value)}
                 subtitle="Equipment & electronics"
                 color="indigo"
@@ -579,9 +580,9 @@ export default function FinancePage() {
               <MetricCard
                 size="compact"
                 title="Net Owner Capital"
-                value={formatCompactCurrency(summary.net_capital)}
+                value={formatFinanceCompact(summary.net_capital)}
                 tooltip={formatCurrency(summary.net_capital)}
-                subtitle={`In: ${formatCompactCurrency(summary.total_contributions)} | Out: ${formatCompactCurrency(summary.total_withdrawals || 0)}`}
+                subtitle={`In: ${formatFinanceCompact(summary.total_contributions)} | Out: ${formatFinanceCompact(summary.total_withdrawals || 0)}`}
                 color="blue"
                 valueClassName="text-emerald-600 font-bold"
                 iconBg="bg-emerald-50 text-emerald-600 border border-emerald-100"
@@ -594,9 +595,9 @@ export default function FinancePage() {
               <MetricCard
                 size="compact"
                 title="Total Business Equity"
-                value={formatCompactCurrency(summary.total_equity ?? summary.net_capital)}
+                value={formatFinanceCompact(summary.total_equity ?? summary.net_capital)}
                 tooltip={formatCurrency(summary.total_equity ?? summary.net_capital)}
-                subtitle={`Retained Profit: ${formatCompactCurrency(summary.retained_earnings || 0)}`}
+                subtitle={`Retained Profit: ${formatFinanceCompact(summary.retained_earnings || 0)}`}
                 color="blue"
                 valueClassName="text-blue-600 font-bold"
                 iconBg="bg-blue-50 text-blue-600 border border-blue-100"
@@ -609,7 +610,7 @@ export default function FinancePage() {
               <MetricCard
                 size="compact"
                 title="Outstanding Payables"
-                value={formatCompactCurrency(summary.total_supplier_payables)}
+                value={formatFinanceCompact(summary.total_supplier_payables)}
                 tooltip={formatCurrency(summary.total_supplier_payables)}
                 subtitle="Unpaid vendor invoices"
                 color="amber"
@@ -631,11 +632,11 @@ export default function FinancePage() {
                   <p className="text-xs font-bold uppercase tracking-wider text-slate-500">Assets & Receivables</p>
                   <div className="flex justify-between text-sm py-1.5 border-b border-slate-100">
                     <span className="text-slate-600 font-medium">Fixed & Operating Assets</span>
-                    <span className="font-mono font-bold text-indigo-600" title={formatCurrency(summary.total_asset_value)}>{formatCompactCurrency(summary.total_asset_value)}</span>
+                    <span className="font-mono font-bold text-indigo-600" title={formatCurrency(summary.total_asset_value)}>{formatFinanceCompact(summary.total_asset_value)}</span>
                   </div>
                   <div className="flex justify-between text-sm py-1.5">
                     <span className="text-slate-600 font-medium">Customer Credit Receivables</span>
-                    <span className="font-mono font-bold text-blue-600" title={formatCurrency(summary.total_customer_receivables)}>{formatCompactCurrency(summary.total_customer_receivables)}</span>
+                    <span className="font-mono font-bold text-blue-600" title={formatCurrency(summary.total_customer_receivables)}>{formatFinanceCompact(summary.total_customer_receivables)}</span>
                   </div>
                 </div>
 
@@ -644,25 +645,25 @@ export default function FinancePage() {
                   <div className="flex justify-between text-sm py-1.5 border-b border-slate-100">
                     <span className="text-slate-600 font-medium">Supplier Payables (Debt)</span>
                     <span className="font-mono font-bold text-rose-600" title={formatCurrency(summary.total_supplier_payables)}>
-                      {formatCompactCurrency(summary.total_supplier_payables)}
+                      {formatFinanceCompact(summary.total_supplier_payables)}
                     </span>
                   </div>
                   <div className="flex justify-between text-sm py-1.5 border-b border-slate-100">
                     <span className="text-slate-600 font-medium">Contributed Owner Capital</span>
                     <span className="font-mono font-bold text-emerald-600" title={formatCurrency(summary.net_capital)}>
-                      {formatCompactCurrency(summary.net_capital)}
+                      {formatFinanceCompact(summary.net_capital)}
                     </span>
                   </div>
                   <div className="flex justify-between text-sm py-1.5 border-b border-slate-100">
                     <span className="text-slate-600 font-medium">Retained Earnings (Operating Profit)</span>
                     <span className="font-mono font-bold text-slate-800" title={formatCurrency(summary.retained_earnings || 0)}>
-                      {formatCompactCurrency(summary.retained_earnings || 0)}
+                      {formatFinanceCompact(summary.retained_earnings || 0)}
                     </span>
                   </div>
                   <div className="flex justify-between text-sm py-1.5 font-bold">
                     <span className="text-slate-900">Total Business Equity</span>
                     <span className="font-mono text-emerald-600" title={formatCurrency(summary.total_equity ?? summary.net_capital)}>
-                      {formatCompactCurrency(summary.total_equity ?? summary.net_capital)}
+                      {formatFinanceCompact(summary.total_equity ?? summary.net_capital)}
                     </span>
                   </div>
                 </div>
@@ -705,7 +706,7 @@ export default function FinancePage() {
               <div className="text-right">
                 <p className="text-xs text-slate-500 font-medium">Total Filtered Expenses</p>
                 <p className="text-lg font-bold text-danger-600 font-mono" title={formatCurrency(expenseMeta.total_expenses_amount || 0)}>
-                  {formatCompactCurrency(expenseMeta.total_expenses_amount || 0)}
+                  {formatFinanceCompact(expenseMeta.total_expenses_amount || 0)}
                 </p>
               </div>
             </GlassCard>
@@ -732,7 +733,7 @@ export default function FinancePage() {
               <div className="text-right">
                 <p className="text-xs text-slate-500 font-semibold">Total Current Valuation</p>
                 <p className="text-2xl font-bold font-mono text-primary-600 mt-0.5" title={formatCurrency(assetMeta.total_current_value || 0)}>
-                  {formatCompactCurrency(assetMeta.total_current_value || 0)}
+                  {formatFinanceCompact(assetMeta.total_current_value || 0)}
                 </p>
               </div>
             </GlassCard>
@@ -755,7 +756,7 @@ export default function FinancePage() {
               <MetricCard
                 size="compact"
                 title="Total Owner Contributions"
-                value={`+${formatCompactCurrency(equityMeta.summary?.total_contributions || 0)}`}
+                value={`+${formatFinanceCompact(equityMeta.summary?.total_contributions || 0)}`}
                 tooltip={formatCurrency(equityMeta.summary?.total_contributions || 0)}
                 subtitle="Capital injected into business"
                 color="green"
@@ -770,7 +771,7 @@ export default function FinancePage() {
               <MetricCard
                 size="compact"
                 title="Total Owner Drawings"
-                value={`-${formatCompactCurrency(equityMeta.summary?.total_withdrawals || 0)}`}
+                value={`-${formatFinanceCompact(equityMeta.summary?.total_withdrawals || 0)}`}
                 tooltip={formatCurrency(equityMeta.summary?.total_withdrawals || 0)}
                 subtitle="Capital taken out for personal use"
                 color="red"
@@ -785,7 +786,7 @@ export default function FinancePage() {
               <MetricCard
                 size="compact"
                 title="Net Owner Capital"
-                value={formatCompactCurrency(equityMeta.summary?.net_owner_equity || 0)}
+                value={formatFinanceCompact(equityMeta.summary?.net_owner_equity || 0)}
                 tooltip={formatCurrency(equityMeta.summary?.net_owner_equity || 0)}
                 subtitle="Current net capital invested"
                 color="green"

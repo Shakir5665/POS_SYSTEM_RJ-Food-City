@@ -220,46 +220,35 @@ export default function CustomersPage() {
       key: 'actions',
       label: 'Actions',
       render: (_, row) => (
-        <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
-          <Button size="sm" variant="ghost" onClick={() => navigate(`/customers/${row.id}`)}>
-            View
-          </Button>
-          {!showArchived && (
-            <Button size="sm" variant="secondary" onClick={() => openEdit(row)}>
-              Edit
-            </Button>
-          )}
-          {showArchived ? (
-            <>
-              {canManageCustomers && (
-                <Button size="sm" variant="success" onClick={() => handleRestore(row)} isLoading={actionLoading === `restore:${row.id}`}>
-                  Restore
-                </Button>
-              )}
-              {canPermanentlyDelete && (() => {
-                const counts = row._count || {}
-                const hasHistory = Number(counts.sales || 0) + Number(counts.customer_payments || 0) + Number(counts.sales_returns || 0) > 0
-                const reason = `Cannot permanently delete: linked records (sales: ${counts.sales || 0}, payments: ${counts.customer_payments || 0}, returns: ${counts.sales_returns || 0}).`
-                return (
-                  <Button
-                    size="sm"
-                    variant="danger"
-                    disabled={hasHistory}
-                    title={hasHistory ? reason : 'Permanently delete this customer'}
-                    onClick={() => setPermanentDeleteTarget(row)}
-                  >
-                    Delete Permanently
-                  </Button>
-                )
-              })()}
-            </>
-          ) : (
-            canManageCustomers && (
-              <Button size="sm" variant="ghost" className="text-rose-600 hover:text-rose-700 hover:bg-rose-50" onClick={() => setArchiveTarget(row)}>
-                Archive
-              </Button>
-            )
-          )}
+        <div onClick={(e) => e.stopPropagation()}>
+          <details className="relative inline-block">
+            <summary
+              aria-label={`Actions for ${row.name}`}
+              title="Actions"
+              className="grid h-9 w-9 cursor-pointer list-none place-items-center rounded-xl border border-slate-200 bg-white text-slate-600 shadow-2xs transition hover:border-primary-200 hover:bg-primary-50 hover:text-primary-700 [&::-webkit-details-marker]:hidden"
+            >
+              <svg aria-hidden="true" className="h-5 w-5" viewBox="0 0 24 24" fill="currentColor">
+                <circle cx="12" cy="5" r="1.8" />
+                <circle cx="12" cy="12" r="1.8" />
+                <circle cx="12" cy="19" r="1.8" />
+              </svg>
+            </summary>
+            <div className="absolute right-0 z-30 mt-1.5 min-w-40 rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg">
+              <button type="button" className="block w-full rounded-lg px-3 py-2 text-left text-sm font-medium text-slate-700 hover:bg-slate-50" onClick={(e) => { e.currentTarget.closest('details')?.removeAttribute('open'); navigate(`/customers/${row.id}`) }}>View</button>
+              {!showArchived && <button type="button" className="block w-full rounded-lg px-3 py-2 text-left text-sm font-medium text-slate-700 hover:bg-slate-50" onClick={(e) => { e.currentTarget.closest('details')?.removeAttribute('open'); openEdit(row) }}>Edit</button>}
+              {showArchived ? (
+                <>
+                  {canManageCustomers && <button type="button" className="block w-full rounded-lg px-3 py-2 text-left text-sm font-medium text-emerald-700 hover:bg-emerald-50 disabled:opacity-50" disabled={actionLoading === `restore:${row.id}`} onClick={(e) => { e.currentTarget.closest('details')?.removeAttribute('open'); handleRestore(row) }}>Restore</button>}
+                  {canPermanentlyDelete && (() => {
+                    const counts = row._count || {}
+                    const hasHistory = Number(counts.sales || 0) + Number(counts.customer_payments || 0) + Number(counts.sales_returns || 0) > 0
+                    const reason = `Cannot permanently delete: linked records (sales: ${counts.sales || 0}, payments: ${counts.customer_payments || 0}, returns: ${counts.sales_returns || 0}).`
+                    return <button type="button" className="block w-full rounded-lg px-3 py-2 text-left text-sm font-medium text-rose-700 hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-50" disabled={hasHistory} title={hasHistory ? reason : 'Permanently delete this customer'} onClick={(e) => { e.currentTarget.closest('details')?.removeAttribute('open'); setPermanentDeleteTarget(row) }}>Delete Permanently</button>
+                  })()}
+                </>
+              ) : canManageCustomers && <button type="button" className="block w-full rounded-lg px-3 py-2 text-left text-sm font-medium text-rose-700 hover:bg-rose-50" onClick={(e) => { e.currentTarget.closest('details')?.removeAttribute('open'); setArchiveTarget(row) }}>Archive</button>}
+            </div>
+          </details>
         </div>
       ),
     },

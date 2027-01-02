@@ -207,6 +207,61 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Compact customer search used inside the payment dialog. */
+.pos-customer--compact .pos-customer__field {
+  height: 36px;
+  border-radius: 11px;
+}
+
+.pos-customer--compact .pos-customer__input,
+.pos-customer--compact .pos-customer__selected {
+  padding-left: 34px;
+  font-size: 11px;
+}
+
+.pos-customer--compact .pos-customer__icon {
+  left: 6px;
+  width: 24px;
+  height: 24px;
+  padding: 4px;
+  border-radius: 8px;
+}
+
+.pos-customer--compact .pos-customer__panel {
+  max-height: min(125px, 22vh);
+  padding: 4px;
+  border-radius: 12px;
+}
+
+.pos-customer--compact .pos-customer__row {
+  min-height: 34px;
+  gap: 6px;
+  padding: 4px 6px;
+  border-radius: 9px;
+}
+
+.pos-customer--compact .pos-customer__avatar {
+  width: 22px;
+  height: 22px;
+  font-size: 10px;
+}
+
+.pos-customer--compact .pos-customer__name {
+  font-size: 11px;
+}
+
+.pos-customer--compact .pos-customer__contact {
+  margin-top: 1px;
+  font-size: 9px;
+}
+
+.pos-customer--compact .pos-customer__debt {
+  min-height: 22px;
+  min-width: 62px;
+  padding: 3px 5px;
+  font-size: 9px;
+}
+
 @container customer-selector (max-width: 335px) {
   .pos-customer__panel { padding: 6px; }
   .pos-customer__row { gap: 7px; padding: 8px; }
