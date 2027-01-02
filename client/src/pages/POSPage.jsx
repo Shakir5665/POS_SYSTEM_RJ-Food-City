@@ -143,7 +143,7 @@ function PaymentAmountField({ id, label, value, onChange, onEnter, placeholder, 
   )
 }
 
-function PaymentModal({ isOpen, onClose, total, additionalCharge = 0, customer, onConfirm, onOpenQuickCustomer, isLoading, paymentError, isRetrying }) {
+function PaymentModal({ isOpen, onClose, total, additionalCharge = 0, customer, customersList = [], onSelectCustomer, onConfirm, onOpenQuickCustomer, isLoading, paymentError, isRetrying }) {
   const { currency_symbol: currencySymbol = 'LKR', card_payment_fee_percent: cardPaymentFeePercent = 0 } = useSettings()
   const [paymentMethod, setPaymentMethod] = useState('CASH')
   const [cashDraft, setCashDraft] = useState('')
@@ -264,7 +264,7 @@ function PaymentModal({ isOpen, onClose, total, additionalCharge = 0, customer, 
                 : 'text-slate-500 hover:bg-white/50 hover:text-slate-800'
             }`}
           >
-            Cash / Partial Payment
+            Cash
           </button>
           <button
             type="button"
@@ -275,7 +275,7 @@ function PaymentModal({ isOpen, onClose, total, additionalCharge = 0, customer, 
                 : 'text-slate-500 hover:bg-white/50 hover:text-slate-800'
             }`}
           >
-            Customer Credit Sale
+            Credit
           </button>
           <button
             type="button"
@@ -286,7 +286,7 @@ function PaymentModal({ isOpen, onClose, total, additionalCharge = 0, customer, 
                 : 'text-slate-500 hover:bg-white/50 hover:text-slate-800'
             }`}
           >
-            Card Payment
+            Card
           </button>
         </div>
 
@@ -348,24 +348,22 @@ function PaymentModal({ isOpen, onClose, total, additionalCharge = 0, customer, 
         {/* CREDIT SALE TAB */}
         {paymentMethod === 'CREDIT' && (
           <div className="space-y-3">
+            <div className="space-y-1.5">
+              <label className="text-3xs font-bold uppercase tracking-wider text-slate-500">Select customer account</label>
+              <InlineCustomerSelector
+                customer={customer}
+                customersList={customersList}
+                onSelect={onSelectCustomer}
+              />
+            </div>
             {!customer ? (
               <div className="bg-amber-50/80 border border-amber-200/80 rounded-2xl p-4 text-center space-y-2 shadow-2xs">
                 <p className="text-sm font-bold text-amber-900">
                   Registered Customer Required
                 </p>
                 <p className="text-xs text-slate-600">
-                  Credit sales cannot be issued to walk-in customers. Please select or quick-register a customer first.
+                  Credit sales require an existing registered customer. Search above and select their account to continue.
                 </p>
-                <Button
-                  size="sm"
-                  variant="primary"
-                  onClick={() => {
-                    onClose()
-                    onOpenQuickCustomer?.()
-                  }}
-                >
-                  Quick Register Customer
-                </Button>
               </div>
             ) : (
               <div className="space-y-3">
@@ -3744,6 +3742,8 @@ export default function POSPage() {
           total={total}
           additionalCharge={Number(additional_charge) || 0}
           customer={customer}
+          customersList={allCustomers}
+          onSelectCustomer={handleCustomerChange}
           onConfirm={handlePaymentConfirm}
           paymentError={paymentError}
           isRetrying={Boolean(pendingCheckout)}
