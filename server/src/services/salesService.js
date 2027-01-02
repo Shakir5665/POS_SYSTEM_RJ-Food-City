@@ -285,8 +285,19 @@ async function createSale({ items, customer_id, payment_method, amount_paid, dis
       paymentStatus = 'COMPLETED'
       changeGiven = amountPaid.minus(totalAmount)
     }
+  } else if (payment_method === 'CARD' && !reference) {
+    // In-person card terminal payment entered by the cashier. Paystack card
+    // transactions include a reference and continue through the verified path below.
+    if (!amountPaid.eq(totalAmount)) {
+      throw new ValidationError('Card payment must match the sale total', [
+        { field: 'amount_paid', message: `Card payment (${amountPaid.toFixed(2)}) must match sale total (${totalAmount.toFixed(2)})` },
+      ])
+    }
+    balanceDue = toMoney(0)
+    paymentStatus = 'COMPLETED'
+    changeGiven = toMoney(0)
   } else {
-    // CARD or MOBILE_MONEY — verify via Paystack before proceeding
+    // Paystack CARD or MOBILE_MONEY — verify before proceeding
     if (!reference) {
       throw new ValidationError('Payment reference required', [
         { field: 'reference', message: 'A Paystack reference is required for card/mobile money payments' },
